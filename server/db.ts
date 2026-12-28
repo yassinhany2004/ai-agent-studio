@@ -291,6 +291,17 @@ export class StudioDB {
   async migrate(): Promise<void> {
     await this.sql.exec(this.dialect === 'postgres' ? POSTGRES_SCHEMA : SQLITE_SCHEMA);
     await this.sql.exec(MCP_SCHEMA);
+    if (this.dialect === 'postgres') {
+      // Epoch milliseconds do not fit in a 32-bit INTEGER; widen the columns on
+      // tables created by an earlier build.
+      for (const col of ['created_at', 'updated_at', 'last_sync_at']) {
+        try {
+          await this.sql.exec(`ALTER TABLE mcp_servers ALTER COLUMN ${col} TYPE BIGINT`);
+        } catch {
+          /* already wide */
+        }
+      }
+    }
     await this.ensureOwnershipColumns();
     await this.ensureBigIntTimestamps();
     const now = Date.now();

@@ -1948,10 +1948,7 @@ code {
   gap: 8px;
   padding: 9px 16px;
   border-bottom: 1px solid var(--border);
-  /* One row: the long mode hint truncates instead of pushing controls onto a
-     second line and leaving a dead gap under the header. */
-  flex-wrap: nowrap;
-  overflow: hidden;
+  flex-wrap: wrap;
   flex: 0 0 auto;
   background: color-mix(in srgb, var(--bg) 55%, transparent);
 }
@@ -1999,8 +1996,7 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  flex: 1 1 auto;
-  max-width: 420px;
+  max-width: 280px;
 }
 
 .chat-head-spacer {
@@ -2182,16 +2178,16 @@ code {
   overflow-y: auto;
   overflow-x: hidden;
   scroll-behavior: smooth;
-  padding: 10px 14px 6px;
+  padding: 18px 16px 10px;
 }
 
 .messages {
   width: 100%;
-  max-width: 1080px;
+  max-width: 860px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
 }
 
 .skeleton-messages {
@@ -3120,7 +3116,7 @@ code {
 
 .composer {
   width: 100%;
-  max-width: 1080px;
+  max-width: 860px;
   margin: 0 auto;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);

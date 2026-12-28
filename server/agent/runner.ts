@@ -204,6 +204,33 @@ export class AgentRunner {
     run.controller.abort();
     for (const [, entry] of run.pending) entry.resolve({ approved: false });
     run.pending.clear();
+    // Watchdog: a provider that ignores the abort (or a socket that never closes)
+    // must not leave the session "running" forever - the next message would be
+    // refused with RUN_ACTIVE and the UI would sit in the streaming state.
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      const live = this.active.get(sessionId);
+      if (!live || live.runId !== run.runId) {
+        clearInterval(timer);
+        return;
+      }
+      if (Date.now() - startedAt < 5_000) return;
+      clearInterval(timer);
+      this.active.delete(sessionId);
+      try {
+        this.deps.bus.emit(sessionId, 'run_finished', {
+          runId: run.runId,
+          status: 'stopped',
+          error: undefined,
+          usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, cost: 0, estimated: true },
+          durationMs: Date.now() - run.startedAt,
+          forced: true,
+        });
+      } catch {
+        /* ignore */
+      }
+    }, 1_000);
+    timer.unref?.();
     return true;
   }
 
@@ -614,6 +641,10 @@ export class AgentRunner {
           }
           const tc = result.toolCalls[i];
           try {
+            if (run.controller.signal.aborted) {
+              status = run.stopReason === 'budget' ? 'budget' : 'stopped';
+              break outer;
+            }
             await this.executeToolCall(run, tc, { model, loadedSlugs, emittedSkillSlugs });
           } catch (err) {
             // executeToolCall already persists normal tool failures; this is a safety net.

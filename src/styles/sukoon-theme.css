@@ -364,3 +364,16 @@ body::after,
 .msg-row.user .user-bubble {
   background: #123f33 !important;
 }
+
+/* One accent: the NEW / OLD / AI pills were a second (emerald) accent. They are
+   information, not accent, so they go neutral with the accent as their ink. */
+.nav-badge,
+.badge-new,
+.badge-ai,
+.sidebar-badge,
+.pill-new {
+  background: var(--bg-elev-3) !important;
+  color: var(--accent) !important;
+  border: 1px solid var(--border) !important;
+  background-image: none !important;
+}

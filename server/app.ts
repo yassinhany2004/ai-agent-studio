@@ -11,6 +11,7 @@ import { Vault, maskSecret } from './crypto';
 import { EventBus } from './events';
 import { ProviderService } from './providers/service';
 import { McpService } from './mcp/service';
+import { TerminalService } from './terminal/service';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -180,6 +181,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const bus = new EventBus(db);
   const providers = new ProviderService(db, vault);
   const mcp = new McpService(db);
+  const terminal = new TerminalService(config.dataDir);
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
   const tools = createToolRegistry({ skills, analyzer });
@@ -675,6 +677,93 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const next = normalizeAppearance(req.body);
       await db.setUserSetting(userId, 'appearance', JSON.stringify(next));
       res.json(next);
+    }),
+  );
+
+  // ---- Terminal sessions -------------------------------------------------
+  const termOwner = (req: Request): string | null => req.auth?.userId ?? null;
+
+  app.post(
+    '/api/terminal/open',
+    ah(async (req, res) => {
+      const sessionId = String(req.body?.sessionId ?? '');
+      if (!sessionId) throw badRequest('sessionId is required.', 'VALIDATION_ERROR');
+      res.json(terminal.open(termOwner(req), sessionId));
+    }),
+  );
+
+  app.get('/api/terminal/sessions', (req, res) => {
+    const owner = termOwner(req);
+    res.json(terminal.list().filter((s) => (owner ? s.ownerId === owner : true)));
+  });
+
+  app.get('/api/terminal/stream', (req, res) => {
+    const owner = termOwner(req);
+    const sessionId = String(req.query.sessionId ?? '');
+    if (!sessionId) {
+      res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'sessionId is required.' } });
+      return;
+    }
+    const info = terminal.open(owner, sessionId);
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const send = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    const backlog = terminal.backlog(info.key);
+    if (backlog) send('backlog', { data: backlog });
+    send('ready', { key: info.key, cwd: info.cwd });
+    const unsubscribe = terminal.subscribe(
+      info.key,
+      (chunk) => send('chunk', chunk),
+      (code) => {
+        send('exit', { code });
+        res.end();
+      },
+    );
+    const keepAlive = setInterval(() => res.write(': ping\n\n'), 15_000);
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      unsubscribe();
+    });
+  });
+
+  app.post(
+    '/api/terminal/input',
+    ah(async (req, res) => {
+      const sessionId = String(req.body?.sessionId ?? '');
+      const data = String(req.body?.data ?? '');
+      if (!sessionId || !data) throw badRequest('sessionId and data are required.', 'VALIDATION_ERROR');
+      const info = terminal.open(termOwner(req), sessionId);
+      terminal.write(info.key, data);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/terminal/run',
+    ah(async (req, res) => {
+      const sessionId = String(req.body?.sessionId ?? '');
+      const command = String(req.body?.command ?? '');
+      const approved = !!req.body?.approved;
+      if (!sessionId || !command.trim()) throw badRequest('sessionId and command are required.', 'VALIDATION_ERROR');
+      const info = terminal.open(termOwner(req), sessionId);
+      const verdict = terminal.submit(info.key, command, approved);
+      res.json(verdict);
+    }),
+  );
+
+  app.post(
+    '/api/terminal/close',
+    ah(async (req, res) => {
+      const sessionId = String(req.body?.sessionId ?? '');
+      const info = terminal.open(termOwner(req), sessionId);
+      terminal.close(info.key);
+      res.json({ ok: true });
     }),
   );
 

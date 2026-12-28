@@ -29,7 +29,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     masterKey: env.AI_AGENT_STUDIO_MASTER_KEY,
     appVersion: '1.0.0',
     accessCode: String(env.AI_AGENT_STUDIO_ACCESS_CODE || '').trim(),
-    developerName: String(env.AI_AGENT_STUDIO_DEVELOPER || 'MODARK').trim().slice(0, 60) || 'MODARK',
+    developerName: String(env.AI_AGENT_STUDIO_DEVELOPER || 'Yassin Hany').trim().slice(0, 60) || 'Yassin Hany',
     developerUrl: String(env.AI_AGENT_STUDIO_DEVELOPER_URL || '').trim().slice(0, 300),
     ...overrides,
   };

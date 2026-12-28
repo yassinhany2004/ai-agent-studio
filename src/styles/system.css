@@ -280,19 +280,27 @@ textarea.input {
     min-width: 36px;
   }
 
-  /* The chat toolbar stays one swipeable row on a phone. Wrapping it put the
-     mode controls and the model picker on separate lines and left a stray
-     control alone on the second row. */
+  /* With the long mode hint hidden the toolbar has room to wrap into two
+     balanced rows instead of a cramped horizontal scroller. */
   .chat-head {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 6px;
+    padding: 8px 12px;
   }
 
-  .chat-head::-webkit-scrollbar {
-    display: none;
+  /* The thread uses the whole phone width with comfortable gutters. */
+  .chat-scroll {
+    padding: 10px 12px 4px;
+  }
+
+  .messages {
+    max-width: 100%;
+    padding: 0;
+  }
+
+  .msg-row.user .msg-body {
+    max-width: 88%;
   }
 
   /* The "Full tools: ..." sentence costs a full row at this width; the mode

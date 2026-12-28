@@ -10,6 +10,7 @@ import './styles/redesign.css';
 import './styles/features.css';
 import './styles/premium.css';
 import './styles/background.css';
+import './styles/system.css';
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');

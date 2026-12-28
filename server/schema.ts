@@ -368,9 +368,9 @@ export const MCP_SCHEMA = `
     env_json TEXT NOT NULL DEFAULT '{}',
     enabled INTEGER NOT NULL DEFAULT 1,
     tools_json TEXT NOT NULL DEFAULT '[]',
-    last_sync_at INTEGER,
+    last_sync_at BIGINT,
     last_error TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL
   );
 `;

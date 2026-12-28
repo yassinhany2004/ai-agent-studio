@@ -1,0 +1,189 @@
+/* ==========================================================================
+   Sukoon theme bridge — maps this app's design tokens onto the Sukoon dark
+   palette (sage on warm stone, one accent, gold only as a micro seed), and
+   removes the neon/gradient/glow language the app shipped with.
+   Loaded last so it wins over the older token blocks.
+   ========================================================================== */
+
+:root,
+[data-theme='dark'] {
+  --font-sans: 'IBM Plex Sans Arabic', Inter, system-ui, -apple-system, 'Segoe UI', 'Noto Sans Arabic', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #0c130f;
+  --bg-elev: #111a14;
+  --bg-elev-2: #16211a;
+  --bg-elev-3: #1a2820;
+  --bg-hover: rgba(130, 216, 188, 0.07);
+  --bg-active: rgba(130, 216, 188, 0.12);
+  --surface: #111a14;
+  --surface-2: #16211a;
+  --surface-3: #1a2820;
+
+  --border: #2a3830;
+  --border-strong: #42564a;
+
+  --text: #edf3ee;
+  --text-2: #a3b4aa;
+  --text-3: #7b8c81;
+
+  --accent: #82d8bc;
+  --accent-2: #e4b96e;
+  --accent-strong: #9be6cd;
+  --accent-soft: rgba(130, 216, 188, 0.14);
+  --accent-soft-2: rgba(228, 185, 110, 0.12);
+  --gradient: #82d8bc;
+  --gradient-soft: rgba(130, 216, 188, 0.12);
+
+  --ok: #8fbf8a;
+  --ok-soft: rgba(143, 191, 138, 0.14);
+  --warn: #d9b26a;
+  --warn-soft: rgba(217, 178, 106, 0.14);
+  --danger: #e0655a;
+  --danger-soft: rgba(224, 101, 90, 0.14);
+  --info: #82d8bc;
+  --info-soft: rgba(130, 216, 188, 0.12);
+
+  --code-bg: #0a100c;
+  --code-border: #24312a;
+
+  --user-bubble: #14503f;
+  --user-bubble-text: #c9ead9;
+  --assistant-bubble: #111a14;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 24px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 22px 48px rgba(0, 0, 0, 0.38);
+  --ring: 0 0 0 3px rgba(130, 216, 188, 0.28);
+  --scrollbar: rgba(130, 216, 188, 0.18);
+  --scrim: rgba(6, 12, 9, 0.62);
+
+  --hl-keyword: #9be6cd;
+  --hl-string: #c8d8a8;
+  --hl-number: #d9b26a;
+  --hl-comment: #6d7f73;
+  --hl-title: #c9ead9;
+  --hl-attr: #d9b26a;
+  --hl-built: #a3d9c6;
+  --hl-tag: #c8d8a8;
+  --hl-meta: #7b8c81;
+
+  --radius-xs: 10px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --transition: 200ms cubic-bezier(0.32, 0.72, 0.24, 1);
+  color-scheme: dark;
+}
+
+.app,
+.app-view,
+.app-content,
+.app-main {
+  background: var(--bg) !important;
+  background-image: none !important;
+}
+
+.btn-primary,
+.send-btn,
+.budget-banner,
+.user-bubble {
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+.btn-primary {
+  background: var(--accent) !important;
+  color: #06382c !important;
+  border: none !important;
+  border-radius: var(--radius-md) !important;
+  font-weight: 600;
+}
+
+.msg-row.user .user-bubble {
+  background: var(--user-bubble) !important;
+  color: var(--user-bubble-text) !important;
+  border-radius: 20px 20px 20px 8px;
+  border: 1px solid rgba(130, 216, 188, 0.18);
+}
+
+.msg-row.assistant .assistant-bubble,
+.assistant-bubble {
+  background: var(--assistant-bubble);
+  border: 1px solid var(--border);
+  border-radius: 20px 20px 8px 20px;
+}
+
+.typing-bubble {
+  background: var(--assistant-bubble);
+  border: 1px solid var(--border);
+  border-radius: 20px 20px 8px 20px;
+}
+
+.tool-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.tool-card-head {
+  border-radius: var(--radius-md);
+}
+
+.tool-args,
+.tool-output {
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-sm);
+}
+
+.composer-wrap {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: none;
+}
+
+.composer-row {
+  align-items: flex-end;
+}
+
+.composer-input {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.send-btn {
+  background: var(--accent) !important;
+  color: #06382c !important;
+  border-radius: 999px !important;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.send-btn.stop {
+  background: var(--bg-elev-3) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border-strong) !important;
+}
+
+.live-error-card {
+  background: var(--danger-soft);
+  border: 1px solid rgba(224, 101, 90, 0.32);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

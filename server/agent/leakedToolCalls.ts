@@ -24,6 +24,9 @@ export interface LeakResult {
 
 const MARKUP_HINT = /<\|\s*(DSML|tool_call|tool_calls|tool|function|invoke)\b|<function\s*=|<\/\|\s*(DSML|tool_call)\s*\|>/i;
 
+/** A bare JSON tool-call object sitting on its own line (not inside prose/code). */
+const PLAIN_JSON_LINE = /^[ \t]*\{\s*"(?:name|tool)"\s*:\s*"[^"]+"\s*,\s*"(?:arguments|parameters|args)"\s*:\s*\{[\s\S]*?\}\s*\}[ \t]*$/m;
+
 function safeJson(raw: string): Record<string, unknown> | null {
   try {
     const parsed = JSON.parse(raw);
@@ -33,18 +36,25 @@ function safeJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-/** Pull `name="x"` / `string="true">value<` pairs out of a DSML-style block. */
+/** Pull the parameter list out of a DSML invoke block. */
 function parseDsml(block: string): LeakedCall | null {
-  const nameMatch = /name\s*=\s*"([^"]+)"/i.exec(block);
-  const name = nameMatch ? nameMatch[1] : '';
+  // The tool name: `invoke name="x"`, or a bare `name="x"` before the first parameter.
+  const invokeName = /<\|\s*DSML\s*\|\s*invoke[^>]*?\bname\s*=\s*"([^"]+)"/i.exec(block);
+  const firstParamAt = block.search(/<\|\s*DSML\s*\|\s*parameter\b/i);
+  const head = firstParamAt >= 0 ? block.slice(0, firstParamAt) : block;
+  const looseName = /name\s*=\s*"([^"]+)"/i.exec(head);
+  const name = (invokeName ? invokeName[1] : looseName ? looseName[1] : '').trim();
   if (!name) return null;
+
   const args: Record<string, unknown> = {};
-  const paramRe = /name\s*=\s*"([^"]+)"[^>]*>\s*([\s\S]*?)(?=<\/\|?\s*DSML\s*\|\s*parameter>|<\|\s*DSML\s*\|\s*parameter|$)/gi;
+  const paramRe = /<\|\s*DSML\s*\|\s*parameter\b([^>]*)>([\s\S]*?)(?=<\|\s*DSML\s*\|\s*parameter\b|<\/\|\s*DSML\s*\|\s*(?:parameter|invoke|calls)\s*>|<\|\s*DSML\s*\|\s*calls\s*>|$)/gi;
   let m: RegExpExecArray | null;
   while ((m = paramRe.exec(block))) {
-    const key = m[1];
-    if (key === name) continue;
-    const value = (m[2] || '').replace(/<[^>]*>/g, '').trim();
+    const attrs = m[1] || '';
+    const key = (/name\s*=\s*"([^"]+)"/i.exec(attrs) || [])[1];
+    if (!key) continue;
+    const raw = (m[2] || '').replace(/<\/?\s*\|?\s*DSML\s*\|?\s*[^>]*>/gi, '');
+    const value = raw.replace(/<[^>]*>/g, '').trim();
     args[key] = value;
   }
   if (!Object.keys(args).length) return null;
@@ -62,7 +72,10 @@ function parseJsonCall(raw: string): LeakedCall | null {
 
 export function extractLeakedToolCalls(input: string): LeakResult {
   const text = String(input || '');
-  if (!text || !MARKUP_HINT.test(text)) return { text, calls: [], unparsed: [] };
+  if (!text) return { text, calls: [], unparsed: [] };
+  const hasMarkup = MARKUP_HINT.test(text);
+  const hasPlainJson = PLAIN_JSON_LINE.test(text);
+  if (!hasMarkup && !hasPlainJson) return { text, calls: [], unparsed: [] };
 
   const calls: LeakedCall[] = [];
   const unparsed: string[] = [];
@@ -101,12 +114,12 @@ export function extractLeakedToolCalls(input: string): LeakResult {
     return '';
   });
 
-  // Bare JSON tool-call objects left in the prose.
+  // Bare JSON tool-call objects on their own line.
   const jsonRe = /\{\s*"(?:name|tool)"\s*:\s*"[^"]+"\s*,\s*"(?:arguments|parameters|args)"\s*:\s*\{[\s\S]*?\}\s*\}/g;
   cleaned = cleaned.replace(jsonRe, (whole) => {
     const call = parseJsonCall(whole);
-    if (call) calls.push(call);
-    else unparsed.push(whole.trim());
+    if (!call) return whole;
+    calls.push(call);
     return '';
   });
 
@@ -136,7 +149,10 @@ export function stripTitleArtifacts(raw: string): string {
     if (next === t) break;
     t = next;
   }
-  // Any short bracketed tag left inside the title is the model's own artifact.
-  t = t.replace(/\s*\[[^\]]{0,20}\]/g, ' ');
+  // Any bracketed or protocol tag left inside the title is the model's own artifact.
+  t = t
+    .replace(/\s*\[[^\]]{0,20}\]/g, ' ')
+    .replace(/\s*<\|\s*[^|]{0,40}\s*\|>/g, ' ')
+    .replace(/\s*<\|?\s*\/?\s*(?:DSML|tool_calls?|function|invoke|parameter|end|thinking)\s*\|?>/gi, ' ');
   return t.replace(/\s+/g, ' ').trim();
 }

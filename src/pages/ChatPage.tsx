@@ -33,7 +33,6 @@ import { BrandGlyph, glyphForAvatar } from '../components/BrandGlyph';
 import { useApp, useActiveSession, selectActiveSession } from '../store';
 import type { I18nKey } from '../i18n';
 import { ApprovalCard } from '../components/ApprovalCard';
-import { AiMascot3D } from '../components/AiMascot3D';
 import { BrandCredit } from '../components/BrandCredit';
 import { Composer } from '../components/Composer';
 import { Markdown } from '../components/Markdown';
@@ -526,11 +525,6 @@ function ChatEmptyState() {
   return (
     <div className="chat-empty">
       <div className="hero-stage">
-        <div className="hero-mascot">
-          <div className="hero-mascot-glow" />
-          <AiMascot3D size={222} interactive />
-          <span className="hero-mascot-bubble">{lang === 'ar' ? 'جاهز نبدأ؟' : 'Ready when you are'}</span>
-        </div>
         <div className="hero-copy">
           <div className="hero-kicker">
             <Sparkles size={13} />

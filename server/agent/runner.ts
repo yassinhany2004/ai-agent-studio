@@ -997,7 +997,15 @@ export class AgentRunner {
       const ov = session.permissionsOverride?.[effectiveKind];
       permission = ov === 'allow' || ov === 'deny' ? ov : basePerm;
     }
-    const needsApproval = permission !== 'deny' && (alwaysAsk || permission === 'ask');
+    let needsApproval = permission !== 'deny' && (alwaysAsk || permission === 'ask');
+    if (needsApproval) {
+      // Per-account switch: when the owner turned approvals off, the agent runs
+      // the tool immediately. Account isolation is unaffected - it is enforced
+      // by the workspace directory and by the owner filter on every query.
+      const ownerId = session.ownerId || null;
+      const auto = ownerId ? await db.getUserSetting(ownerId, 'auto_approve_tools') : await db.getSetting('auto_approve_tools');
+      if (auto === 'true') needsApproval = false;
+    }
 
     try {
       bus.emit(sessionId, 'tool_call', {

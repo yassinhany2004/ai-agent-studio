@@ -162,3 +162,25 @@
     display: none;
   }
 }
+
+/* The 3D layer sits above the flat floor and below the grain/vignette, so the
+   backdrop still reads if WebGL is unavailable (the canvas is simply absent). */
+.bg3d {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.bg-dots,
+.bg-grain,
+.bg-vignette {
+  z-index: 2;
+}
+
+.bg-dots,
+.bg-grain,
+.bg-vignette,
+.bg-field {
+  position: absolute;
+}

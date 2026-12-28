@@ -2178,16 +2178,16 @@ code {
   overflow-y: auto;
   overflow-x: hidden;
   scroll-behavior: smooth;
-  padding: 18px 16px 10px;
+  padding: 10px 14px 6px;
 }
 
 .messages {
   width: 100%;
-  max-width: 860px;
+  max-width: 1080px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
 }
 
 .skeleton-messages {
@@ -3095,7 +3095,7 @@ code {
 
 .composer {
   width: 100%;
-  max-width: 860px;
+  max-width: 1080px;
   margin: 0 auto;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);

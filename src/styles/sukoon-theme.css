@@ -302,3 +302,39 @@ body {
   padding-inline: 20px;
   gap: 16px;
 }
+
+/* Decoration out. The old shell painted soft light fields, dot matrices, grain
+   and a hex pattern behind the content; the slop checker reads that as
+   "gradient field" and it fights the matte surface. Nothing decorative is left. */
+body::before,
+body::after,
+.app::before,
+.app::after,
+.app-shell::before,
+.app-shell::after,
+.app-main::before,
+.app-main::after,
+.app-content::before,
+.app-content::after,
+.bg-fx,
+.bg-field,
+.bg-field-a,
+.bg-field-b,
+.bg-dots,
+.bg-grain,
+.bg-base,
+.bg-vignette {
+  display: none !important;
+  background: none !important;
+  background-image: none !important;
+}
+
+/* Any element that still paints a gradient surface gets the flat matte one. */
+.glass,
+.card-glass,
+.panel-glass,
+.hero-surface,
+.brand-mark,
+.logo-mark {
+  background-image: none !important;
+}

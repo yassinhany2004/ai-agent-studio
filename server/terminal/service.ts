@@ -55,10 +55,31 @@ const DESTRUCTIVE = [
 const MAX_BUFFER = 200_000;
 const IDLE_KILL_MS = 45 * 60 * 1000;
 
-export function commandNeedsApproval(command: string): { needsApproval: boolean; reason?: string } {
+const WRITE_COMMAND = /(^|[;&|]\s*)(rm|mv|cp|mkdir|touch|chmod|chown|ln|tee|dd|truncate)\b|>\s*\S|sed\s+-i|git\s+(checkout|clean|restore)\b/i;
+
+/** Absolute paths a command would touch, ignoring flags and the sandbox itself. */
+function absolutePaths(text: string): string[] {
+  return (text.match(/(?<![\w.-])\/[^\s;&|"'`]+/g) || []).filter((p) => p.length > 1);
+}
+
+/**
+ * A command needs approval when it is destructive, or when it writes to a path
+ * outside the session's workspace. `workspace` is the only writable place.
+ */
+export function commandNeedsApproval(command: string, workspace?: string): { needsApproval: boolean; reason?: string } {
   const text = String(command || '');
   for (const re of DESTRUCTIVE) {
     if (re.test(text)) return { needsApproval: true, reason: `matches ${re.source}` };
+  }
+  if (WRITE_COMMAND.test(text)) {
+    const root = workspace ? workspace.replace(/\/+$/, '') : '';
+    for (const p of absolutePaths(text)) {
+      const inside = root && (p === root || p.startsWith(`${root}/`));
+      const harmless = ['/dev/null', '/dev/stdout', '/dev/stderr', '/tmp'].some((ok) => p === ok || p.startsWith(`${ok}/`));
+      if (!inside && !harmless) {
+        return { needsApproval: true, reason: `writes outside the workspace: ${p}` };
+      }
+    }
   }
   return { needsApproval: false };
 }
@@ -107,8 +128,15 @@ export class TerminalService {
     const home = path.join(cwd, '.home');
     fs.mkdirSync(home, { recursive: true });
 
+    // Only a small allowlist of variables reaches the shell. The service's own
+    // secrets (DATABASE_URL, the vault master key, provider keys) are never
+    // visible from inside the terminal.
+    const ALLOWED_ENV = ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'SHELL', 'USER', 'LOGNAME', 'TMPDIR', 'NODE_ENV'];
     const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v;
+    for (const key of ALLOWED_ENV) {
+      const value = process.env[key];
+      if (typeof value === 'string') env[key] = value;
+    }
     env.HOME = home;
     env.TERM = 'xterm-256color';
     // The harnesses are installed as npm dependencies, so their binaries live in
@@ -202,7 +230,7 @@ export class TerminalService {
    * command is refused; with approval it is sent to the PTY as typed input.
    */
   submit(key: string, command: string, approved: boolean): { accepted: boolean; needsApproval: boolean; reason?: string } {
-    const verdict = commandNeedsApproval(command);
+    const verdict = commandNeedsApproval(command, this.sessions.get(key)?.info.cwd);
     if (verdict.needsApproval && !approved) return { accepted: false, needsApproval: true, reason: verdict.reason };
     this.write(key, `${command}\n`);
     return { accepted: true, needsApproval: verdict.needsApproval };

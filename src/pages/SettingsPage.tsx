@@ -170,7 +170,7 @@ function GeneralTab() {
               <Database size={16} />
               <div>
                 <span>{t('settings.general.dataDir')}</span>
-                <code dir="ltr">{settings?.dataDir || '—'}</code>
+                <code dir="ltr">{settings?.dataDir && !settings.dataDir.startsWith('/opt/render') ? settings.dataDir : t('settings.general.dataDirManaged')}</code>
               </div>
             </div>
             <div className="info-tile">

@@ -235,7 +235,7 @@ export function Composer() {
   const noModel = modelsCount === 0;
 
   return (
-    <div className="composer-wrap">
+    <div className="composer-wrap sk-composer">
       {noModel && (
         <div className="composer-banner" role="status">
           <Sparkles size={15} />
@@ -360,7 +360,7 @@ export function Composer() {
           </div>
           <textarea
             ref={textareaRef}
-            className="composer-input"
+            className="composer-input sk-composer__input"
             value={draft}
             rows={1}
             onChange={(e) => {
@@ -378,7 +378,7 @@ export function Composer() {
           {liveActive ? (
             <button
               type="button"
-              className="send-btn stop"
+              className="send-btn stop sk-composer__send"
               onClick={() => void stopRun()}
               disabled={stopping}
               title={t('chat.stop')}
@@ -390,7 +390,7 @@ export function Composer() {
           ) : (
             <button
               type="button"
-              className="send-btn"
+              className="send-btn sk-composer__send"
               onClick={() => void submit()}
               disabled={noModel || (!draft.trim() && attachments.length === 0) || sending}
               title={t('chat.send')}

@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { useApp, type View } from './store';
-import { BackgroundFX, type BgMood } from './components/BackgroundFX';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { BottomNav } from './components/BottomNav';
@@ -25,14 +24,6 @@ import { ScreenPilotPage } from './pages/ScreenPilotPage';
 import { cx } from './lib/format';
 import { applyAppearance } from './lib/appearance';
 
-/** Which atmosphere each view lives in. */
-function moodForView(view: View): BgMood {
-  if (view === 're') return 'nebula';
-  if (view === 'terminal') return 'grid';
-  if (view === 'games' || view === 'pilot') return 'ember';
-  if (view === 'settings' || view === 'usage') return 'grid';
-  return 'aurora';
-}
 
 const VIEW_ORDER: View[] = ['chat', 're', 'skills', 'personas', 'games', 'pilot', 'usage', 'settings'];
 
@@ -218,7 +209,6 @@ export function App() {
   if (locked) {
     return (
       <>
-        <BackgroundFX theme={theme} mood="aurora" />
         <LockScreen />
         <Toasts />
       </>
@@ -228,7 +218,6 @@ export function App() {
   if (!booted || (bootError && !useApp.getState().settings)) {
     return (
       <>
-        <BackgroundFX theme={theme} mood="aurora" />
         <Splash error={booted ? bootError : null} onRetry={() => void boot()} />
       </>
     );
@@ -236,12 +225,6 @@ export function App() {
 
   return (
     <>
-      <BackgroundFX
-        theme={theme}
-        mood={appearance.backdrop === 'off' ? 'aurora' : (appearance.backdrop as BgMood)}
-        enabled={appearance.backdrop !== 'off'}
-        scene3d={appearance.scene3d}
-      />
       <div className={cx('app-shell', sidebarCollapsed && 'is-collapsed', view === 'chat' && 'view-chat', view === 'chat' && liveOpen && 'live-open')}>
         <Sidebar />
         <div className="app-main">

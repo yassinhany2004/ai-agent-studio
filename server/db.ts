@@ -1,5 +1,5 @@
 import { openSqlDriver, type SqlDialect, type SqlDriver } from './sql';
-import { MCP_SCHEMA, POSTGRES_SCHEMA, SQLITE_SCHEMA } from './schema';
+import { MCP_SCHEMA, POSTGRES_SCHEMA, SQLITE_SCHEMA, TERMINAL_SCHEMA } from './schema';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -291,6 +291,7 @@ export class StudioDB {
   async migrate(): Promise<void> {
     await this.sql.exec(this.dialect === 'postgres' ? POSTGRES_SCHEMA : SQLITE_SCHEMA);
     await this.sql.exec(MCP_SCHEMA);
+    await this.sql.exec(TERMINAL_SCHEMA);
     if (this.dialect === 'postgres') {
       // Epoch milliseconds do not fit in a 32-bit INTEGER; widen the columns on
       // tables created by an earlier build.

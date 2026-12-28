@@ -28,7 +28,7 @@ import type {
 import { DEFAULT_PROJECT_ID } from '../shared/constants';
 import { BRAND_FALLBACK } from './brand';
 
-export type View = 'chat' | 'terminal' | 're' | 'skills' | 'personas' | 'usage' | 'settings' | 'games' | 'pilot';
+export type View = 'chat' | 'agents' | 'terminal' | 're' | 'skills' | 'personas' | 'usage' | 'settings' | 'games' | 'pilot';
 export type SettingsTab = 'general' | 'appearance' | 'providers' | 'mcp' | 'optimization';
 export type ToastKind = 'info' | 'success' | 'error' | 'warning';
 

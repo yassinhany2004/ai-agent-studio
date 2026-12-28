@@ -39,12 +39,13 @@ interface Ctx {
   workspace: string;
 }
 
-function setupCtx(): Ctx {
+async function setupCtx(): Promise<Ctx> {
   const dir = makeTmpDir('aias-agent-');
   dirs.push(dir);
   const workspace = path.join(dir, 'ws');
   fs.mkdirSync(workspace, { recursive: true });
-  const app = createApp({ dataDir: path.join(dir, 'data'), masterKey: 'c'.repeat(64), distDir: path.join(dir, 'dist') });
+  const databaseSchema = process.env.DATABASE_URL ? `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` : undefined;
+  const app = await createApp({ dataDir: path.join(dir, 'data'), masterKey: 'c'.repeat(64), distDir: path.join(dir, 'dist'), databaseSchema });
   closers.push(() => app.db.close());
   return { app, dir, workspace };
 }
@@ -115,7 +116,7 @@ async function startScripted(handlers: Array<(req: RecordedRequest, res: http.Se
 
 describe('Agent end-to-end (mocked OpenAI-compatible provider)', () => {
   it('streams a reply, persists events/messages, logs usage and sets a fallback title', async () => {
-    const ctx = setupCtx();
+    const ctx = await setupCtx();
     const srv = await startScripted([(req, res) => openAiTextStream(res, 'Hello from the mock model!', { prompt_tokens: 30, completion_tokens: 12 })]);
     const { providerId, modelId } = await registerMock(ctx, srv.url);
     const session = await createSession(ctx, { providerId, modelId, mode: 'build' });
@@ -174,7 +175,7 @@ describe('Agent end-to-end (mocked OpenAI-compatible provider)', () => {
   });
 
   it('replays persisted events over the SSE live endpoint and orders them by seq', async () => {
-    const ctx = setupCtx();
+    const ctx = await setupCtx();
     const srv = await startScripted([(req, res) => openAiTextStream(res, 'SSE replay works.')]);
     const { providerId, modelId } = await registerMock(ctx, srv.url);
     const session = await createSession(ctx, { providerId, modelId, mode: 'chat' });
@@ -200,7 +201,7 @@ describe('Agent end-to-end (mocked OpenAI-compatible provider)', () => {
   });
 
   it('asks for approval before writing a file, remembers the decision, and never executes before approval', async () => {
-    const ctx = setupCtx();
+    const ctx = await setupCtx();
     await fs.promises.writeFile(path.join(ctx.workspace, 'existing.txt'), 'existing content');
     const srv = await startScripted([
       (req, res) => openAiToolCallStream(res, { id: 'call_write_1', name: 'write_file', arguments: { path: 'hello.txt', content: 'Hello world\n' } }),
@@ -290,7 +291,7 @@ describe('Agent end-to-end (mocked OpenAI-compatible provider)', () => {
   });
 
   it('denies a destructive action, keeps the file, and reports the denial back to the model', async () => {
-    const ctx = setupCtx();
+    const ctx = await setupCtx();
     const keep = path.join(ctx.workspace, 'keep.txt');
     await fs.promises.writeFile(keep, 'precious');
     const srv = await startScripted([
@@ -334,7 +335,7 @@ describe('Agent end-to-end (mocked OpenAI-compatible provider)', () => {
   });
 
   it('enforces the mode policy: Plan mode sends only read-only tools, Chat mode sends none', async () => {
-    const ctx = setupCtx();
+    const ctx = await setupCtx();
     await fs.promises.writeFile(path.join(ctx.workspace, 'alpha.txt'), 'alpha');
     await fs.promises.writeFile(path.join(ctx.workspace, 'beta.txt'), 'beta');
     const srv = await startScripted([
@@ -375,7 +376,7 @@ describe('Agent end-to-end (mocked OpenAI-compatible provider)', () => {
   });
 
   it('switches persona mid-session without losing history and resolves template variables', async () => {
-    const ctx = setupCtx();
+    const ctx = await setupCtx();
     const srv = await startScripted([(req, res) => openAiTextStream(res, 'First answer.'), (req, res) => openAiTextStream(res, 'Second answer.')]);
     const { providerId, modelId } = await registerMock(ctx, srv.url);
     await request(ctx.app.app).patch('/api/settings').send({ userName: 'Sam', language: 'en' }).expect(200);
@@ -413,7 +414,7 @@ describe('Agent end-to-end (mocked OpenAI-compatible provider)', () => {
   });
 
   it('stops an in-flight run when /stop is called and records a stopped status', async () => {
-    const ctx = setupCtx();
+    const ctx = await setupCtx();
     const pending: Array<http.ServerResponse> = [];
     const srv = await startMock((req, res) => {
       // Send headers plus one chunk, then keep the stream open until stopped.
@@ -439,7 +440,7 @@ describe('Agent end-to-end (mocked OpenAI-compatible provider)', () => {
   });
 
   it('emits budget warnings, stops tools when the token budget is exceeded, and reports provider errors', async () => {
-    const ctx = setupCtx();
+    const ctx = await setupCtx();
     const srv = await startScripted([
       (req, res) => openAiTextStream(res, 'A very expensive answer.', { prompt_tokens: 900, completion_tokens: 300 }),
       (req, res) => {

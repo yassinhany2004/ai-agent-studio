@@ -160,15 +160,15 @@ export class AgentRunner {
     return this.active.size;
   }
 
-  getPendingApprovals(sessionId: string): PendingApproval[] {
+  async getPendingApprovals(sessionId: string): Promise<PendingApproval[]> {
     const run = this.active.get(sessionId);
     if (!run) return [];
     return [...run.pending.values()].map((p) => p.approval);
   }
 
-  startRun(sessionId: string, options: RunOptions = {}): { runId: string } {
+  async startRun(sessionId: string, options: RunOptions = {}): Promise<{ runId: string }> {
     if (this.active.has(sessionId)) throw new RunnerError('A run is already active for this session.', 'RUN_ACTIVE');
-    if (!this.deps.db.getSession(sessionId)) throw new RunnerError('Session not found.', 'SESSION_NOT_FOUND');
+    if (!await this.deps.db.getSession(sessionId)) throw new RunnerError('Session not found.', 'SESSION_NOT_FOUND');
     const run: ActiveRun = {
       runId: `run_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
       sessionId,
@@ -221,58 +221,58 @@ export class AgentRunner {
   // Internals
   // -------------------------------------------------------------------------
 
-  private emit(run: ActiveRun, type: LiveEventType, data: Record<string, any>): void {
+  private async emit(run: ActiveRun, type: LiveEventType, data: Record<string, any>): Promise<void> {
     try {
-      this.deps.bus.emit(run.sessionId, type, { runId: run.runId, ...data });
+      await this.deps.bus.emit(run.sessionId, type, { runId: run.runId, ...data });
     } catch {
       /* the session may have been deleted mid-run; events are best-effort */
     }
   }
 
-  private emitStatus(run: ActiveRun, state: string, extra: Record<string, any> = {}): void {
-    this.emit(run, 'status', { state, ...extra });
+  private async emitStatus(run: ActiveRun, state: string, extra: Record<string, any> = {}): Promise<void> {
+    await this.emit(run, 'status', { state, ...extra });
   }
 
-  private buildSettings(overrideLang?: 'en' | 'ar'): { userName: string; language: 'en' | 'ar' } {
-    const raw = overrideLang || this.deps.db.getSetting('language');
+  private async buildSettings(overrideLang?: 'en' | 'ar'): Promise<{ userName: string; language: 'en' | 'ar' }> {
+    const raw = overrideLang || await this.deps.db.getSetting('language');
     return {
-      userName: (this.deps.db.getSetting('user_name') || 'User').trim() || 'User',
+      userName: (await this.deps.db.getSetting('user_name') || 'User').trim() || 'User',
       language: raw === 'ar' ? 'ar' : 'en',
     };
   }
 
-  private getWebSearchKey(): string {
+  private async getWebSearchKey(): Promise<string> {
     try {
-      const enc = this.deps.db.getSetting('web_search_key_enc');
+      const enc = await this.deps.db.getSetting('web_search_key_enc');
       return enc ? this.deps.vault.decrypt(enc) : '';
     } catch {
       return '';
     }
   }
 
-  private resolveRunModel(session: SessionPublic, persona: PersonaPublic | null): { provider: ProviderRow; model: ModelRow } | null {
+  private async resolveRunModel(session: SessionPublic, persona: PersonaPublic | null): Promise<{ provider: ProviderRow; model: ModelRow } | null> {
     const { db, providers } = this.deps;
-    const tryPair = (providerId: string | null | undefined, modelId: string | null | undefined) => {
+    const tryPair = async (providerId: string | null | undefined, modelId: string | null | undefined) => {
       if (!providerId || !modelId) return null;
       try {
-        const resolved = providers.resolveModelForRun(providerId, modelId);
+        const resolved = await providers.resolveModelForRun(providerId, modelId);
         return { provider: resolved.provider, model: resolved.model };
       } catch {
         return null;
       }
     };
-    const direct = tryPair(session.providerId, session.modelId);
+    const direct = await tryPair(session.providerId, session.modelId);
     if (direct) return direct;
-    const viaPersona = tryPair(persona?.defaultProviderId, persona?.defaultModelId);
+    const viaPersona = await tryPair(persona?.defaultProviderId, persona?.defaultModelId);
     if (viaPersona) {
-      db.updateSessionRow(session.id, { providerId: viaPersona.provider.id, modelId: viaPersona.model.model_id });
+      await db.updateSessionRow(session.id, { providerId: viaPersona.provider.id, modelId: viaPersona.model.model_id });
       return viaPersona;
     }
-    const any = db.listModels()[0];
+    const any = (await db.listModels())[0];
     if (any) {
       try {
-        const resolved = providers.resolveModelForRun(any.provider_id, any.model_id);
-        db.updateSessionRow(session.id, { providerId: any.provider_id, modelId: any.model_id });
+        const resolved = await providers.resolveModelForRun(any.provider_id, any.model_id);
+        await db.updateSessionRow(session.id, { providerId: any.provider_id, modelId: any.model_id });
         return { provider: resolved.provider, model: resolved.model };
       } catch {
         return null;
@@ -287,20 +287,20 @@ export class AgentRunner {
    * model (mini/flash/haiku/lite/...) is used. If neither exists we fall back to
    * deterministic local heuristics instead of spending the main model's tokens.
    */
-  private resolveUtilityModel(): { providerId: string; modelId: string } | null {
+  private async resolveUtilityModel(): Promise<{ providerId: string; modelId: string } | null> {
     const { db, providers } = this.deps;
-    const pid = db.getSetting('utility_provider_id');
-    const mid = db.getSetting('utility_model_id');
+    const pid = await db.getSetting('utility_provider_id');
+    const mid = await db.getSetting('utility_model_id');
     if (pid === 'off') return null;
     if (pid && mid) {
       try {
-        providers.resolveModelForRun(pid, mid);
+        await providers.resolveModelForRun(pid, mid);
         return { providerId: pid, modelId: mid };
       } catch {
         /* stored utility model is gone — fall through to auto routing */
       }
     }
-    const models = db.listModels();
+    const models = await db.listModels();
     const pattern = /(mini|flash|haiku|small|lite|nano|tiny|\b[1-8]b\b)/i;
     const small = models.filter((m) => pattern.test(m.model_id) || pattern.test(m.display_name || ''));
     if (!small.length) return null;
@@ -328,17 +328,17 @@ export class AgentRunner {
     const warnedThresholds = new Set<number>();
 
     try {
-      this.emit(run, 'run_started', { mode: db.getSession(sessionId)?.mode || 'chat', startedAt: run.startedAt });
+      await this.emit(run, 'run_started', { mode: (await db.getSession(sessionId))?.mode || 'chat', startedAt: run.startedAt });
 
       outer: for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
         if (run.controller.signal.aborted) {
           status = run.stopReason === 'budget' ? 'budget' : 'stopped';
           break;
         }
-        let session = db.getSession(sessionId);
+        let session = await db.getSession(sessionId);
         if (!session) throw new RunnerError('The session no longer exists.', 'SESSION_NOT_FOUND');
-        const persona = db.getPersona(session.personaId) ?? null;
-        const resolved = this.resolveRunModel(session, persona);
+        const persona = await db.getPersona(session.personaId) ?? null;
+        const resolved = await this.resolveRunModel(session, persona);
         if (!resolved) {
           throw new RunnerError(
             'No AI model is configured. Open Settings → Providers, add a provider with an API key, fetch its models, and select a model in the composer.',
@@ -346,26 +346,26 @@ export class AgentRunner {
           );
         }
         const { provider, model } = resolved;
-        const settings = this.buildSettings(run.options.language);
+        const settings = await this.buildSettings(run.options.language);
 
         const allowToolsBase = !!model.tool_calling && session.mode !== 'chat';
         const allowToolsThisRound = allowToolsBase && round < MAX_TOOL_ROUNDS;
         const modeTools = allowToolsThisRound ? this.deps.tools.forMode(session.mode) : [];
         const toolSchemas: ToolDefinition[] = allowToolsThisRound ? this.deps.tools.schemas(modeTools) : [];
 
-        const buildCtx = (sess: SessionPublic) =>
+        const buildCtx = async (sess: SessionPublic) =>
           buildAgentContext({
             session: sess,
             persona,
-            storedMessages: db.getMessages(sessionId),
-            allSkills: this.deps.skills.listSkills(),
+            storedMessages: await db.getMessages(sessionId),
+            allSkills: await this.deps.skills.listSkills(),
             settings,
             mode: sess.mode,
             toolNames: modeTools.map((t) => t.name),
             alreadyLoadedSlugs: [...loadedSlugs],
           });
 
-        let context = buildCtx(session);
+        let context = await buildCtx(session);
 
         // ---- Auto-compaction of older turns into the memory block ----------
         const contextWindow = Math.max(4096, model.context_window || 128_000);
@@ -373,7 +373,7 @@ export class AgentRunner {
         const toolsTokens = toolSchemas.length ? estimateTokens(JSON.stringify(toolSchemas)) + 10 : 0;
         const systemTokens = estimateTokens(context.system) + 4;
         const conversationBudget = Math.max(1500, contextWindow - maxTokens - systemTokens - toolsTokens - 1200);
-        const storedNow = db.getMessages(sessionId);
+        const storedNow = await db.getMessages(sessionId);
         const plan = planCompaction({ messages: storedNow, compactedCount: session.compactedCount, conversationBudget });
         if (plan.shouldCompact) {
           this.emitStatus(run, 'compacting', { from: session.compactedCount, to: plan.compactedCount });
@@ -381,7 +381,7 @@ export class AgentRunner {
           let summary = '';
           let method: 'llm' | 'extractive' = 'extractive';
           let cached = false;
-          const utility = this.resolveUtilityModel();
+          const utility = await this.resolveUtilityModel();
           if (utility) {
             try {
               const res = await this.deps.providers.completeUtility({
@@ -400,10 +400,10 @@ export class AgentRunner {
                 method = 'llm';
                 cached = res.cached;
                 if (!cached && (res.usage.totalTokens > 0 || res.usage.cost > 0)) {
-                  db.logUsage({ sessionId, providerId: utility.providerId, modelId: utility.modelId, purpose: 'compaction', usage: res.usage });
+                  await db.logUsage({ sessionId, providerId: utility.providerId, modelId: utility.modelId, purpose: 'compaction', usage: res.usage });
                   runUsage = mergeUsage(runUsage, res.usage);
-                  const sessionUsage = db.getSessionUsage(sessionId, session.tokenBudget);
-                  this.emit(run, 'usage', {
+                  const sessionUsage = await db.getSessionUsage(sessionId, session.tokenBudget);
+                  await this.emit(run, 'usage', {
                     purpose: 'compaction',
                     providerId: utility.providerId,
                     modelId: utility.modelId,
@@ -419,8 +419,8 @@ export class AgentRunner {
           }
           if (!summary) summary = summarizeMessagesExtractively(oldMessages, session.memory);
           const memory = finalizeMemory(summary);
-          db.updateSessionRow(sessionId, { memory, compactedCount: plan.compactedCount });
-          this.emit(run, 'compaction', {
+          await db.updateSessionRow(sessionId, { memory, compactedCount: plan.compactedCount });
+          await this.emit(run, 'compaction', {
             compactedMessages: oldMessages.length,
             compactedCount: plan.compactedCount,
             totalMessages: storedNow.length,
@@ -433,8 +433,8 @@ export class AgentRunner {
           // Reload state; let skills be re-selected so loaded instructions are not
           // lost when their tool results were compacted away.
           loadedSlugs.clear();
-          session = db.getSession(sessionId) ?? session;
-          context = buildCtx(session);
+          session = await db.getSession(sessionId) ?? session;
+          context = await buildCtx(session);
         }
 
         if (context.usedTokensEstimate + Math.min(maxTokens, 512) > contextWindow) {
@@ -454,14 +454,14 @@ export class AgentRunner {
           }
         }
         if (newlyLoaded.length) {
-          this.emit(run, 'skills_loaded', {
+          await this.emit(run, 'skills_loaded', {
             round,
             skills: newlyLoaded.map((l) => ({ slug: l.skill.slug, name: l.skill.name, reason: l.reason })),
           });
         }
 
         // ---- Model call ------------------------------------------------------
-        this.emitStatus(run, 'thinking', { round });
+        void this.emitStatus(run, 'thinking', { round });
         const request: Omit<ProviderChatRequest, 'model'> = {
           system: context.system,
           messages: context.messages,
@@ -489,7 +489,7 @@ export class AgentRunner {
           }
           errorInfo = this.providerErrorInfo(err);
           status = 'error';
-          this.emit(run, 'error', { code: errorInfo.code, message: errorInfo.message });
+          await this.emit(run, 'error', { code: errorInfo.code, message: errorInfo.message });
           break;
         }
         if (run.controller.signal.aborted) {
@@ -499,7 +499,7 @@ export class AgentRunner {
         }
 
         // ---- Persist assistant message --------------------------------------
-        const assistantRow = db.addMessage({
+        const assistantRow = await db.addMessage({
           sessionId,
           role: 'assistant',
           content: result.text,
@@ -508,7 +508,7 @@ export class AgentRunner {
           usage: result.usage,
           meta: { runId: run.runId, round, modelId: model.model_id },
         });
-        this.emit(run, 'assistant_message', {
+        await this.emit(run, 'assistant_message', {
           messageId: assistantRow.id,
           content: result.text,
           toolCalls: result.toolCalls,
@@ -519,10 +519,10 @@ export class AgentRunner {
         // ---- Usage logging & budget ------------------------------------------
         let budgetExceeded = false;
         if (result.usage.totalTokens > 0 || result.usage.cost > 0) {
-          db.logUsage({ sessionId, providerId: provider.id, modelId: model.model_id, purpose: 'chat', usage: result.usage });
+          await db.logUsage({ sessionId, providerId: provider.id, modelId: model.model_id, purpose: 'chat', usage: result.usage });
           runUsage = mergeUsage(runUsage, result.usage);
-          const sessionUsage = db.getSessionUsage(sessionId, session.tokenBudget);
-          this.emit(run, 'usage', {
+          const sessionUsage = await db.getSessionUsage(sessionId, session.tokenBudget);
+          await this.emit(run, 'usage', {
             purpose: 'chat',
             providerId: provider.id,
             modelId: model.model_id,
@@ -541,7 +541,7 @@ export class AgentRunner {
             }
           }
           if (crossed !== null) {
-            this.emit(run, 'budget_warning', {
+            await this.emit(run, 'budget_warning', {
               level: 'warning',
               threshold: crossed,
               ratio,
@@ -554,7 +554,7 @@ export class AgentRunner {
           }
           if (sessionUsage.budget > 0 && ratio >= 1) {
             budgetExceeded = true;
-            this.emit(run, 'budget_warning', {
+            await this.emit(run, 'budget_warning', {
               level: 'exceeded',
               threshold: 1,
               ratio,
@@ -576,7 +576,7 @@ export class AgentRunner {
         // ---- Budget exceeded: keep history valid, skip execution -------------
         if (budgetExceeded) {
           for (const call of result.toolCalls) {
-            this.recordUnprocessedToolCall(run, call, 'Token budget exceeded: this tool call was not executed. Raise the budget or start a new chat.');
+            await this.recordUnprocessedToolCall(run, call, 'Token budget exceeded: this tool call was not executed. Raise the budget or start a new chat.');
           }
           status = 'budget';
           break;
@@ -585,7 +585,7 @@ export class AgentRunner {
         // ---- Tool calls cannot run in this round (chat / no tool calling / max rounds) ----
         if (!allowToolsThisRound || modeTools.length === 0) {
           for (const call of result.toolCalls) {
-            this.recordUnprocessedToolCall(
+            await this.recordUnprocessedToolCall(
               run,
               call,
               round >= MAX_TOOL_ROUNDS
@@ -610,7 +610,7 @@ export class AgentRunner {
             await this.executeToolCall(run, tc, { model, loadedSlugs, emittedSkillSlugs });
           } catch (err) {
             // executeToolCall already persists normal tool failures; this is a safety net.
-            this.recordToolResult(run, tc, `Error: ${(err as Error)?.message || 'Tool execution failed unexpectedly.'}`, {
+            await this.recordToolResult(run, tc, `Error: ${(err as Error)?.message || 'Tool execution failed unexpectedly.'}`, {
               isError: true,
             });
           }
@@ -618,7 +618,7 @@ export class AgentRunner {
         }
         if (stoppedEarly) {
           for (let i = executed; i < result.toolCalls.length; i++) {
-            this.recordUnprocessedToolCall(run, result.toolCalls[i], 'The run was stopped by the user before this tool call executed.');
+            await this.recordUnprocessedToolCall(run, result.toolCalls[i], 'The run was stopped by the user before this tool call executed.');
           }
           status = run.stopReason === 'budget' ? 'budget' : 'stopped';
           break outer;
@@ -632,7 +632,7 @@ export class AgentRunner {
       errorInfo = this.providerErrorInfo(err);
       status = status === 'budget' ? 'budget' : 'error';
       if (errorInfo.code !== 'INTERNAL' || errorInfo.message) {
-        this.emit(run, 'error', { code: errorInfo.code, message: errorInfo.message });
+        await this.emit(run, 'error', { code: errorInfo.code, message: errorInfo.message });
       }
     } finally {
       // Fail-safe: never leave a pending approval dangling if the loop exited abruptly.
@@ -640,7 +640,7 @@ export class AgentRunner {
       run.pending.clear();
       this.active.delete(sessionId);
       this.emitStatus(run, status, {});
-      this.emit(run, 'run_finished', {
+      await this.emit(run, 'run_finished', {
         status,
         error: errorInfo?.message,
         code: errorInfo?.code,
@@ -686,7 +686,7 @@ export class AgentRunner {
     let completionTokens: number | undefined;
     let finishReason: string | undefined;
     let buffer = '';
-    const flush = () => {
+    const flush = async () => {
       if (!buffer) return;
       try {
         bus.emit(run.sessionId, 'assistant_delta', { runId: run.runId, delta: buffer }, { ephemeral: true });
@@ -763,20 +763,20 @@ export class AgentRunner {
     return this.normalizeUsage(raw, meta.model, meta);
   }
 
-  private recordToolResult(
+  private async recordToolResult(
     run: ActiveRun,
     call: ToolCall,
     modelOutput: string,
     meta: { isError?: boolean; durationMs?: number; truncated?: boolean; originalChars?: number; [key: string]: any },
     liveOutput?: string,
-  ): StoredMessage | null {
+  ): Promise<StoredMessage | null> {
     const { db, bus } = this.deps;
     const content = modelOutput || '(no output)';
     const metaClean: Record<string, any> = { ...meta };
     delete metaClean.liveOutput;
     let row: StoredMessage | null = null;
     try {
-      row = db.addMessage({
+      row = await db.addMessage({
         sessionId: run.sessionId,
         role: 'tool',
         content,
@@ -808,7 +808,7 @@ export class AgentRunner {
     return row;
   }
 
-  private recordUnprocessedToolCall(run: ActiveRun, tc: ToolCall, reason: string): void {
+  private async recordUnprocessedToolCall(run: ActiveRun, tc: ToolCall, reason: string): Promise<void> {
     const call: ToolCall = { ...tc, id: tc.id || `call_${crypto.randomUUID().slice(0, 8)}` };
     let args: Record<string, any> = {};
     try {
@@ -818,7 +818,7 @@ export class AgentRunner {
       args = {};
     }
     try {
-      this.deps.bus.emit(run.sessionId, 'tool_call', {
+      await this.deps.bus.emit(run.sessionId, 'tool_call', {
         runId: run.runId,
         callId: call.id,
         name: call.name,
@@ -832,7 +832,7 @@ export class AgentRunner {
     } catch {
       /* ignore */
     }
-    this.recordToolResult(run, call, `Error: ${reason}`, { isError: true, cancelled: true, durationMs: 0 });
+    await this.recordToolResult(run, call, `Error: ${reason}`, { isError: true, cancelled: true, durationMs: 0 });
   }
 
   private async executeToolCall(
@@ -844,9 +844,9 @@ export class AgentRunner {
     const sessionId = run.sessionId;
     const call: ToolCall = { ...tc, id: tc.id || `call_${crypto.randomUUID().slice(0, 8)}` };
     const started = Date.now();
-    const session = db.getSession(sessionId);
+    const session = await db.getSession(sessionId);
     if (!session) throw new RunnerError('The session no longer exists.', 'SESSION_NOT_FOUND');
-    const persona = db.getPersona(session.personaId) ?? null;
+    const persona = await db.getPersona(session.personaId) ?? null;
 
     // 1. Parse arguments.
     const rawArgs = (call.arguments || '').trim() || '{}';
@@ -871,7 +871,7 @@ export class AgentRunner {
       } catch {
         /* ignore */
       }
-      this.recordToolResult(
+      await this.recordToolResult(
         run,
         call,
         `Error: tool arguments were not valid JSON (${(err as Error).message}). Provide a valid JSON object matching the tool schema.`,
@@ -900,7 +900,7 @@ export class AgentRunner {
       } catch {
         /* ignore */
       }
-      this.recordToolResult(run, call, `Error: unknown tool "${call.name}". Tools available now: ${available}.`, {
+      await this.recordToolResult(run, call, `Error: unknown tool "${call.name}". Tools available now: ${available}.`, {
         isError: true,
         durationMs: Date.now() - started,
       });
@@ -928,7 +928,7 @@ export class AgentRunner {
           : session.mode === 'chat'
             ? ' Chat mode has no tools. Ask the user to switch to Plan or Build mode.'
             : '';
-      this.recordToolResult(run, call, `Error: tool "${call.name}" is not available in ${session.mode} mode.${hint}`, {
+      await this.recordToolResult(run, call, `Error: tool "${call.name}" is not available in ${session.mode} mode.${hint}`, {
         isError: true,
         durationMs: Date.now() - started,
       });
@@ -936,7 +936,7 @@ export class AgentRunner {
     }
 
     // 3. Tool runtime.
-    const allSkills = skills.listSkills();
+    const allSkills = await skills.listSkills();
     const allowed = getAllowedSkills(persona, allSkills);
     const runtime: ToolRuntime = {
       sessionId,
@@ -952,7 +952,7 @@ export class AgentRunner {
         }
       },
       allowedSkillSlugs: allowed.map((s) => s.slug),
-      webSearchKey: this.getWebSearchKey(),
+      webSearchKey: await this.getWebSearchKey(),
     };
 
     // 4. Validate/preview arguments. Models often send wrong args; return the error
@@ -977,7 +977,7 @@ export class AgentRunner {
       } catch {
         /* ignore */
       }
-      this.recordToolResult(run, call, `Error: ${message}`, { isError: true, durationMs: Date.now() - started, validation: true });
+      await this.recordToolResult(run, call, `Error: ${message}`, { isError: true, durationMs: Date.now() - started, validation: true });
       return;
     }
 
@@ -1016,7 +1016,7 @@ export class AgentRunner {
     }
 
     if (permission === 'deny') {
-      this.recordToolResult(
+      await this.recordToolResult(
         run,
         call,
         `Error: permission denied by policy. "${effectiveKind}" actions are denied for persona "${persona?.name || 'default'}". Explain this to the user and do not retry the same tool call.`,
@@ -1044,7 +1044,7 @@ export class AgentRunner {
         sessionId,
       };
       if (run.controller.signal.aborted) {
-        this.recordToolResult(run, call, 'Error: tool call cancelled because the run was stopped by the user.', {
+        await this.recordToolResult(run, call, 'Error: tool call cancelled because the run was stopped by the user.', {
           isError: true,
           stopped: true,
           durationMs: Date.now() - started,
@@ -1078,7 +1078,7 @@ export class AgentRunner {
         /* ignore */
       }
       if (!approved) {
-        this.recordToolResult(
+        await this.recordToolResult(
           run,
           call,
           stopped
@@ -1089,11 +1089,11 @@ export class AgentRunner {
         return;
       }
       if (remember) {
-        const row = db.getSessionRow(sessionId);
+        const row = await db.getSessionRow(sessionId);
         if (row) {
           const override = parseOverride(row.permissions_override);
           override[effectiveKind] = 'allow';
-          db.updateSessionRow(sessionId, { permissionsOverride: override });
+          await db.updateSessionRow(sessionId, { permissionsOverride: override });
         }
       }
     }
@@ -1124,7 +1124,7 @@ export class AgentRunner {
         state.loadedSlugs.add(slug);
         if (!state.emittedSkillSlugs.has(slug)) {
           state.emittedSkillSlugs.add(slug);
-          const loadedSkill = skills.getSkillBySlug(slug);
+          const loadedSkill = await skills.getSkillBySlug(slug);
           try {
             bus.emit(sessionId, 'skills_loaded', {
               runId: run.runId,
@@ -1138,7 +1138,7 @@ export class AgentRunner {
     }
 
     const optimized = optimizeToolOutput(call.name, rawOutput, MAX_TOOL_OUTPUT_MODEL_CHARS);
-    this.recordToolResult(
+    await this.recordToolResult(
       run,
       call,
       optimized.text,
@@ -1158,22 +1158,22 @@ export class AgentRunner {
   private async maybeGenerateTitle(run: ActiveRun): Promise<void> {
     const { db, providers } = this.deps;
     try {
-      const session = db.getSession(run.sessionId);
+      const session = await db.getSession(run.sessionId);
       if (!session || session.title) return;
-      const messages = db.getMessages(run.sessionId);
+      const messages = await db.getMessages(run.sessionId);
       const firstUser = messages.find((m) => m.role === 'user' && (m.content || '').trim());
       if (!firstUser) return;
       const hasAssistant = messages.some((m) => m.role === 'assistant');
       if (!hasAssistant) return;
-      const persona = db.getPersona(session.personaId) ?? null;
-      const rawLang = run.options.language || db.getSetting('language');
+      const persona = await db.getPersona(session.personaId) ?? null;
+      const rawLang = run.options.language || await db.getSetting('language');
       const lang = resolveLanguage(persona, rawLang === 'ar' ? 'ar' : 'en');
       const source = (firstUser.content || '').trim();
       let title = '';
       let generatedBy: 'llm' | 'fallback' = 'fallback';
       let cached = false;
 
-      const util = this.resolveUtilityModel();
+      const util = await this.resolveUtilityModel();
       if (util) {
         try {
           const res = await providers.completeUtility({
@@ -1199,9 +1199,9 @@ export class AgentRunner {
             generatedBy = 'llm';
             cached = res.cached;
             if (!cached && (res.usage.totalTokens > 0 || res.usage.cost > 0)) {
-              db.logUsage({ sessionId: run.sessionId, providerId: util.providerId, modelId: util.modelId, purpose: 'title', usage: res.usage });
-              const sessionUsage = db.getSessionUsage(run.sessionId, session.tokenBudget);
-              this.emit(run, 'usage', {
+              await db.logUsage({ sessionId: run.sessionId, providerId: util.providerId, modelId: util.modelId, purpose: 'title', usage: res.usage });
+              const sessionUsage = await db.getSessionUsage(run.sessionId, session.tokenBudget);
+              await this.emit(run, 'usage', {
                 purpose: 'title',
                 providerId: util.providerId,
                 modelId: util.modelId,
@@ -1216,8 +1216,8 @@ export class AgentRunner {
         }
       }
       if (!title) title = fallbackTitle(source) || (lang === 'ar' ? 'محادثة جديدة' : 'New chat');
-      const updated = db.updateSessionRow(run.sessionId, { title });
-      this.emit(run, 'title', { title: updated?.title || title, generatedBy, cached });
+      const updated = await db.updateSessionRow(run.sessionId, { title });
+      await this.emit(run, 'title', { title: updated?.title || title, generatedBy, cached });
     } catch {
       /* titles are best-effort and must never fail a run */
     }

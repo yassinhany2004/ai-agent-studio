@@ -81,7 +81,7 @@ export class GameService {
     return GAME_CATALOG;
   }
 
-  private prune(): void {
+  private async prune(): Promise<void> {
     const now = Date.now();
     for (const [id, rec] of this.games) {
       if (now - rec.updatedAt > GAME_TTL_MS) this.games.delete(id);
@@ -93,12 +93,12 @@ export class GameService {
     }
   }
 
-  pickModel(preferred?: { providerId?: string | null; modelId?: string | null }) {
+  async pickModel(preferred?: { providerId?: string | null; modelId?: string | null }): Promise<{ providerId: string; modelId: string; name: string } | null> {
     if (preferred?.providerId && preferred?.modelId) {
-      const row = this.deps.db.getModelByProviderModel(preferred.providerId, preferred.modelId);
+      const row = await this.deps.db.getModelByProviderModel(preferred.providerId, preferred.modelId);
       if (row) return { providerId: row.provider_id, modelId: row.model_id, name: row.display_name || row.model_id };
     }
-    const rows = this.deps.db.listModels();
+    const rows = await this.deps.db.listModels();
     if (!rows.length) return null;
     const sorted = [...rows].sort((a, b) => {
       const av = /(omni|vision|gpt-4o|gpt-4\.1|claude|gemini)/i.test(a.model_id) ? 1 : 0;
@@ -147,14 +147,14 @@ export class GameService {
     return rec;
   }
 
-  create(input: { type?: string; mode?: string; providerId?: string | null; modelId?: string | null }): GamePublic {
+  async create(input: { type?: string; mode?: string; providerId?: string | null; modelId?: string | null }): Promise<GamePublic> {
     this.prune();
     const type = String(input.type || '') as GameType;
     if (!GAME_TYPES.includes(type)) throw badRequest('Unknown game type.', 'INVALID_GAME_TYPE', 'نوع اللعبة غير معروف.');
     let mode = String(input.mode || 'human-vs-ai') as GameMode;
     if (!GAME_MODES.includes(mode)) throw badRequest('Unknown game mode.', 'INVALID_GAME_MODE', 'وضع اللعب غير معروف.');
     if (type === '2048' && mode === 'two-player') mode = 'human-vs-ai';
-    const model = this.pickModel({ providerId: input.providerId, modelId: input.modelId });
+    const model = await this.pickModel({ providerId: input.providerId, modelId: input.modelId });
     const now = Date.now();
     const rec: GameRecord = {
       id: `game_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
@@ -176,10 +176,10 @@ export class GameService {
     return this.toPublic(this.getRecord(id));
   }
 
-  reset(id: string): GamePublic {
+  async reset(id: string): Promise<GamePublic> {
     const rec = this.getRecord(id);
     const keepModel = { providerId: rec.providerId, modelId: rec.modelId };
-    const model = this.pickModel(keepModel);
+    const model = await this.pickModel(keepModel);
     const now = Date.now();
     rec.state = createGameState(rec.type, rec.type === '2048' ? (crypto.randomBytes(4).readUInt32BE(0) >>> 0) : undefined);
     rec.providerId = model?.providerId ?? null;
@@ -228,7 +228,7 @@ export class GameService {
       throw badRequest('It is not the AI turn.', 'NOT_AI_TURN', 'ليس دور الذكاء الاصطناعي الآن.');
     }
     const started = Date.now();
-    const model = this.pickModel({
+    const model = await this.pickModel({
       providerId: opts.providerId ?? rec.providerId,
       modelId: opts.modelId ?? rec.modelId,
     });
@@ -254,7 +254,7 @@ export class GameService {
           usage = result.usage;
           latencyMs = Date.now() - started;
           if (usage && (usage.totalTokens > 0 || usage.cost > 0)) {
-            this.deps.db.logUsage({
+            await this.deps.db.logUsage({
               sessionId: null,
               providerId: model.providerId,
               modelId: model.modelId,
@@ -406,7 +406,7 @@ export function sanitizePilotPlan(raw: any, allowActions: boolean): { summary: s
 export async function planScreenPilot(
   deps: { db: StudioDB; providers: ProviderService },
   body: PilotPlanRequest,
-  pickModel: (preferred?: { providerId?: string | null; modelId?: string | null }) => { providerId: string; modelId: string; name: string } | null,
+  pickModel: (preferred?: { providerId?: string | null; modelId?: string | null }) => Promise<{ providerId: string; modelId: string; name: string } | null>,
 ): Promise<PilotPlanResponse> {
   const goal = String(body.goal || '').trim().slice(0, 500);
   if (!goal) throw badRequest('A goal is required for the AI pilot.', 'GOAL_REQUIRED', 'اكتب هدفاً للطيار الذكي.');
@@ -414,7 +414,7 @@ export async function planScreenPilot(
   const frameMatch = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(frame);
   if (!frameMatch) throw badRequest('A valid screen frame (PNG/JPEG/WebP data URL) is required.', 'FRAME_REQUIRED', 'إطار شاشة صالح مطلوب.');
   if (frame.length > 6 * 1024 * 1024) throw badRequest('Screen frame is too large (max ~4.5 MB).', 'FRAME_TOO_LARGE', 'إطار الشاشة كبير جداً.');
-  const model = pickModel({ providerId: body.providerId, modelId: body.modelId });
+  const model = await pickModel({ providerId: body.providerId, modelId: body.modelId });
   if (!model) {
     throw badRequest(
       'No AI model is configured. Open Settings → Providers and add a vision-capable model first.',
@@ -475,7 +475,7 @@ Rules:
   const parsed = pickTextFromJson(result.text) || {};
   const plan = sanitizePilotPlan(parsed, allowActions);
   if (result.usage && (result.usage.totalTokens > 0 || result.usage.cost > 0)) {
-    deps.db.logUsage({
+    await deps.db.logUsage({
       sessionId: null,
       providerId: model.providerId,
       modelId: model.modelId,

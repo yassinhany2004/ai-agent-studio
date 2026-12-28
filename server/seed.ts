@@ -287,11 +287,11 @@ function rebalancePermissions(rows: SeedPersona[]): SeedPersona[] {
   });
 }
 
-export function seedPersonas(db: StudioDB): void {
-  if (db.getSetting('seed_personas_v1') === 'done') return;
+export async function seedPersonas(db: StudioDB): Promise<void> {
+  if (await db.getSetting('seed_personas_v1') === 'done') return;
   for (const p of rebalancePermissions(ALL_PERSONAS)) {
-    if (!db.getPersonaRow(p.id)) {
-      db.createPersona({
+    if (!await db.getPersonaRow(p.id)) {
+      await db.createPersona({
         id: p.id,
         name: p.name,
         avatar: p.avatar,
@@ -307,7 +307,7 @@ export function seedPersonas(db: StudioDB): void {
       });
     }
   }
-  db.setSetting('seed_personas_v1', 'done');
+  await db.setSetting('seed_personas_v1', 'done');
 }
 
 interface BuiltinSkill {
@@ -451,24 +451,24 @@ const LEGACY_BUILTIN_SLUGS = [
   /^structured-code-review(?:-\d+)?$/,
 ];
 
-export function seedSkills(db: StudioDB, skills: SkillEngine, dataDir: string): void {
-  for (const existing of skills.listSkills()) {
+export async function seedSkills(db: StudioDB, skills: SkillEngine, dataDir: string): Promise<void> {
+  for (const existing of await skills.listSkills()) {
     if (existing.source !== 'builtin') continue;
     if (LEGACY_BUILTIN_SLUGS.some((pattern) => pattern.test(existing.slug))) {
       try {
-        skills.deleteSkill(existing.id);
+        await skills.deleteSkill(existing.id);
       } catch {
         /* ignore cleanup failures */
       }
     }
   }
   for (const skill of BUILTIN_SKILLS) {
-    const existing = skills.getSkillBySlug(skill.slug);
+    const existing = await skills.getSkillBySlug(skill.slug);
     if (existing) {
       // Make sure a previously seeded built-in skill has its folder on disk.
       continue;
     }
-    skills.createFromContent(skillMarkdown(skill), 'builtin');
+    await skills.createFromContent(skillMarkdown(skill), 'builtin');
   }
 
   // Attach the downloaded design packs as progressive-disclosure resources

@@ -8,6 +8,10 @@ export interface AppConfig {
   nodeEnv: string;
   masterKey?: string;
   appVersion: string;
+  /** Postgres connection string. When set, all data lives there instead of SQLite. */
+  databaseUrl?: string;
+  /** Postgres schema for the tables (defaults to the connection's search_path). */
+  databaseSchema?: string;
   /** Optional shared access code that gates every /api/* route on hosted deployments. */
   accessCode: string;
   /** Public developer/brand name shown in the UI and /api/about. */
@@ -27,6 +31,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     host: env.HOST || (nodeEnv === 'production' ? '0.0.0.0' : '127.0.0.1'),
     nodeEnv,
     masterKey: env.AI_AGENT_STUDIO_MASTER_KEY,
+    databaseUrl: String(env.DATABASE_URL || '').trim() || undefined,
+    databaseSchema: String(env.AI_AGENT_STUDIO_DB_SCHEMA || '').trim() || undefined,
     appVersion: '1.0.0',
     accessCode: String(env.AI_AGENT_STUDIO_ACCESS_CODE || '').trim(),
     developerName: String(env.AI_AGENT_STUDIO_DEVELOPER || 'Yassin Hany').trim().slice(0, 60) || 'Yassin Hany',

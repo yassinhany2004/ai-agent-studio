@@ -12,20 +12,42 @@ type Listener = (event: LiveEvent) => void;
 export class EventBus {
   private readonly db: StudioDB;
   private readonly listeners = new Map<string, Set<Listener>>();
+  /** Per-session write chain: sequence numbers are allocated then written in order. */
+  private readonly chains = new Map<string, Promise<unknown>>();
 
   constructor(db: StudioDB) {
     this.db = db;
   }
 
-  emit(sessionId: string, type: LiveEventType, data: Record<string, any>, opts: { ephemeral?: boolean; ts?: number } = {}): LiveEvent {
+  async emit(
+    sessionId: string,
+    type: LiveEventType,
+    data: Record<string, any>,
+    opts: { ephemeral?: boolean; ts?: number } = {},
+  ): Promise<LiveEvent> {
     if (opts.ephemeral) {
       const event: LiveEvent = { sessionId, seq: 0, type, data, ts: opts.ts ?? Date.now(), ephemeral: true };
       this.broadcast(sessionId, event);
       return event;
     }
-    const event = this.db.addEvent(sessionId, type, data, opts.ts);
-    this.broadcast(sessionId, event);
+    // Persisted events go through a per-session queue so two concurrent emits
+    // cannot allocate the same sequence number.
+    const event = await this.enqueue(sessionId, async () => {
+      const stored = await this.db.addEvent(sessionId, type, data, opts.ts);
+      this.broadcast(sessionId, stored);
+      return stored;
+    });
     return event;
+  }
+
+  private enqueue<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.chains.get(sessionId) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    this.chains.set(
+      sessionId,
+      next.catch(() => undefined),
+    );
+    return next;
   }
 
   private broadcast(sessionId: string, event: LiveEvent): void {
@@ -40,31 +62,51 @@ export class EventBus {
     }
   }
 
-  subscribe(sessionId: string, afterSeq: number, listener: Listener): () => void {
+  async subscribe(sessionId: string, afterSeq: number, listener: Listener): Promise<() => void> {
     let set = this.listeners.get(sessionId);
     if (!set) {
       set = new Set();
       this.listeners.set(sessionId, set);
     }
     let lastDelivered = afterSeq;
-    const wrapped: Listener = (event) => {
+    // Live events that arrive while the backlog is being read are queued so a
+    // subscriber still sees recorded events first, then live ones in order.
+    let replaying = true;
+    const queued: LiveEvent[] = [];
+    const deliver = (event: LiveEvent) => {
       if (!event.ephemeral) {
         if (event.seq <= lastDelivered) return;
         lastDelivered = event.seq;
       }
-      listener(event);
-    };
-    // Replay persisted events that the client has not seen, then attach live.
-    const backlog = this.db.getEvents(sessionId, afterSeq, 10_000);
-    for (const ev of backlog) {
-      lastDelivered = Math.max(lastDelivered, ev.seq);
       try {
-        listener(ev);
+        listener(event);
       } catch {
-        /* ignore */
+        /* subscriber failures must never break the agent */
       }
-    }
+    };
+    const wrapped: Listener = (event) => {
+      if (replaying) {
+        queued.push(event);
+        return;
+      }
+      deliver(event);
+    };
     set.add(wrapped);
+    try {
+      const backlog = await this.db.getEvents(sessionId, afterSeq, 10_000);
+      for (const ev of backlog) {
+        lastDelivered = Math.max(lastDelivered, ev.seq);
+        try {
+          listener(ev);
+        } catch {
+          /* ignore */
+        }
+      }
+    } finally {
+      replaying = false;
+    }
+    for (const ev of queued) deliver(ev);
+    queued.length = 0;
     return () => {
       const current = this.listeners.get(sessionId);
       if (!current) return;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { StudioDB } from '../server/db';
 import { Vault, maskSecret, scrubSecret } from '../server/crypto';
 import { ProviderService, normalizeBaseUrl } from '../server/providers/service';
-import { makeTmpDir, rmrf, startMock, type MockServer } from './helpers';
+import { makeTmpDir, rmrf, startMock, type MockServer, openTestDb } from './helpers';
 
 const dirs: string[] = [];
 const servers: MockServer[] = [];
@@ -11,7 +11,7 @@ const dbs: StudioDB[] = [];
 afterEach(async () => {
   for (const db of dbs.splice(0)) {
     try {
-      db.close();
+      await db.close();
     } catch {
       /* ignore */
     }
@@ -20,10 +20,10 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmrf(d);
 });
 
-function setup() {
+async function setup() {
   const dir = makeTmpDir('aias-prov-');
   dirs.push(dir);
-  const db = new StudioDB(dir);
+  const db = await openTestDb(dir);
   dbs.push(db);
   const vault = new Vault(dir, 'a'.repeat(64));
   const svc = new ProviderService(db, vault);
@@ -55,7 +55,7 @@ async function mock(models: string[] = ['mock-small-mini', 'mock-large-pro']): P
 }
 
 describe('Vault (AES-256-GCM)', () => {
-  it('round-trips secrets and produces different ciphertexts for identical plaintext', () => {
+  it('round-trips secrets and produces different ciphertexts for identical plaintext', async () => {
     const dir = makeTmpDir('aias-vault-');
     dirs.push(dir);
     const vault = new Vault(dir);
@@ -72,7 +72,7 @@ describe('Vault (AES-256-GCM)', () => {
     expect(() => other.decrypt(a)).toThrow();
   });
 
-  it('rejects tampered ciphertext (GCM auth tag)', () => {
+  it('rejects tampered ciphertext (GCM auth tag)', async () => {
     const dir = makeTmpDir('aias-vault-');
     dirs.push(dir);
     const vault = new Vault(dir);
@@ -82,7 +82,7 @@ describe('Vault (AES-256-GCM)', () => {
     expect(() => vault.decrypt(tampered)).toThrow();
   });
 
-  it('masks secrets and scrubs accidental key echoes', () => {
+  it('masks secrets and scrubs accidental key echoes', async () => {
     expect(maskSecret('sk-abcdefghijklmnop')).toBe('••••••••mnop');
     expect(maskSecret('abcd')).toBe('••••cd');
     expect(maskSecret('ab')).toBe('••••');
@@ -95,7 +95,7 @@ describe('Vault (AES-256-GCM)', () => {
 });
 
 describe('ProviderService', () => {
-  it('normalizes base URLs and rejects invalid ones', () => {
+  it('normalizes base URLs and rejects invalid ones', async () => {
     expect(normalizeBaseUrl('https://api.example.com/v1///')).toBe('https://api.example.com/v1');
     expect(normalizeBaseUrl('https://user:pass@api.example.com/v1?x=1#h')).toBe('https://api.example.com/v1');
     expect(() => normalizeBaseUrl('ftp://example.com')).toThrow();
@@ -103,44 +103,44 @@ describe('ProviderService', () => {
   });
 
   it('stores API keys encrypted and never exposes plaintext in public objects', async () => {
-    const { db, svc } = setup();
-    const created = svc.createProvider({ name: 'Mock', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'sk-plaintext-abcdef123456' });
+    const { db, svc } = await setup();
+    const created = await svc.createProvider({ name: 'Mock', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'sk-plaintext-abcdef123456' });
     expect(created.hasKey).toBe(true);
     expect(created.keyHint).toBe('••••••••3456');
     expect(JSON.stringify(created)).not.toContain('sk-plaintext');
     expect((created as any).apiKeyEnc).toBeUndefined();
-    const row = db.getProviderRow(created.id)!;
+    const row = (await db.getProviderRow(created.id))!;
     expect(row.api_key_enc).toMatch(/^v1\./);
     expect(row.api_key_enc).not.toContain('sk-plaintext');
-    expect(svc.resolveConfig(row).apiKey).toBe('sk-plaintext-abcdef123456');
+    expect(await svc.resolveConfig(row).apiKey).toBe('sk-plaintext-abcdef123456');
   });
 
-  it('requires a key for anthropic/gemini but allows keyless OpenAI-compatible endpoints', () => {
-    const { svc } = setup();
-    expect(() => svc.createProvider({ name: 'Claude', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey: '' })).toThrow();
-    expect(() => svc.createProvider({ name: 'Gem', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', apiKey: '' })).toThrow();
-    const local = svc.createProvider({ name: 'Local', protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '' });
+  it('requires a key for anthropic/gemini but allows keyless OpenAI-compatible endpoints', async () => {
+    const { svc } = await setup();
+    await expect(svc.createProvider({ name: 'Claude', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey: '' })).rejects.toThrow();
+    await expect(svc.createProvider({ name: 'Gem', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', apiKey: '' })).rejects.toThrow();
+    const local = await svc.createProvider({ name: 'Local', protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '' });
     expect(local.hasKey).toBe(false);
     expect(local.keyHint).toBe('');
   });
 
   it('updates a provider without clobbering the stored key, and replaces it when a new key is sent', async () => {
-    const { db, svc } = setup();
-    const p = svc.createProvider({ name: 'One', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'sk-first-key-111111' });
-    const before = db.getProviderRow(p.id)!.api_key_enc;
+    const { db, svc } = await setup();
+    const p = await svc.createProvider({ name: 'One', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'sk-first-key-111111' });
+    const before = (await db.getProviderRow(p.id))!.api_key_enc;
     const res1 = await svc.updateProvider(p.id, { name: 'One Renamed', baseUrl: 'http://127.0.0.1:2/v1' });
     expect(res1.provider.name).toBe('One Renamed');
-    expect(db.getProviderRow(p.id)!.api_key_enc).toBe(before);
-    expect(svc.resolveConfig(db.getProviderRow(p.id)!).apiKey).toBe('sk-first-key-111111');
+    expect((await db.getProviderRow(p.id))!.api_key_enc).toBe(before);
+    expect(await svc.resolveConfig((await db.getProviderRow(p.id))!).apiKey).toBe('sk-first-key-111111');
     const res2 = await svc.updateProvider(p.id, { apiKey: 'sk-second-key-222222' });
     expect(res2.provider.keyHint).toBe('••••••••2222');
-    expect(svc.resolveConfig(db.getProviderRow(p.id)!).apiKey).toBe('sk-second-key-222222');
+    expect(await svc.resolveConfig((await db.getProviderRow(p.id))!).apiKey).toBe('sk-second-key-222222');
   });
 
   it('fetches models from the provider, stores them, and reports connection status', async () => {
     const srv = await mock(['mock-small-mini', 'mock-large-pro']);
-    const { svc } = setup();
-    const p = svc.createProvider({ name: 'Local Mock', protocol: 'openai', baseUrl: `${srv.url}/v1`, apiKey: 'sk-mock-12345678' });
+    const { svc } = await setup();
+    const p = await svc.createProvider({ name: 'Local Mock', protocol: 'openai', baseUrl: `${srv.url}/v1`, apiKey: 'sk-mock-12345678' });
     const test = await svc.testExistingProvider(p.id);
     expect(test.ok).toBe(true);
     expect(test.messageEn).toContain('2 models');
@@ -152,7 +152,7 @@ describe('ProviderService', () => {
     expect(fetched.provider.modelsFetchedAt).toBeTruthy();
     expect(fetched.provider.modelsError).toBeNull();
     // All fetched models are returned with sensible defaults.
-    const models = svc.listModels(p.id);
+    const models = await svc.listModels(p.id);
     expect(models).toHaveLength(2);
     expect(models[0]).toMatchObject({ streaming: true, toolCalling: true, source: 'fetched' });
     expect(models[0].contextWindow).toBeGreaterThanOrEqual(1024);
@@ -166,8 +166,8 @@ describe('ProviderService', () => {
       res.end(JSON.stringify({ error: { message: 'invalid api key' } }));
     });
     servers.push(srv);
-    const { svc, db } = setup();
-    const p = svc.createProvider({ name: 'Bad', protocol: 'openai', baseUrl: `${srv.url}/v1`, apiKey: 'sk-wrong-key-999999' });
+    const { svc, db } = await setup();
+    const p = await svc.createProvider({ name: 'Bad', protocol: 'openai', baseUrl: `${srv.url}/v1`, apiKey: 'sk-wrong-key-999999' });
     const test = await svc.testExistingProvider(p.id);
     expect(test.ok).toBe(false);
     expect(test.code).toBe('AUTH');
@@ -175,19 +175,19 @@ describe('ProviderService', () => {
     expect(test.messageAr.length).toBeGreaterThan(5);
     const fetched = await svc.fetchAndStoreModelsAsync(p.id);
     expect(fetched.ok).toBe(false);
-    expect(db.getProviderRow(p.id)!.models_error).toMatch(/^AUTH:/);
-    expect(db.getProviderRow(p.id)!.models_error).not.toContain('sk-wrong-key');
+    expect((await db.getProviderRow(p.id))!.models_error).toMatch(/^AUTH:/);
+    expect((await db.getProviderRow(p.id))!.models_error).not.toContain('sk-wrong-key');
   });
 
   it('adds manual models, validates updates, and resolves models for runs', async () => {
-    const { svc } = setup();
-    const p = svc.createProvider({ name: 'P', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: '' });
-    const m = svc.addManualModel(p.id, 'custom-model', 'Custom Model');
+    const { svc } = await setup();
+    const p = await svc.createProvider({ name: 'P', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: '' });
+    const m = await svc.addManualModel(p.id, 'custom-model', 'Custom Model');
     expect(m).toMatchObject({ providerId: p.id, modelId: 'custom-model', displayName: 'Custom Model' });
-    expect(svc.listModels().some((x) => x.id === m.id)).toBe(true);
-    expect(() => svc.addManualModel(p.id, '   ')).toThrow();
-    expect(() => svc.addManualModel('prv_missing', 'x')).toThrow();
-    const updated = svc.updateModel(m.id, {
+    expect((await svc.listModels()).some((x) => x.id === m.id)).toBe(true);
+    await expect(svc.addManualModel(p.id, '   ')).rejects.toThrow();
+    await expect(svc.addManualModel('prv_missing', 'x')).rejects.toThrow();
+    const updated = await svc.updateModel(m.id, {
       temperature: 9,
       topP: -1,
       maxTokens: 2048,
@@ -202,21 +202,21 @@ describe('ProviderService', () => {
     expect(updated.contextWindow).toBe(1024);
     expect(updated.inputPrice).toBe(0.5);
     expect(updated.toolCalling).toBe(false);
-    const resolved = svc.resolveModelForRun(p.id, 'custom-model');
+    const resolved = await svc.resolveModelForRun(p.id, 'custom-model');
     expect(resolved.model.id).toBe(m.id);
     expect(resolved.config.baseUrl).toBe('http://127.0.0.1:1/v1');
-    expect(() => svc.resolveModelForRun(p.id, 'nope')).toThrow();
-    svc.deleteModel(m.id);
-    expect(svc.listModels()).toHaveLength(0);
-    expect(() => svc.deleteModel(m.id)).toThrow();
+    await expect(svc.resolveModelForRun(p.id, 'nope')).rejects.toThrow();
+    await svc.deleteModel(m.id);
+    expect(await svc.listModels()).toHaveLength(0);
+    await expect(svc.deleteModel(m.id)).rejects.toThrow();
   });
 
   it('caches identical utility requests locally and returns cached=true on repeat', async () => {
     const srv = await mock();
-    const { svc, db } = setup();
-    const p = svc.createProvider({ name: 'Mock', protocol: 'openai', baseUrl: `${srv.url}/v1`, apiKey: 'sk-mock-12345678' });
-    const m = svc.addManualModel(p.id, 'mock-small-mini');
-    db.setSetting('cache_enabled', 'true');
+    const { svc, db } = await setup();
+    const p = await svc.createProvider({ name: 'Mock', protocol: 'openai', baseUrl: `${srv.url}/v1`, apiKey: 'sk-mock-12345678' });
+    const m = await svc.addManualModel(p.id, 'mock-small-mini');
+    await db.setSetting('cache_enabled', 'true');
     const opts = {
       providerId: p.id,
       modelId: m.modelId,
@@ -236,14 +236,14 @@ describe('ProviderService', () => {
     // Different input => cache miss.
     const third = await svc.completeUtility({ ...opts, messages: [{ role: 'user', content: 'different' }] });
     expect(third.cached).toBe(false);
-    expect(db.getCacheStats().entries).toBeGreaterThanOrEqual(2);
+    expect((await db.getCacheStats()).entries).toBeGreaterThanOrEqual(2);
   });
 
-  it('deletes providers', () => {
-    const { svc } = setup();
-    const p = svc.createProvider({ name: 'Temp', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: '' });
-    svc.deleteProvider(p.id);
-    expect(svc.listProviders()).toHaveLength(0);
-    expect(() => svc.deleteProvider(p.id)).toThrow();
+  it('deletes providers', async () => {
+    const { svc } = await setup();
+    const p = await svc.createProvider({ name: 'Temp', protocol: 'openai', baseUrl: 'http://127.0.0.1:1/v1', apiKey: '' });
+    await svc.deleteProvider(p.id);
+    expect(await svc.listProviders()).toHaveLength(0);
+    await expect(svc.deleteProvider(p.id)).rejects.toThrow();
   });
 });

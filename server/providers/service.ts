@@ -92,22 +92,22 @@ export class ProviderService {
     };
   }
 
-  listProviders(): ProviderPublic[] {
-    return this.db.listProviderRows().map(toProviderPublic);
+  async listProviders(): Promise<ProviderPublic[]> {
+    return (await this.db.listProviderRows()).map(toProviderPublic);
   }
 
-  getProvider(id: string): ProviderPublic {
-    const row = this.db.getProviderRow(id);
+  async getProvider(id: string): Promise<ProviderPublic> {
+    const row = await this.db.getProviderRow(id);
     if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
     return toProviderPublic(row);
   }
 
-  createProvider(input: ProviderInput): ProviderPublic {
+  async createProvider(input: ProviderInput): Promise<ProviderPublic> {
     const clean = this.validate(input);
     if (!clean.apiKey && clean.protocol !== 'openai') {
       throw badRequest('API key is required for this protocol.', 'API_KEY_REQUIRED', 'مفتاح API مطلوب لهذا البروتوكول.');
     }
-    const row = this.db.createProvider({
+    const row = await this.db.createProvider({
       name: clean.name,
       baseUrl: clean.baseUrl,
       protocol: clean.protocol,
@@ -118,7 +118,7 @@ export class ProviderService {
   }
 
   async updateProvider(id: string, patch: Partial<ProviderInput> & { fetchModels?: boolean }): Promise<ProviderFetchResult & { provider: ProviderPublic }> {
-    const row = this.db.getProviderRow(id);
+    const row = await this.db.getProviderRow(id);
     if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
     const existingKey = this.vault.decrypt(row.api_key_enc);
     const merged: ProviderInput = {
@@ -132,14 +132,14 @@ export class ProviderService {
       throw badRequest('API key is required for this protocol.', 'API_KEY_REQUIRED', 'مفتاح API مطلوب لهذا البروتوكول.');
     }
     const keyChanged = !!patch.apiKey && patch.apiKey.trim() !== '';
-    const updated = this.db.updateProviderRow(id, {
+    const updated = await this.db.updateProviderRow(id, {
       name: clean.name,
       baseUrl: clean.baseUrl,
       protocol: clean.protocol,
       apiKeyEnc: keyChanged ? this.vault.encrypt(clean.apiKey!) : row.api_key_enc,
       keyHint: keyChanged ? maskSecret(clean.apiKey) : row.key_hint,
     })!;
-    const provider = toProviderPublic(updated);
+    const provider = toProviderPublic(updated!);
     if (patch.fetchModels) {
       const fetched = await this.fetchAndStoreModelsAsync(id);
       return { provider: fetched.provider, ok: fetched.ok, result: fetched.result, models: fetched.models };
@@ -147,8 +147,8 @@ export class ProviderService {
     return { provider, ok: true, result: { ok: true, messageEn: 'Provider saved.', messageAr: 'تم حفظ المزوّد.' } };
   }
 
-  deleteProvider(id: string): void {
-    if (!this.db.deleteProvider(id)) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+  async deleteProvider(id: string): Promise<void> {
+    if (!await this.db.deleteProvider(id)) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
   }
 
   private errorToTestResult(err: unknown, latencyMs?: number): TestConnectionResult {
@@ -206,7 +206,7 @@ export class ProviderService {
   }
 
   async testExistingProvider(id: string): Promise<TestConnectionResult> {
-    const row = this.db.getProviderRow(id);
+    const row = await this.db.getProviderRow(id);
     if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
     return this.runTest(this.resolveConfig(row));
   }
@@ -219,17 +219,17 @@ export class ProviderService {
   }
 
   async fetchAndStoreModelsAsync(id: string): Promise<ProviderFetchResult & { provider: ProviderPublic }> {
-    const row = this.db.getProviderRow(id);
+    const row = await this.db.getProviderRow(id);
     if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
     const started = Date.now();
     try {
       const { models, latencyMs } = await this.fetchModelsForRow(row);
-      for (const m of models) this.db.upsertFetchedModel(id, m);
-      this.db.setProviderModelsStatus(id, Date.now(), null);
-      const stored = this.db.listModels(id).map(toModelPublic);
+      for (const m of models) await this.db.upsertFetchedModel(id, m);
+      await this.db.setProviderModelsStatus(id, Date.now(), null);
+      const stored = (await this.db.listModels(id)).map(toModelPublic);
       return {
         ok: true,
-        provider: toProviderPublic(this.db.getProviderRow(id)!),
+        provider: toProviderPublic((await this.db.getProviderRow(id))!),
         models: stored,
         result: {
           ok: true,
@@ -241,8 +241,8 @@ export class ProviderService {
       };
     } catch (err) {
       const result = this.errorToTestResult(err, Date.now() - started);
-      this.db.setProviderModelsStatus(id, row.models_fetched_at, `${result.code || 'ERROR'}: ${result.messageEn}`);
-      return { ok: false, provider: toProviderPublic(this.db.getProviderRow(id)!), result };
+      await this.db.setProviderModelsStatus(id, row.models_fetched_at, `${result.code || 'ERROR'}: ${result.messageEn}`);
+      return { ok: false, provider: toProviderPublic((await this.db.getProviderRow(id))!), result };
     }
   }
 
@@ -250,22 +250,22 @@ export class ProviderService {
   // Models
   // -------------------------------------------------------------------------
 
-  listModels(providerId?: string): ModelPublic[] {
-    return this.db.listModels(providerId).map(toModelPublic);
+  async listModels(providerId?: string): Promise<ModelPublic[]> {
+    return (await this.db.listModels(providerId)).map(toModelPublic);
   }
 
-  addManualModel(providerId: string, modelId: string, displayName?: string): ModelPublic {
-    if (!this.db.getProviderRow(providerId)) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+  async addManualModel(providerId: string, modelId: string, displayName?: string): Promise<ModelPublic> {
+    if (!await this.db.getProviderRow(providerId)) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
     const id = String(modelId || '').trim();
     if (!id) throw badRequest('Model ID is required.', 'MODEL_ID_REQUIRED', 'معرّف النموذج مطلوب.');
     if (id.length > 200) throw badRequest('Model ID is too long.', 'MODEL_ID_TOO_LONG');
     if (/[\u0000-\u001f]/.test(id)) throw badRequest('Model ID contains invalid characters.', 'MODEL_ID_INVALID');
-    const row = this.db.addManualModel(providerId, id, displayName?.trim() || undefined);
+    const row = await this.db.addManualModel(providerId, id, displayName?.trim() || undefined);
     return toModelPublic(row);
   }
 
-  updateModel(id: string, patch: ModelPatch): ModelPublic {
-    const row = this.db.getModelRow(id);
+  async updateModel(id: string, patch: ModelPatch): Promise<ModelPublic> {
+    const row = await this.db.getModelRow(id);
     if (!row) throw notFound('Model not found.', 'MODEL_NOT_FOUND', 'النموذج غير موجود.');
     const clean: ModelPatch = {};
     if (patch.displayName !== undefined) clean.displayName = String(patch.displayName).trim().slice(0, 160) || row.model_id;
@@ -278,11 +278,11 @@ export class ProviderService {
     if (patch.toolCalling !== undefined) clean.toolCalling = !!patch.toolCalling;
     if (patch.inputPrice !== undefined) clean.inputPrice = clampNumber(patch.inputPrice, 0, 100_000, row.input_price);
     if (patch.outputPrice !== undefined) clean.outputPrice = clampNumber(patch.outputPrice, 0, 100_000, row.output_price);
-    return toModelPublic(this.db.updateModel(id, clean)!);
+    return toModelPublic((await this.db.updateModel(id, clean))!);
   }
 
-  deleteModel(id: string): void {
-    if (!this.db.deleteModel(id)) throw notFound('Model not found.', 'MODEL_NOT_FOUND', 'النموذج غير موجود.');
+  async deleteModel(id: string): Promise<void> {
+    if (!await this.db.deleteModel(id)) throw notFound('Model not found.', 'MODEL_NOT_FOUND', 'النموذج غير موجود.');
   }
 
   // -------------------------------------------------------------------------
@@ -294,7 +294,7 @@ export class ProviderService {
     modelId: string,
     request: Omit<ProviderChatRequest, 'model'> & { model?: string },
   ): AsyncGenerator<StreamChunk, void, unknown> {
-    const { row, config, model } = this.resolveModel(providerId, modelId);
+    const { row, config, model } = await this.resolveModel(providerId, modelId);
     const adapter = this.getAdapter(row.protocol);
     const req: ProviderChatRequest = {
       ...request,
@@ -313,13 +313,13 @@ export class ProviderService {
     request: Omit<ProviderChatRequest, 'model'> & { model?: string },
     signal?: AbortSignal,
   ): Promise<ChatResult> {
-    const { config, model } = this.resolveModel(providerId, modelId);
+    const { config, model } = await this.resolveModel(providerId, modelId);
     const stream = this.streamChat(providerId, modelId, { ...request, signal: signal || request.signal });
     const result = await collectStream(stream);
     return this.priceResult(result, model);
   }
 
-  priceResult(result: ChatResult, model: ModelRow): ChatResult {
+  async priceResult(result: ChatResult, model: ModelRow): Promise<ChatResult> {
     const usage = computeUsage({
       promptTokens: result.usage.promptTokens,
       completionTokens: result.usage.completionTokens,
@@ -330,10 +330,10 @@ export class ProviderService {
     return { ...result, usage };
   }
 
-  private resolveModel(providerId: string, modelId: string): { row: ProviderRow; model: ModelRow; config: ProviderConfig } {
-    const row = this.db.getProviderRow(providerId);
+  private async resolveModel(providerId: string, modelId: string): Promise<{ row: ProviderRow; model: ModelRow; config: ProviderConfig }> {
+    const row = await this.db.getProviderRow(providerId);
     if (!row) throw new ProviderError('NOT_FOUND', 'The selected provider no longer exists.');
-    const model = this.db.getModelByProviderModel(providerId, modelId);
+    const model = await this.db.getModelByProviderModel(providerId, modelId);
     if (!model) throw new ProviderError('NOT_FOUND', `Model "${modelId}" is not configured for provider "${row.name}". Fetch models or add it manually.`);
     return { row, model, config: this.resolveConfig(row) };
   }
@@ -354,7 +354,7 @@ export class ProviderService {
     cache?: boolean;
     signal?: AbortSignal;
   }): Promise<ChatResult & { cached: boolean }> {
-    const { row, model, config } = this.resolveModel(opts.providerId, opts.modelId);
+    const { row, model, config } = await this.resolveModel(opts.providerId, opts.modelId);
     const payload = {
       providerId: opts.providerId,
       modelId: opts.modelId,
@@ -363,10 +363,10 @@ export class ProviderService {
       maxTokens: opts.maxTokens ?? Math.min(1024, model.max_output_tokens),
       temperature: opts.temperature ?? 0.2,
     };
-    const cacheEnabled = opts.cache !== false && this.db.getSetting('cache_enabled') !== 'false';
+    const cacheEnabled = opts.cache !== false && await this.db.getSetting('cache_enabled') !== 'false';
     const key = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     if (cacheEnabled) {
-      const hit = this.db.getCache(key);
+      const hit = await this.db.getCache(key);
       if (hit) {
         try {
           const parsed = JSON.parse(hit) as ChatResult;
@@ -389,23 +389,23 @@ export class ProviderService {
       signal: opts.signal,
     };
     const raw = await adapter.chat(config, req);
-    const priced = this.priceResult(raw, model);
+    const priced = await this.priceResult(raw, model);
     if (priced.usage.estimated && priced.usage.promptTokens === 0 && priced.usage.completionTokens === 0) {
       // Provider didn't report usage; caller (agent) estimates if needed.
     }
     if (cacheEnabled) {
       try {
-        this.db.setCache(key, JSON.stringify(priced), CACHE_TTL_MS);
+        await this.db.setCache(key, JSON.stringify(priced), CACHE_TTL_MS);
       } catch {
         /* cache write failures must never break a call */
       }
     }
-    return { ...priced, cached: false };
+    return { ...priced, cached: false } as typeof priced & { cached: boolean };
   }
 
   // Used by AgentRunner to resolve model settings before a run.
-  resolveModelForRun(providerId: string, modelId: string): { provider: ProviderRow; model: ModelRow; config: ProviderConfig } {
-    const { row, model, config } = this.resolveModel(providerId, modelId);
+  async resolveModelForRun(providerId: string, modelId: string): Promise<{ provider: ProviderRow; model: ModelRow; config: ProviderConfig }> {
+    const { row, model, config } = await this.resolveModel(providerId, modelId);
     return { provider: row, model, config };
   }
 

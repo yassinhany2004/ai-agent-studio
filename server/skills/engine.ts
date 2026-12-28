@@ -60,22 +60,22 @@ export class SkillEngine {
     return toSkillPublic(row, this.resourcesFor(row));
   }
 
-  listSkills(): SkillPublic[] {
-    return this.db.listSkillRows().map((row) => this.toPublic(row));
+  async listSkills(): Promise<SkillPublic[]> {
+    return (await this.db.listSkillRows()).map((row) => this.toPublic(row));
   }
 
-  getSkill(id: string): SkillPublic {
-    const row = this.db.getSkillRow(id);
+  async getSkill(id: string): Promise<SkillPublic> {
+    const row = await this.db.getSkillRow(id);
     if (!row) throw notFound('Skill not found.', 'SKILL_NOT_FOUND', 'المهارة غير موجودة.');
     return this.toPublic(row);
   }
 
-  getEnabledSkills(): SkillPublic[] {
-    return this.listSkills().filter((s) => s.enabled);
+  async getEnabledSkills(): Promise<SkillPublic[]> {
+    return (await this.listSkills()).filter((s) => s.enabled);
   }
 
-  getSkillBySlug(slug: string): SkillPublic | null {
-    const row = this.db.getSkillRowBySlug(slug);
+  async getSkillBySlug(slug: string): Promise<SkillPublic | null> {
+    const row = await this.db.getSkillRowBySlug(slug);
     return row ? this.toPublic(row) : null;
   }
 
@@ -83,8 +83,8 @@ export class SkillEngine {
    * Attach bundled text resources to an existing skill without overwriting
    * files the user already has on disk. Used by seeding for built-in skills.
    */
-  attachResources(slug: string, files: Array<{ path: string; content: string }>): string[] {
-    const row = this.db.getSkillRowBySlug(slug);
+  async attachResources(slug: string, files: Array<{ path: string; content: string }>): Promise<string[]> {
+    const row = await this.db.getSkillRowBySlug(slug);
     if (!row) return [];
     const filesDir = path.resolve(row.dir_path, 'files');
     for (const file of files) {
@@ -103,11 +103,11 @@ export class SkillEngine {
     return this.resourcesFor(row);
   }
 
-  private allocateSlug(base: string): string {
+  private async allocateSlug(base: string): Promise<string> {
     const baseSlug = slugifySkillName(base);
     let slug = baseSlug;
     let i = 2;
-    while (this.db.getSkillRowBySlug(slug)) {
+    while (await this.db.getSkillRowBySlug(slug)) {
       slug = `${baseSlug}-${i++}`;
       if (i > 1000) throw badRequest('Could not allocate a unique skill name.', 'SKILL_NAME_CONFLICT');
     }
@@ -134,19 +134,19 @@ export class SkillEngine {
     }
   }
 
-  createFromContent(content: string, source = 'paste', opts: { skipIfSlugExists?: boolean } = {}): SkillPublic {
+  async createFromContent(content: string, source = 'paste', opts: { skipIfSlugExists?: boolean } = {}): Promise<SkillPublic> {
     const parsed = parseSkillMarkdown(content);
     if (opts.skipIfSlugExists) {
-      const existing = this.db.getSkillRowBySlug(parsed.slug);
+      const existing = await this.db.getSkillRowBySlug(parsed.slug);
       if (existing) return this.toPublic(existing);
     }
-    parsed.slug = opts.skipIfSlugExists ? parsed.slug : this.allocateSlug(parsed.slug);
+    parsed.slug = opts.skipIfSlugExists ? parsed.slug : await this.allocateSlug(parsed.slug);
     const id = `skl_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const dirPath = path.join(this.skillsDir, id);
     const md = buildSkillMarkdown(parsed);
     try {
       this.writeSkillFiles(dirPath, md, [], '');
-      const row = this.db.createSkill({
+      const row = await this.db.createSkill({
         id,
         slug: parsed.slug,
         name: parsed.name,
@@ -163,7 +163,7 @@ export class SkillEngine {
     }
   }
 
-  importFiles(inputFiles: SkillImportFile[], source = 'zip'): SkillPublic {
+  async importFiles(inputFiles: SkillImportFile[], source = 'zip'): Promise<SkillPublic> {
     if (!Array.isArray(inputFiles) || inputFiles.length === 0) {
       throw badRequest('No skill files were provided.', 'SKILL_FILES_REQUIRED', 'لم يتم توفير ملفات للمهارة.');
     }
@@ -201,14 +201,14 @@ export class SkillEngine {
     const rootPrefix = path.posix.dirname(skillMdFile.path) === '.' ? '' : path.posix.dirname(skillMdFile.path);
     const content = decodeFile(skillMdFile).toString('utf8');
     const parsed: ParsedSkill = parseSkillMarkdown(content, path.posix.basename(rootPrefix) || undefined);
-    parsed.slug = this.allocateSlug(parsed.slug);
+    parsed.slug = await this.allocateSlug(parsed.slug);
 
     const id = `skl_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const dirPath = path.join(this.skillsDir, id);
     const md = buildSkillMarkdown(parsed);
     try {
       this.writeSkillFiles(dirPath, md, files, rootPrefix);
-      const row = this.db.createSkill({
+      const row = await this.db.createSkill({
         id,
         slug: parsed.slug,
         name: parsed.name,
@@ -225,11 +225,11 @@ export class SkillEngine {
     }
   }
 
-  updateSkill(
+  async updateSkill(
     id: string,
     patch: { name?: string; description?: string; version?: string; instructions?: string; enabled?: boolean; source?: string },
-  ): SkillPublic {
-    const row = this.db.getSkillRow(id);
+  ): Promise<SkillPublic> {
+    const row = await this.db.getSkillRow(id);
     if (!row) throw notFound('Skill not found.', 'SKILL_NOT_FOUND', 'المهارة غير موجودة.');
     const clean: typeof patch = { ...patch };
     if (clean.name !== undefined) {
@@ -242,7 +242,7 @@ export class SkillEngine {
       clean.instructions = String(clean.instructions).trim();
       if (!clean.instructions) throw badRequest('Skill instructions cannot be empty.', 'VALIDATION_ERROR', 'لا يمكن أن تكون تعليمات المهارة فارغة.');
     }
-    const updated = this.db.updateSkill(id, clean)!;
+    const updated = (await this.db.updateSkill(id, clean))!;
     // Keep the on-disk SKILL.md in sync with edits made in the UI.
     if (clean.name !== undefined || clean.description !== undefined || clean.version !== undefined || clean.instructions !== undefined) {
       try {
@@ -261,10 +261,10 @@ export class SkillEngine {
     return this.toPublic(updated);
   }
 
-  deleteSkill(id: string): void {
-    const row = this.db.getSkillRow(id);
+  async deleteSkill(id: string): Promise<void> {
+    const row = await this.db.getSkillRow(id);
     if (!row) throw notFound('Skill not found.', 'SKILL_NOT_FOUND', 'المهارة غير موجودة.');
-    this.db.deleteSkill(id);
+    await this.db.deleteSkill(id);
     try {
       const resolved = path.resolve(row.dir_path);
       if (resolved.startsWith(path.resolve(this.skillsDir) + path.sep)) fs.rmSync(resolved, { recursive: true, force: true });
@@ -273,8 +273,8 @@ export class SkillEngine {
     }
   }
 
-  readResource(slug: string, relPath: string): { path: string; content: string } {
-    const row = this.db.getSkillRowBySlug(slug);
+  async readResource(slug: string, relPath: string): Promise<{ path: string; content: string }> {
+    const row = await this.db.getSkillRowBySlug(slug);
     if (!row) throw notFound('Skill not found.', 'SKILL_NOT_FOUND', 'المهارة غير موجودة.');
     const clean = normalizeRel(relPath);
     if (!clean) throw badRequest('Invalid resource path.', 'INVALID_PATH', 'مسار المورد غير صالح.');

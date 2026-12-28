@@ -18,25 +18,25 @@ import {
 import type { ChatMessage } from '../shared/types';
 
 describe('token estimator', () => {
-  it('returns 0 for empty input', () => {
+  it('returns 0 for empty input', async () => {
     expect(estimateTokens('')).toBe(0);
     expect(estimateTokens(null)).toBe(0);
     expect(estimateTokens(undefined)).toBe(0);
   });
 
-  it('estimates Latin text at roughly 3.8 chars/token', () => {
+  it('estimates Latin text at roughly 3.8 chars/token', async () => {
     const text = 'a'.repeat(380);
     expect(estimateTokens(text)).toBe(100);
   });
 
-  it('charges non-Latin scripts (Arabic/CJK) more tokens per character', () => {
+  it('charges non-Latin scripts (Arabic/CJK) more tokens per character', async () => {
     const arabic = 'مرحبا بالعالم هذا اختبار لتقدير عدد الرموز';
     const latinLength = arabic.length;
     expect(estimateTokens(arabic)).toBeGreaterThan(estimateTokens('a'.repeat(latinLength)));
     expect(estimateTokens('مرحبا')).toBe(Math.ceil(5 / 1.6));
   });
 
-  it('counts message framing and attachments', () => {
+  it('counts message framing and attachments', async () => {
     const msg: ChatMessage = { role: 'user', content: 'hello' };
     expect(estimateMessageTokens(msg)).toBe(4 + estimateTokens('hello'));
     const withImage: ChatMessage = {
@@ -50,7 +50,7 @@ describe('token estimator', () => {
     ).toBe(estimateTokens('abc') + estimateTokens('notes.txt') + 6);
   });
 
-  it('sums conversation and prompt tokens including tool schemas', () => {
+  it('sums conversation and prompt tokens including tool schemas', async () => {
     const msgs: ChatMessage[] = [
       { role: 'user', content: 'hi' },
       { role: 'assistant', content: 'hello' },
@@ -67,13 +67,13 @@ describe('token estimator', () => {
 });
 
 describe('usage, cost and formatting', () => {
-  it('calculates cost from per-million pricing', () => {
+  it('calculates cost from per-million pricing', async () => {
     expect(calculateUsageCost(1_000_000, 500_000, 2, 8)).toBe(6);
     expect(calculateUsageCost(1000, 500, 2, 8)).toBe(0.006);
     expect(calculateUsageCost(1000, 500, -5, NaN)).toBe(0);
   });
 
-  it('computes usage with estimated flag and merges usage', () => {
+  it('computes usage with estimated flag and merges usage', async () => {
     const u = computeUsage({ promptTokens: 1000, completionTokens: 500, inputPrice: 2, outputPrice: 8 });
     expect(u).toMatchObject({ promptTokens: 1000, completionTokens: 500, totalTokens: 1500, cost: 0.006, estimated: false });
     const est = computeUsage({ promptTokens: 10, completionTokens: 20, estimated: true });
@@ -86,7 +86,7 @@ describe('usage, cost and formatting', () => {
     expect(merged.cost).toBeCloseTo(0.006, 6);
   });
 
-  it('formats tokens and costs compactly', () => {
+  it('formats tokens and costs compactly', async () => {
     expect(formatTokens(0)).toBe('0');
     expect(formatTokens(999)).toBe('999');
     expect(formatTokens(12_345)).toBe('12.3k');
@@ -98,7 +98,7 @@ describe('usage, cost and formatting', () => {
     expect(formatCost(12.5)).toBe('$12.50');
   });
 
-  it('clamps, computes context percent and truncates in the middle', () => {
+  it('clamps, computes context percent and truncates in the middle', async () => {
     expect(clampNumber('150', 0, 100, 50)).toBe(100);
     expect(clampNumber(-4, 0, 100, 50)).toBe(0);
     expect(clampNumber('abc', 0, 100, 50)).toBe(50);

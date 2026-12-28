@@ -15,14 +15,14 @@ import {
 import { buildChatMessages, buildSystemPrompt, renderPersonaPrompt } from '../server/agent/context';
 import { buildSessionExport, parseImportedMarkdown, renderSessionMarkdown } from '../server/transfer';
 import type { LiveEvent, PersonaPublic, SessionPublic, SkillPublic, StoredMessage } from '../shared/types';
-import { makeTmpDir, rmrf } from './helpers';
+import { makeTmpDir, rmrf, openTestDb } from './helpers';
 
 const dirs: string[] = [];
 const dbs: StudioDB[] = [];
-afterEach(() => {
+afterEach(async () => {
   for (const db of dbs.splice(0)) {
     try {
-      db.close();
+      await db.close();
     } catch {
       /* ignore */
     }
@@ -40,14 +40,14 @@ function bigPair(i: number, size = 3600): MiniMsg[] {
 }
 
 describe('compaction planning', () => {
-  it('exposes sensible thresholds', () => {
+  it('exposes sensible thresholds', async () => {
     expect(COMPACTION_TRIGGER_RATIO).toBeGreaterThan(0.5);
     expect(COMPACTION_TRIGGER_RATIO).toBeLessThan(0.8);
     expect(COMPACTION_KEEP_RATIO).toBeLessThan(COMPACTION_TRIGGER_RATIO);
     expect(MEMORY_MAX_CHARS).toBe(5000);
   });
 
-  it('does nothing when below the trigger threshold', () => {
+  it('does nothing when below the trigger threshold', async () => {
     const messages: MiniMsg[] = [
       { role: 'user', content: 'hello' },
       { role: 'assistant', content: 'hi there' },
@@ -60,7 +60,7 @@ describe('compaction planning', () => {
     expect(plan.reason).toBe('below-threshold');
   });
 
-  it('does not compact with fewer than the minimum number of messages', () => {
+  it('does not compact with fewer than the minimum number of messages', async () => {
     const messages: MiniMsg[] = [
       { role: 'user', content: 'x'.repeat(20_000) },
       { role: 'assistant', content: 'y'.repeat(20_000) },
@@ -71,7 +71,7 @@ describe('compaction planning', () => {
     expect(plan.shouldCompact).toBe(false);
   });
 
-  it('compacts older turns at a user-message boundary and keeps recent turns', () => {
+  it('compacts older turns at a user-message boundary and keeps recent turns', async () => {
     const messages: MiniMsg[] = [];
     for (let i = 1; i <= 6; i++) messages.push(...bigPair(i));
     const plan = planCompaction({ messages, compactedCount: 0, conversationBudget: 3000 });
@@ -92,7 +92,7 @@ describe('compaction planning', () => {
     expect(next.activeTokens).toBeLessThan(plan.activeTokens);
   });
 
-  it('never splits a tool-call/result group because the cut is always at a user message', () => {
+  it('never splits a tool-call/result group because the cut is always at a user message', async () => {
     const messages: MiniMsg[] = [];
     for (let i = 1; i <= 4; i++) messages.push(...bigPair(i));
     // Replace the middle with a tool round: user -> assistant(toolCalls) -> tool -> assistant.
@@ -107,7 +107,7 @@ describe('compaction planning', () => {
     expect(messages[plan.keepFromIndex].role).toBe('user');
   });
 
-  it('returns no-boundary when there is no user message to cut at', () => {
+  it('returns no-boundary when there is no user message to cut at', async () => {
     const messages: MiniMsg[] = [
       { role: 'user', content: 'start ' + 'u'.repeat(4000) },
       { role: 'assistant', content: 'a1 ' + 'a'.repeat(4000) },
@@ -130,7 +130,7 @@ describe('extractive summary and memory', () => {
     { role: 'user', content: 'Now document the API endpoints in README.', createdAt: 5 },
   ] as unknown as StoredMessage[];
 
-  it('builds a memory block from earlier user and assistant turns', () => {
+  it('builds a memory block from earlier user and assistant turns', async () => {
     const summary = summarizeMessagesExtractively(msgs);
     expect(summary).toContain('Nova');
     expect(summary).toContain('dark mode toggle');
@@ -140,7 +140,7 @@ describe('extractive summary and memory', () => {
     expect(withPrev).toContain('PREVIOUS MEMORY');
   });
 
-  it('finalizeMemory trims to the character cap and keeps existing memory when the new summary is empty', () => {
+  it('finalizeMemory trims to the character cap and keeps existing memory when the new summary is empty', async () => {
     const huge = 'line of memory\n'.repeat(1000);
     const finalized = finalizeMemory(huge);
     expect(finalized.length).toBeLessThanOrEqual(MEMORY_MAX_CHARS);
@@ -152,14 +152,14 @@ describe('extractive summary and memory', () => {
     expect(summarizeMessagesExtractively([], 'old memory')).toContain('old memory');
   });
 
-  it('truncates very long transcripts for the LLM summarizer', () => {
+  it('truncates very long transcripts for the LLM summarizer', async () => {
     const long = Array.from({ length: 500 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `turn ${i} ` + 'x'.repeat(200) })) as unknown as StoredMessage[];
     const t = transcriptForSummary(long, 4000);
     expect(t.length).toBeLessThan(5000);
     expect(t).toContain('earlier transcript truncated');
   });
 
-  it('buildCompactionPrompt includes previous memory and transcript', () => {
+  it('buildCompactionPrompt includes previous memory and transcript', async () => {
     const prompt = buildCompactionPrompt(msgs, 'Previous facts here');
     expect(prompt).toContain('Previous facts here');
     expect(prompt).toContain('Nova');
@@ -177,7 +177,7 @@ describe('context building', () => {
       ...extra,
     }) as StoredMessage;
 
-  it('inlines text attachments and keeps only recent image turns', () => {
+  it('inlines text attachments and keeps only recent image turns', async () => {
     const img = (n: number) => ({ type: 'image' as const, name: `img${n}.png`, mime: 'image/png', dataUrl: `data:image/png;base64,AAAA${n}`, size: 4 });
     const rows: StoredMessage[] = [
       stored('user', 'first', { attachments: [img(1)] }),
@@ -208,7 +208,7 @@ describe('context building', () => {
     expect(messages[7]).toMatchObject({ role: 'tool', toolCallId: 'c1', content: 'content of a' });
   });
 
-  it('starts from compactedCount so folded history is not sent again', () => {
+  it('starts from compactedCount so folded history is not sent again', async () => {
     const rows: StoredMessage[] = [
       stored('user', 'old user'),
       stored('assistant', 'old assistant'),
@@ -221,7 +221,7 @@ describe('context building', () => {
     expect(buildChatMessages(rows, 99).messages).toHaveLength(0);
   });
 
-  it('renders persona template variables and keeps the system prompt sections', () => {
+  it('renders persona template variables and keeps the system prompt sections', async () => {
     const persona = {
       id: 'p1',
       name: 'Test Persona',
@@ -289,39 +289,39 @@ describe('context building', () => {
 });
 
 describe('EventBus (persisted vs ephemeral, replay)', () => {
-  function setupBus() {
+  async function setupBus() {
     const dir = makeTmpDir('aias-ev-');
     dirs.push(dir);
-    const db = new StudioDB(dir);
+    const db = await openTestDb(dir);
     dbs.push(db);
-    const session = db.createSession({ projectId: 'prj_default', title: 'Events', mode: 'chat', personaId: 'builtin-general-en', providerId: null, modelId: null, workspaceDir: dir, tokenBudget: 10_000 });
+    const session = await db.createSession({ projectId: 'prj_default', title: 'Events', mode: 'chat', personaId: 'builtin-general-en', providerId: null, modelId: null, workspaceDir: dir, tokenBudget: 10_000 });
     return { db, bus: new EventBus(db), session };
   }
 
-  it('persists events with monotonic sequence numbers and replays backlog before live events', () => {
-    const { db, bus, session } = setupBus();
+  it('persists events with monotonic sequence numbers and replays backlog before live events', async () => {
+    const { db, bus, session } = await setupBus();
     const seen1: LiveEvent[] = [];
-    const unsub1 = bus.subscribe(session.id, 0, (e) => seen1.push(e));
+    const unsub1 = await bus.subscribe(session.id, 0, (e) => seen1.push(e));
     expect(seen1).toHaveLength(0);
-    const e1 = bus.emit(session.id, 'run_started', { mode: 'chat' });
-    const e2 = bus.emit(session.id, 'assistant_message', { content: 'hi' });
-    const eph = bus.emit(session.id, 'assistant_delta', { delta: 'h' }, { ephemeral: true });
-    const e3 = bus.emit(session.id, 'run_finished', { status: 'done' });
+    const e1 = await bus.emit(session.id, 'run_started', { mode: 'chat' });
+    const e2 = await bus.emit(session.id, 'assistant_message', { content: 'hi' });
+    const eph = await bus.emit(session.id, 'assistant_delta', { delta: 'h' }, { ephemeral: true });
+    const e3 = await bus.emit(session.id, 'run_finished', { status: 'done' });
     expect([e1.seq, e2.seq, e3.seq]).toEqual([1, 2, 3]);
     expect(eph).toMatchObject({ seq: 0, ephemeral: true });
     expect(seen1.map((e) => e.type)).toEqual(['run_started', 'assistant_message', 'assistant_delta', 'run_finished']);
     expect(seen1[2].ephemeral).toBe(true);
     // Ephemeral events are never written to SQLite.
-    const stored = db.getEvents(session.id, 0, 100);
+    const stored = await db.getEvents(session.id, 0, 100);
     expect(stored.map((e) => e.type)).toEqual(['run_started', 'assistant_message', 'run_finished']);
     expect(stored.map((e) => e.seq)).toEqual([1, 2, 3]);
 
     // A late subscriber with after=2 receives backlog (seq 3) plus later live events only.
     const seen2: LiveEvent[] = [];
-    const unsub2 = bus.subscribe(session.id, 2, (e) => seen2.push(e));
+    const unsub2 = await bus.subscribe(session.id, 2, (e) => seen2.push(e));
     expect(seen2.map((e) => e.seq)).toEqual([3]);
     expect(bus.subscriberCount(session.id)).toBe(2);
-    bus.emit(session.id, 'status', { state: 'done' });
+    await bus.emit(session.id, 'status', { state: 'done' });
     expect(seen2.map((e) => e.type)).toEqual(['run_finished', 'status']);
     expect(seen1).toHaveLength(5);
     unsub1();
@@ -329,16 +329,16 @@ describe('EventBus (persisted vs ephemeral, replay)', () => {
     expect(bus.subscriberCount(session.id)).toBe(0);
   });
 
-  it('isolates sessions and ignores listener errors', () => {
-    const { bus, db, session } = setupBus();
-    const other = db.createSession({ projectId: 'prj_default', title: 'Other', mode: 'chat', personaId: 'builtin-general-en', providerId: null, modelId: null, workspaceDir: '/tmp', tokenBudget: 10_000 });
+  it('isolates sessions and ignores listener errors', async () => {
+    const { bus, db, session } = await setupBus();
+    const other = await db.createSession({ projectId: 'prj_default', title: 'Other', mode: 'chat', personaId: 'builtin-general-en', providerId: null, modelId: null, workspaceDir: '/tmp', tokenBudget: 10_000 });
     const got: LiveEvent[] = [];
-    bus.subscribe(other.id, 0, (e) => got.push(e));
+    await bus.subscribe(other.id, 0, (e) => got.push(e));
     bus.subscribe(session.id, 0, () => {
       throw new Error('listener boom');
     });
-    expect(() => bus.emit(session.id, 'status', { state: 'thinking' })).not.toThrow();
-    bus.emit(other.id, 'status', { state: 'done' });
+    await expect(bus.emit(session.id, 'status', { state: 'thinking' })).resolves.toBeTruthy();
+    await bus.emit(other.id, 'status', { state: 'done' });
     expect(got).toHaveLength(1);
     expect(got[0].data.state).toBe('done');
   });
@@ -377,7 +377,7 @@ describe('session export / import transfer', () => {
     { id: 'm5', sessionId: 'ses_x', role: 'user', content: 'Thanks!', createdAt: 1005 },
   ] as unknown as StoredMessage[];
 
-  it('builds a versioned JSON export with optional events', () => {
+  it('builds a versioned JSON export with optional events', async () => {
     const withEvents = buildSessionExport(session, messages, { includeEvents: true, events: [] });
     expect(withEvents.format).toBe('ai-agent-studio-session');
     expect(withEvents.version).toBe(1);
@@ -389,7 +389,7 @@ describe('session export / import transfer', () => {
     expect(withoutEvents.events).toBeUndefined();
   });
 
-  it('renders Markdown that round-trips User/Assistant messages and respects code fences', () => {
+  it('renders Markdown that round-trips User/Assistant messages and respects code fences', async () => {
     const md = renderSessionMarkdown(session, messages, { personaName: 'Reverse Engineer', modelLabel: 'Mock / model-a' });
     expect(md).toContain('# Reverse engineering notes');
     expect(md).toContain('- **Mode:** build');
@@ -407,7 +407,7 @@ describe('session export / import transfer', () => {
     expect(imported.messages[3].content).toBe('Thanks!');
   });
 
-  it('does not mistake an H2 inside a plain assistant answer for a role switch', () => {
+  it('does not mistake an H2 inside a plain assistant answer for a role switch', async () => {
     const md = '## User\nHi\n\n## Assistant\nSure, here is a section:\n\n## Details\nSome detail text.\n\n## User\nNext question\n';
     const parsed = parseImportedMarkdown(md);
     expect(parsed.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
@@ -415,7 +415,7 @@ describe('session export / import transfer', () => {
     expect(parsed.messages[2].content).toBe('Next question');
   });
 
-  it('handles empty or message-less Markdown gracefully', () => {
+  it('handles empty or message-less Markdown gracefully', async () => {
     expect(parseImportedMarkdown('just some text').messages).toEqual([]);
     expect(parseImportedMarkdown('').messages).toEqual([]);
   });

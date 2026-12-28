@@ -2,8 +2,8 @@ import type { SkillEngine } from '../skills/engine';
 import { renderLoadedSkill } from '../skills/selection';
 import { ToolError, type AgentTool, type ToolRuntime } from './types';
 
-function resolveAllowedSkill(skills: SkillEngine, slug: string, ctx: ToolRuntime) {
-  const skill = skills.getSkillBySlug(slug);
+async function resolveAllowedSkill(skills: SkillEngine, slug: string, ctx: ToolRuntime) {
+  const skill = await skills.getSkillBySlug(slug);
   if (!skill) throw new ToolError(`Skill "${slug}" was not found.`);
   if (!skill.enabled) throw new ToolError(`Skill "${slug}" is disabled.`);
   if (ctx.allowedSkillSlugs && !ctx.allowedSkillSlugs.includes(skill.slug)) {
@@ -32,7 +32,7 @@ export function createSkillTools(skills: SkillEngine): AgentTool[] {
     async execute(args, ctx) {
       const slug = String(args?.name || '').trim().toLowerCase();
       if (!slug) throw new ToolError('Skill name is required.');
-      const skill = resolveAllowedSkill(skills, slug, ctx);
+      const skill = await resolveAllowedSkill(skills, slug, ctx);
       return { output: `Loaded skill instructions:\n\n${renderLoadedSkill(skill)}` };
     },
   };
@@ -57,8 +57,8 @@ export function createSkillTools(skills: SkillEngine): AgentTool[] {
       const slug = String(args?.skill || '').trim().toLowerCase();
       const rel = String(args?.path || '').trim();
       if (!slug || !rel) throw new ToolError('skill and path are required.');
-      resolveAllowedSkill(skills, slug, ctx);
-      const res = skills.readResource(slug, rel);
+      await resolveAllowedSkill(skills, slug, ctx);
+      const res = await skills.readResource(slug, rel);
       const max = 16_000;
       const content = res.content.length > max ? `${res.content.slice(0, max)}\n… [resource truncated to ${max} chars]` : res.content;
       return { output: `Resource ${slug}/${res.path}:\n\n${content}` };

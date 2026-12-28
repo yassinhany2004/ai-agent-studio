@@ -1,4 +1,5 @@
-import { DatabaseSync } from './sqlite';
+import { openSqlDriver, type SqlDialect, type SqlDriver } from './sql';
+import { POSTGRES_SCHEMA, SQLITE_SCHEMA } from './schema';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -214,170 +215,56 @@ export function toStoredMessage(row: any): StoredMessage {
   };
 }
 
-export class StudioDB {
-  readonly raw: DatabaseSync;
-  readonly dataDir: string;
+export interface StudioDbOptions {
+  /** Postgres connection string. When absent the studio keeps its SQLite file. */
+  databaseUrl?: string;
+  /** Postgres schema to hold the tables (isolated test runs use their own). */
+  schema?: string;
+  /** Drop the schema when the studio closes. Only for throwaway test schemas. */
+  dropSchema?: boolean;
+}
 
-  constructor(dataDir: string) {
+export class StudioDB {
+  readonly sql: SqlDriver;
+  readonly dataDir: string;
+  readonly dialect: SqlDialect;
+
+  private constructor(dataDir: string, driver: SqlDriver) {
     this.dataDir = dataDir;
+    this.sql = driver;
+    this.dialect = driver.dialect;
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(path.join(dataDir, 'workspaces'), { recursive: true });
     fs.mkdirSync(path.join(dataDir, 'skills'), { recursive: true });
     fs.mkdirSync(path.join(dataDir, 'tmp'), { recursive: true });
-    this.raw = new DatabaseSync(path.join(dataDir, 'studio.db'));
-    this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-    this.migrate();
   }
 
-  close(): void {
-    try {
-      this.raw.close();
-    } catch {
-      /* ignore */
-    }
+  static async open(dataDir: string, options: StudioDbOptions = {}): Promise<StudioDB> {
+    const driver = await openSqlDriver({
+      dataDir,
+      databaseUrl: options.databaseUrl,
+      schema: options.schema,
+      dropSchema: options.dropSchema,
+    });
+    const db = new StudioDB(dataDir, driver);
+    await db.migrate();
+    return db;
   }
 
-  private migrate(): void {
-    this.raw.exec(`
-      CREATE TABLE IF NOT EXISTS providers (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        base_url TEXT NOT NULL,
-        protocol TEXT NOT NULL,
-        api_key_enc TEXT NOT NULL DEFAULT '',
-        key_hint TEXT NOT NULL DEFAULT '',
-        models_fetched_at INTEGER,
-        models_error TEXT,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS models (
-        id TEXT PRIMARY KEY,
-        provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
-        model_id TEXT NOT NULL,
-        display_name TEXT NOT NULL DEFAULT '',
-        context_window INTEGER NOT NULL DEFAULT 128000,
-        max_output_tokens INTEGER NOT NULL DEFAULT 4096,
-        input_price REAL NOT NULL DEFAULT 0,
-        output_price REAL NOT NULL DEFAULT 0,
-        temperature REAL NOT NULL DEFAULT 0.7,
-        max_tokens INTEGER NOT NULL DEFAULT 4096,
-        top_p REAL NOT NULL DEFAULT 1,
-        streaming INTEGER NOT NULL DEFAULT 1,
-        tool_calling INTEGER NOT NULL DEFAULT 1,
-        source TEXT NOT NULL DEFAULT 'fetched',
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        UNIQUE(provider_id, model_id)
-      );
-      CREATE TABLE IF NOT EXISTS projects (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        is_default INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS sessions (
-        id TEXT PRIMARY KEY,
-        project_id TEXT NOT NULL DEFAULT '${DEFAULT_PROJECT_ID}',
-        title TEXT NOT NULL DEFAULT '',
-        mode TEXT NOT NULL DEFAULT 'build',
-        persona_id TEXT NOT NULL DEFAULT 'builtin-general-en',
-        provider_id TEXT,
-        model_id TEXT,
-        workspace_dir TEXT NOT NULL,
-        token_budget INTEGER NOT NULL DEFAULT ${DEFAULT_TOKEN_BUDGET},
-        memory TEXT NOT NULL DEFAULT '',
-        compacted_count INTEGER NOT NULL DEFAULT 0,
-        permissions_override TEXT NOT NULL DEFAULT '{}',
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-        role TEXT NOT NULL,
-        content TEXT NOT NULL DEFAULT '',
-        attachments TEXT NOT NULL DEFAULT '[]',
-        tool_calls TEXT,
-        tool_call_id TEXT,
-        name TEXT,
-        tokens_est INTEGER NOT NULL DEFAULT 0,
-        usage TEXT,
-        meta TEXT NOT NULL DEFAULT '{}',
-        created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
-      CREATE TABLE IF NOT EXISTS events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-        seq INTEGER NOT NULL,
-        type TEXT NOT NULL,
-        data TEXT NOT NULL DEFAULT '{}',
-        ts INTEGER NOT NULL,
-        UNIQUE(session_id, seq)
-      );
-      CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, seq);
-      CREATE TABLE IF NOT EXISTS usage_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
-        provider_id TEXT,
-        model_id TEXT,
-        purpose TEXT NOT NULL DEFAULT 'chat',
-        prompt_tokens INTEGER NOT NULL DEFAULT 0,
-        completion_tokens INTEGER NOT NULL DEFAULT 0,
-        total_tokens INTEGER NOT NULL DEFAULT 0,
-        cost REAL NOT NULL DEFAULT 0,
-        estimated INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_log(created_at);
-      CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_log(session_id);
-      CREATE TABLE IF NOT EXISTS personas (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        avatar TEXT NOT NULL DEFAULT '🤖',
-        description TEXT NOT NULL DEFAULT '',
-        system_prompt TEXT NOT NULL DEFAULT '',
-        default_provider_id TEXT,
-        default_model_id TEXT,
-        temperature REAL NOT NULL DEFAULT 0.7,
-        enabled_skills TEXT NOT NULL DEFAULT '[]',
-        tool_permissions TEXT NOT NULL DEFAULT '{}',
-        language TEXT NOT NULL DEFAULT 'auto',
-        is_builtin INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS skills (
-        id TEXT PRIMARY KEY,
-        slug TEXT NOT NULL UNIQUE,
-        name TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        version TEXT NOT NULL DEFAULT '1.0.0',
-        instructions TEXT NOT NULL DEFAULT '',
-        enabled INTEGER NOT NULL DEFAULT 1,
-        source TEXT NOT NULL DEFAULT 'paste',
-        dir_path TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS response_cache (
-        key TEXT PRIMARY KEY,
-        response TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL,
-        hits INTEGER NOT NULL DEFAULT 0
-      );
-    `);
+  get storeLabel(): string {
+    return this.sql.label;
+  }
+
+  async close(): Promise<void> {
+    await this.sql.close();
+  }
+
+  async migrate(): Promise<void> {
+    await this.sql.exec(this.dialect === 'postgres' ? POSTGRES_SCHEMA : SQLITE_SCHEMA);
     const now = Date.now();
-    const existing = this.raw.prepare('SELECT id FROM projects WHERE id = ?').get(DEFAULT_PROJECT_ID);
+    const existing = await this.sql.prepare('SELECT id FROM projects WHERE id = ?').get(DEFAULT_PROJECT_ID);
     if (!existing) {
-      this.raw
+      await this.sql
         .prepare('INSERT INTO projects (id, name, is_default, created_at, updated_at) VALUES (?, ?, 1, ?, ?)')
         .run(DEFAULT_PROJECT_ID, 'General', now, now);
     }
@@ -387,40 +274,40 @@ export class StudioDB {
   // Providers
   // -------------------------------------------------------------------------
 
-  listProviderRows(): ProviderRow[] {
-    return this.raw.prepare('SELECT * FROM providers ORDER BY created_at ASC').all() as unknown as ProviderRow[];
+  async listProviderRows(): Promise<ProviderRow[]> {
+    return await this.sql.prepare('SELECT * FROM providers ORDER BY created_at ASC').all() as unknown as ProviderRow[];
   }
 
-  getProviderRow(id: string): ProviderRow | null {
-    return (this.raw.prepare('SELECT * FROM providers WHERE id = ?').get(id) as unknown as ProviderRow) || null;
+  async getProviderRow(id: string): Promise<ProviderRow | null> {
+    return (await this.sql.prepare('SELECT * FROM providers WHERE id = ?').get(id) as unknown as ProviderRow) || null;
   }
 
-  createProvider(input: {
+  async createProvider(input: {
     name: string;
     baseUrl: string;
     protocol: Protocol;
     apiKeyEnc: string;
     keyHint: string;
-  }): ProviderRow {
+  }): Promise<ProviderRow> {
     const now = Date.now();
     const id = uid('prv');
-    this.raw
+    await this.sql
       .prepare(
         `INSERT INTO providers (id, name, base_url, protocol, api_key_enc, key_hint, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(id, input.name, input.baseUrl, input.protocol, input.apiKeyEnc, input.keyHint, now, now);
-    return this.getProviderRow(id)!;
+    return (await this.getProviderRow(id))!;
   }
 
-  updateProviderRow(
+  async updateProviderRow(
     id: string,
     patch: { name?: string; baseUrl?: string; protocol?: Protocol; apiKeyEnc?: string; keyHint?: string },
-  ): ProviderRow | null {
-    const current = this.getProviderRow(id);
+  ): Promise<ProviderRow | null> {
+    const current = await this.getProviderRow(id);
     if (!current) return null;
     const now = Date.now();
-    this.raw
+    await this.sql
       .prepare(
         `UPDATE providers SET name = ?, base_url = ?, protocol = ?, api_key_enc = ?, key_hint = ?, updated_at = ? WHERE id = ?`,
       )
@@ -433,15 +320,15 @@ export class StudioDB {
         now,
         id,
       );
-    return this.getProviderRow(id);
+    return await this.getProviderRow(id);
   }
 
-  setProviderModelsStatus(id: string, fetchedAt: number | null, error: string | null): void {
-    this.raw.prepare('UPDATE providers SET models_fetched_at = ?, models_error = ?, updated_at = ? WHERE id = ?').run(fetchedAt, error, Date.now(), id);
+  async setProviderModelsStatus(id: string, fetchedAt: number | null, error: string | null): Promise<void> {
+    await this.sql.prepare('UPDATE providers SET models_fetched_at = ?, models_error = ?, updated_at = ? WHERE id = ?').run(fetchedAt, error, Date.now(), id);
   }
 
-  deleteProvider(id: string): boolean {
-    const result = this.raw.prepare('DELETE FROM providers WHERE id = ?').run(id);
+  async deleteProvider(id: string): Promise<boolean> {
+    const result = await this.sql.prepare('DELETE FROM providers WHERE id = ?').run(id);
     return Number(result.changes) > 0;
   }
 
@@ -449,44 +336,44 @@ export class StudioDB {
   // Models
   // -------------------------------------------------------------------------
 
-  listModels(providerId?: string): ModelRow[] {
+  async listModels(providerId?: string): Promise<ModelRow[]> {
     if (providerId) {
-      return this.raw.prepare('SELECT * FROM models WHERE provider_id = ? ORDER BY model_id ASC').all(providerId) as unknown as ModelRow[];
+      return await this.sql.prepare('SELECT * FROM models WHERE provider_id = ? ORDER BY model_id ASC').all(providerId) as unknown as ModelRow[];
     }
-    return this.raw.prepare('SELECT * FROM models ORDER BY provider_id ASC, model_id ASC').all() as unknown as ModelRow[];
+    return await this.sql.prepare('SELECT * FROM models ORDER BY provider_id ASC, model_id ASC').all() as unknown as ModelRow[];
   }
 
-  getModelRow(id: string): ModelRow | null {
-    return (this.raw.prepare('SELECT * FROM models WHERE id = ?').get(id) as unknown as ModelRow) || null;
+  async getModelRow(id: string): Promise<ModelRow | null> {
+    return (await this.sql.prepare('SELECT * FROM models WHERE id = ?').get(id) as unknown as ModelRow) || null;
   }
 
-  getModelByProviderModel(providerId: string, modelId: string): ModelRow | null {
+  async getModelByProviderModel(providerId: string, modelId: string): Promise<ModelRow | null> {
     return (
-      (this.raw.prepare('SELECT * FROM models WHERE provider_id = ? AND model_id = ?').get(providerId, modelId) as unknown as ModelRow) ||
+      (await this.sql.prepare('SELECT * FROM models WHERE provider_id = ? AND model_id = ?').get(providerId, modelId) as unknown as ModelRow) ||
       null
     );
   }
 
-  upsertFetchedModel(providerId: string, remote: {
+  async upsertFetchedModel(providerId: string, remote: {
     id: string;
     displayName?: string;
     contextWindow?: number;
     maxOutputTokens?: number;
-  }): ModelRow {
+  }): Promise<ModelRow> {
     const now = Date.now();
-    const existing = this.getModelByProviderModel(providerId, remote.id);
+    const existing = await this.getModelByProviderModel(providerId, remote.id);
     if (existing) {
       const contextWindow = remote.contextWindow && remote.contextWindow > 0 ? remote.contextWindow : existing.context_window;
       const maxOutput = remote.maxOutputTokens && remote.maxOutputTokens > 0 ? remote.maxOutputTokens : existing.max_output_tokens;
-      this.raw
+      await this.sql
         .prepare(
           `UPDATE models SET display_name = ?, context_window = ?, max_output_tokens = ?, updated_at = ? WHERE id = ?`,
         )
         .run(remote.displayName || existing.display_name || remote.id, contextWindow, maxOutput, now, existing.id);
-      return this.getModelRow(existing.id)!;
+      return (await this.getModelRow(existing.id))!;
     }
     const id = uid('mdl');
-    this.raw
+    await this.sql
       .prepare(
         `INSERT INTO models (id, provider_id, model_id, display_name, context_window, max_output_tokens, created_at, updated_at, source)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'fetched')`,
@@ -501,28 +388,28 @@ export class StudioDB {
         now,
         now,
       );
-    return this.getModelRow(id)!;
+    return (await this.getModelRow(id))!;
   }
 
-  addManualModel(providerId: string, modelId: string, displayName?: string): ModelRow {
-    const existing = this.getModelByProviderModel(providerId, modelId);
+  async addManualModel(providerId: string, modelId: string, displayName?: string): Promise<ModelRow> {
+    const existing = await this.getModelByProviderModel(providerId, modelId);
     if (existing) return existing;
     const now = Date.now();
     const id = uid('mdl');
-    this.raw
+    await this.sql
       .prepare(
         `INSERT INTO models (id, provider_id, model_id, display_name, source, created_at, updated_at)
          VALUES (?, ?, ?, ?, 'manual', ?, ?)`,
       )
       .run(id, providerId, modelId, displayName || modelId, now, now);
-    return this.getModelRow(id)!;
+    return (await this.getModelRow(id))!;
   }
 
-  updateModel(id: string, patch: ModelPatch): ModelRow | null {
-    const current = this.getModelRow(id);
+  async updateModel(id: string, patch: ModelPatch): Promise<ModelRow | null> {
+    const current = await this.getModelRow(id);
     if (!current) return null;
     const now = Date.now();
-    this.raw
+    await this.sql
       .prepare(
         `UPDATE models SET display_name = ?, context_window = ?, max_output_tokens = ?, temperature = ?, max_tokens = ?,
          top_p = ?, streaming = ?, tool_calling = ?, input_price = ?, output_price = ?, updated_at = ? WHERE id = ?`,
@@ -541,19 +428,20 @@ export class StudioDB {
         now,
         id,
       );
-    return this.getModelRow(id);
+    return await this.getModelRow(id);
   }
 
-  deleteModel(id: string): boolean {
-    return Number(this.raw.prepare('DELETE FROM models WHERE id = ?').run(id).changes) > 0;
+  async deleteModel(id: string): Promise<boolean> {
+    const result = await this.sql.prepare('DELETE FROM models WHERE id = ?').run(id);
+    return Number(result.changes) > 0;
   }
 
   // -------------------------------------------------------------------------
   // Projects
   // -------------------------------------------------------------------------
 
-  listProjects(): ProjectPublic[] {
-    const rows = this.raw
+  async listProjects(): Promise<ProjectPublic[]> {
+    const rows = await this.sql
       .prepare(
         `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id) AS session_count
          FROM projects p ORDER BY p.is_default DESC, p.created_at ASC`,
@@ -569,29 +457,29 @@ export class StudioDB {
     }));
   }
 
-  createProject(name: string): ProjectPublic {
+  async createProject(name: string): Promise<ProjectPublic> {
     const now = Date.now();
     const id = uid('prj');
-    this.raw.prepare('INSERT INTO projects (id, name, is_default, created_at, updated_at) VALUES (?, ?, 0, ?, ?)').run(id, name, now, now);
+    await this.sql.prepare('INSERT INTO projects (id, name, is_default, created_at, updated_at) VALUES (?, ?, 0, ?, ?)').run(id, name, now, now);
     return { id, name, isDefault: false, sessionCount: 0, createdAt: now, updatedAt: now };
   }
 
-  getProject(id: string): ProjectPublic | null {
-    const r = this.raw.prepare('SELECT * FROM projects WHERE id = ?').get(id) as any;
+  async getProject(id: string): Promise<ProjectPublic | null> {
+    const r = await this.sql.prepare('SELECT * FROM projects WHERE id = ?').get(id) as any;
     if (!r) return null;
     return { id: r.id, name: r.name, isDefault: !!r.is_default, createdAt: r.created_at, updatedAt: r.updated_at };
   }
 
-  updateProject(id: string, name: string): ProjectPublic | null {
-    this.raw.prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?').run(name, Date.now(), id);
-    return this.getProject(id);
+  async updateProject(id: string, name: string): Promise<ProjectPublic | null> {
+    await this.sql.prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?').run(name, Date.now(), id);
+    return await this.getProject(id);
   }
 
-  deleteProject(id: string): boolean {
-    const project = this.getProject(id);
+  async deleteProject(id: string): Promise<boolean> {
+    const project = await this.getProject(id);
     if (!project || project.isDefault) return false;
-    this.raw.prepare('DELETE FROM sessions WHERE project_id = ?').run(id);
-    this.raw.prepare('DELETE FROM projects WHERE id = ?').run(id);
+    await this.sql.prepare('DELETE FROM sessions WHERE project_id = ?').run(id);
+    await this.sql.prepare('DELETE FROM projects WHERE id = ?').run(id);
     return true;
   }
 
@@ -599,9 +487,9 @@ export class StudioDB {
   // Sessions
   // -------------------------------------------------------------------------
 
-  private buildSessionPublic(row: SessionRow): SessionPublic {
-    const usage = this.getSessionUsage(row.id, row.token_budget);
-    const count = this.raw.prepare('SELECT COUNT(*) AS c FROM messages WHERE session_id = ?').get(row.id) as any;
+  async buildSessionPublic(row: SessionRow): Promise<SessionPublic> {
+    const usage = await this.getSessionUsage(row.id, row.token_budget);
+    const count = await this.sql.prepare('SELECT COUNT(*) AS c FROM messages WHERE session_id = ?').get(row.id) as any;
     return {
       id: row.id,
       projectId: row.project_id,
@@ -623,7 +511,7 @@ export class StudioDB {
     };
   }
 
-  createSession(input: {
+  async createSession(input: {
     projectId?: string;
     title?: string;
     mode?: AgentMode;
@@ -632,15 +520,15 @@ export class StudioDB {
     modelId?: string | null;
     workspaceDir?: string;
     tokenBudget?: number;
-  }): SessionPublic {
+  }): Promise<SessionPublic> {
     const id = uid('ses');
     const now = Date.now();
     let projectId = input.projectId || DEFAULT_PROJECT_ID;
-    if (!this.getProject(projectId)) projectId = DEFAULT_PROJECT_ID;
+    if (!(await this.getProject(projectId))) projectId = DEFAULT_PROJECT_ID;
     let workspaceDir = input.workspaceDir || path.join(this.dataDir, 'workspaces', id);
     workspaceDir = path.resolve(workspaceDir);
     fs.mkdirSync(workspaceDir, { recursive: true });
-    this.raw
+    await this.sql
       .prepare(
         `INSERT INTO sessions (id, project_id, title, mode, persona_id, provider_id, model_id, workspace_dir, token_budget, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -658,24 +546,24 @@ export class StudioDB {
         now,
         now,
       );
-    return this.getSession(id)!;
+    return (await this.getSession(id))!;
   }
 
-  getSessionRow(id: string): SessionRow | null {
-    return (this.raw.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as unknown as SessionRow) || null;
+  async getSessionRow(id: string): Promise<SessionRow | null> {
+    return (await this.sql.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as unknown as SessionRow) || null;
   }
 
-  getSession(id: string): SessionPublic | null {
-    const row = this.getSessionRow(id);
-    return row ? this.buildSessionPublic(row) : null;
+  async getSession(id: string): Promise<SessionPublic | null> {
+    const row = await this.getSessionRow(id);
+    return row ? await this.buildSessionPublic(row) : null;
   }
 
-  listSessions(query?: string): SessionPublic[] {
+  async listSessions(query?: string): Promise<SessionPublic[]> {
     const q = (query || '').trim();
     let rows: SessionRow[];
     if (q) {
       const like = `%${q.replace(/[%_]/g, '')}%`;
-      rows = this.raw
+      rows = await this.sql
         .prepare(
           `SELECT DISTINCT s.* FROM sessions s
            LEFT JOIN messages m ON m.session_id = s.id
@@ -684,12 +572,12 @@ export class StudioDB {
         )
         .all(like, like) as unknown as SessionRow[];
     } else {
-      rows = this.raw.prepare('SELECT * FROM sessions ORDER BY updated_at DESC LIMIT 300').all() as unknown as SessionRow[];
+      rows = await this.sql.prepare('SELECT * FROM sessions ORDER BY updated_at DESC LIMIT 300').all() as unknown as SessionRow[];
     }
-    return rows.map((r) => this.buildSessionPublic(r));
+    return Promise.all(rows.map((r) => this.buildSessionPublic(r)));
   }
 
-  updateSessionRow(
+  async updateSessionRow(
     id: string,
     patch: {
       title?: string;
@@ -705,10 +593,10 @@ export class StudioDB {
       permissionsOverride?: Record<string, string>;
       updatedAt?: number;
     },
-  ): SessionPublic | null {
-    const cur = this.getSessionRow(id);
+  ): Promise<SessionPublic | null> {
+    const cur = await this.getSessionRow(id);
     if (!cur) return null;
-    this.raw
+    await this.sql
       .prepare(
         `UPDATE sessions SET title = ?, project_id = ?, mode = ?, persona_id = ?, provider_id = ?, model_id = ?,
          workspace_dir = ?, token_budget = ?, memory = ?, compacted_count = ?, permissions_override = ?, updated_at = ? WHERE id = ?`,
@@ -728,22 +616,23 @@ export class StudioDB {
         patch.updatedAt ?? Date.now(),
         id,
       );
-    return this.getSession(id);
+    return await this.getSession(id);
   }
 
-  touchSession(id: string, ts: number = Date.now()): void {
-    this.raw.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(ts, id);
+  async touchSession(id: string, ts: number = Date.now()): Promise<void> {
+    await this.sql.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(ts, id);
   }
 
-  deleteSession(id: string): boolean {
-    return Number(this.raw.prepare('DELETE FROM sessions WHERE id = ?').run(id).changes) > 0;
+  async deleteSession(id: string): Promise<boolean> {
+    const result = await this.sql.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+    return Number(result.changes) > 0;
   }
 
   // -------------------------------------------------------------------------
   // Messages
   // -------------------------------------------------------------------------
 
-  addMessage(input: {
+  async addMessage(input: {
     sessionId: string;
     role: ChatMessage['role'];
     content?: string;
@@ -755,14 +644,16 @@ export class StudioDB {
     usage?: TokenUsage | null;
     meta?: Record<string, any>;
     createdAt?: number;
-  }): StoredMessage {
+  }): Promise<StoredMessage> {
     const now = input.createdAt ?? Date.now();
-    const result = this.raw
+    // RETURNING keeps the inserted row identical on SQLite and Postgres, where
+    // there is no `lastInsertRowid`.
+    const row = (await this.sql
       .prepare(
         `INSERT INTO messages (session_id, role, content, attachments, tool_calls, tool_call_id, name, tokens_est, usage, meta, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       )
-      .run(
+      .get(
         input.sessionId,
         input.role,
         input.content || '',
@@ -774,34 +665,33 @@ export class StudioDB {
         input.usage ? JSON.stringify(input.usage) : null,
         JSON.stringify(input.meta || {}),
         now,
-      );
-    const row = this.raw.prepare('SELECT * FROM messages WHERE id = ?').get(Number(result.lastInsertRowid)) as any;
-    this.touchSession(input.sessionId, now);
+      )) as any;
+    await this.touchSession(input.sessionId, now);
     return toStoredMessage(row);
   }
 
-  getMessages(sessionId: string): StoredMessage[] {
-    const rows = this.raw.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC').all(sessionId) as any[];
+  async getMessages(sessionId: string): Promise<StoredMessage[]> {
+    const rows = await this.sql.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC').all(sessionId) as any[];
     return rows.map(toStoredMessage);
   }
 
-  deleteMessage(sessionId: string, id: number): void {
-    this.raw.prepare('DELETE FROM messages WHERE id = ? AND session_id = ?').run(id, sessionId);
+  async deleteMessage(sessionId: string, id: number): Promise<void> {
+    await this.sql.prepare('DELETE FROM messages WHERE id = ? AND session_id = ?').run(id, sessionId);
   }
 
   // -------------------------------------------------------------------------
   // Events
   // -------------------------------------------------------------------------
 
-  addEvent(sessionId: string, type: LiveEventType, data: Record<string, any>, ts: number = Date.now()): LiveEvent {
-    const maxRow = this.raw.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE session_id = ?').get(sessionId) as any;
+  async addEvent(sessionId: string, type: LiveEventType, data: Record<string, any>, ts: number = Date.now()): Promise<LiveEvent> {
+    const maxRow = await this.sql.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE session_id = ?').get(sessionId) as any;
     const seq = Number(maxRow?.m || 0) + 1;
-    this.raw.prepare('INSERT INTO events (session_id, seq, type, data, ts) VALUES (?, ?, ?, ?, ?)').run(sessionId, seq, type, JSON.stringify(data), ts);
+    await this.sql.prepare('INSERT INTO events (session_id, seq, type, data, ts) VALUES (?, ?, ?, ?, ?)').run(sessionId, seq, type, JSON.stringify(data), ts);
     return { sessionId, seq, type, data, ts };
   }
 
-  getEvents(sessionId: string, afterSeq = 0, limit = 5000): LiveEvent[] {
-    const rows = this.raw
+  async getEvents(sessionId: string, afterSeq = 0, limit = 5000): Promise<LiveEvent[]> {
+    const rows = await this.sql
       .prepare('SELECT session_id, seq, type, data, ts FROM events WHERE session_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?')
       .all(sessionId, afterSeq, limit) as any[];
     return rows.map((r) => ({
@@ -813,8 +703,8 @@ export class StudioDB {
     }));
   }
 
-  getLatestEvents(sessionId: string, limit = 5000): LiveEvent[] {
-    const rows = this.raw
+  async getLatestEvents(sessionId: string, limit = 5000): Promise<LiveEvent[]> {
+    const rows = await this.sql
       .prepare('SELECT session_id, seq, type, data, ts FROM events WHERE session_id = ? ORDER BY seq DESC LIMIT ?')
       .all(sessionId, limit) as any[];
     return rows.reverse().map((r) => ({
@@ -826,23 +716,23 @@ export class StudioDB {
     }));
   }
 
-  deleteEvents(sessionId: string): void {
-    this.raw.prepare('DELETE FROM events WHERE session_id = ?').run(sessionId);
+  async deleteEvents(sessionId: string): Promise<void> {
+    await this.sql.prepare('DELETE FROM events WHERE session_id = ?').run(sessionId);
   }
 
   // -------------------------------------------------------------------------
   // Usage
   // -------------------------------------------------------------------------
 
-  logUsage(input: {
+  async logUsage(input: {
     sessionId?: string | null;
     providerId: string;
     modelId: string;
     purpose: string;
     usage: TokenUsage;
     createdAt?: number;
-  }): void {
-    this.raw
+  }): Promise<void> {
+    await this.sql
       .prepare(
         `INSERT INTO usage_log (session_id, provider_id, model_id, purpose, prompt_tokens, completion_tokens, total_tokens, cost, estimated, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -861,8 +751,8 @@ export class StudioDB {
       );
   }
 
-  getSessionUsage(sessionId: string, budget: number): SessionUsage {
-    const r = this.raw
+  async getSessionUsage(sessionId: string, budget: number): Promise<SessionUsage> {
+    const r = await this.sql
       .prepare(
         `SELECT COUNT(*) AS requests, COALESCE(SUM(prompt_tokens),0) AS prompt_tokens, COALESCE(SUM(completion_tokens),0) AS completion_tokens,
          COALESCE(SUM(total_tokens),0) AS total_tokens, COALESCE(SUM(cost),0) AS cost FROM usage_log WHERE session_id = ?`,
@@ -880,8 +770,8 @@ export class StudioDB {
     };
   }
 
-  private summarize(where = '', params: any[] = []): UsageSummary {
-    const r = this.raw
+  async summarize(where = '', params: any[] = []): Promise<UsageSummary> {
+    const r = await this.sql
       .prepare(
         `SELECT COUNT(*) AS requests, COALESCE(SUM(prompt_tokens),0) AS prompt_tokens, COALESCE(SUM(completion_tokens),0) AS completion_tokens,
          COALESCE(SUM(total_tokens),0) AS total_tokens, COALESCE(SUM(cost),0) AS cost FROM usage_log ${where}`,
@@ -896,7 +786,7 @@ export class StudioDB {
     };
   }
 
-  getUsageDashboard(tzOffsetMinutes: number, now: number = Date.now()): UsageDashboard {
+  async getUsageDashboard(tzOffsetMinutes: number, now: number = Date.now()): Promise<UsageDashboard> {
     const offsetMs = tzOffsetMinutes * 60_000;
     const localNow = now - offsetMs;
     const localDayIndex = Math.floor(localNow / DAY_MS);
@@ -904,23 +794,23 @@ export class StudioDB {
     const weekdayMon0 = (((localDayIndex + 3) % 7) + 7) % 7;
     const weekStart = (localDayIndex - weekdayMon0) * DAY_MS + offsetMs;
 
-    const today = this.summarize('WHERE created_at >= ? AND created_at <= ?', [todayStart, now]);
-    const week = this.summarize('WHERE created_at >= ? AND created_at <= ?', [weekStart, now]);
-    const allTime = this.summarize();
+    const today = await this.summarize('WHERE created_at >= ? AND created_at <= ?', [todayStart, now]);
+    const week = await this.summarize('WHERE created_at >= ? AND created_at <= ?', [weekStart, now]);
+    const allTime = await this.summarize();
 
     const providerNames = new Map<string, string>();
-    for (const p of this.listProviderRows()) providerNames.set(p.id, p.name);
+    for (const p of await this.listProviderRows()) providerNames.set(p.id, p.name);
 
-    const group = (column: string): UsageBucket[] => {
-      const rows = this.raw
+    const group = async (column: string): Promise<UsageBucket[]> => {
+      const rows = await this.sql
         .prepare(
-          `SELECT ${column} AS k, COALESCE(provider_id,'') AS provider_id, COUNT(*) AS requests, COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,
+          `SELECT ${column} AS k, MIN(COALESCE(provider_id,'')) AS provider_key, COUNT(*) AS requests, COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,
            COALESCE(SUM(completion_tokens),0) AS completion_tokens, COALESCE(SUM(total_tokens),0) AS total_tokens, COALESCE(SUM(cost),0) AS cost
-           FROM usage_log GROUP BY k${column === 'model_id' ? ', provider_id' : ''} ORDER BY total_tokens DESC LIMIT 50`,
+           FROM usage_log GROUP BY ${column}${column === 'model_id' ? ', provider_id' : ''} ORDER BY total_tokens DESC LIMIT 50`,
         )
         .all() as any[];
       return rows.map((r) => ({
-        key: column === 'model_id' ? `${r.provider_id}::${r.k}` : String(r.k || 'unknown'),
+        key: column === 'model_id' ? `${r.provider_key}::${r.k}` : String(r.k || 'unknown'),
         label: column === 'provider_id' ? providerNames.get(r.k) || r.k || 'Unknown provider' : r.k || 'unknown',
         requests: Number(r.requests),
         promptTokens: Number(r.prompt_tokens),
@@ -933,7 +823,7 @@ export class StudioDB {
     // Last 7 local days including today.
     const byDay: UsageDay[] = [];
     const startDay = todayStart - 6 * DAY_MS;
-    const rows = this.raw
+    const rows = await this.sql
       .prepare(
         `SELECT created_at, prompt_tokens, completion_tokens, total_tokens, cost FROM usage_log WHERE created_at >= ? AND created_at <= ?`,
       )
@@ -961,11 +851,11 @@ export class StudioDB {
       today,
       week,
       allTime,
-      byProvider: group('provider_id'),
-      byModel: group('model_id'),
-      byPurpose: group('purpose'),
+      byProvider: await group('provider_id'),
+      byModel: await group('model_id'),
+      byPurpose: await group('purpose'),
       byDay,
-      cache: this.getCacheStats(now),
+      cache: await this.getCacheStats(now),
       currency: 'USD',
     };
   }
@@ -974,25 +864,25 @@ export class StudioDB {
   // Personas
   // -------------------------------------------------------------------------
 
-  listPersonas(): PersonaPublic[] {
-    const rows = this.raw.prepare('SELECT * FROM personas ORDER BY is_builtin DESC, created_at ASC').all() as unknown as PersonaRow[];
+  async listPersonas(): Promise<PersonaPublic[]> {
+    const rows = await this.sql.prepare('SELECT * FROM personas ORDER BY is_builtin DESC, created_at ASC').all() as unknown as PersonaRow[];
     return rows.map(toPersonaPublic);
   }
 
-  getPersonaRow(id: string): PersonaRow | null {
-    return (this.raw.prepare('SELECT * FROM personas WHERE id = ?').get(id) as unknown as PersonaRow) || null;
+  async getPersonaRow(id: string): Promise<PersonaRow | null> {
+    return (await this.sql.prepare('SELECT * FROM personas WHERE id = ?').get(id) as unknown as PersonaRow) || null;
   }
 
-  getPersona(id: string): PersonaPublic | null {
-    const row = this.getPersonaRow(id);
+  async getPersona(id: string): Promise<PersonaPublic | null> {
+    const row = await this.getPersonaRow(id);
     return row ? toPersonaPublic(row) : null;
   }
 
-  createPersona(input: PersonaInput & { isBuiltin?: boolean; id?: string }): PersonaPublic {
+  async createPersona(input: PersonaInput & { isBuiltin?: boolean; id?: string }): Promise<PersonaPublic> {
     const now = Date.now();
     const id = input.id || uid('per');
     const perms: ToolPermissions = { ...DEFAULT_TOOL_PERMISSIONS, ...(input.toolPermissions || {}), destructive: 'ask' };
-    this.raw
+    await this.sql
       .prepare(
         `INSERT INTO personas (id, name, avatar, description, system_prompt, default_provider_id, default_model_id, temperature,
          enabled_skills, tool_permissions, language, is_builtin, created_at, updated_at)
@@ -1014,11 +904,11 @@ export class StudioDB {
         now,
         now,
       );
-    return this.getPersona(id)!;
+    return (await this.getPersona(id))!;
   }
 
-  updatePersona(id: string, patch: Partial<PersonaInput>): PersonaPublic | null {
-    const row = this.getPersonaRow(id);
+  async updatePersona(id: string, patch: Partial<PersonaInput>): Promise<PersonaPublic | null> {
+    const row = await this.getPersonaRow(id);
     if (!row) return null;
     const cur = toPersonaPublic(row);
     const perms: ToolPermissions = {
@@ -1026,7 +916,7 @@ export class StudioDB {
       ...(patch.toolPermissions || {}),
       destructive: 'ask',
     };
-    this.raw
+    await this.sql
       .prepare(
         `UPDATE personas SET name = ?, avatar = ?, description = ?, system_prompt = ?, default_provider_id = ?, default_model_id = ?,
          temperature = ?, enabled_skills = ?, tool_permissions = ?, language = ?, updated_at = ? WHERE id = ?`,
@@ -1045,30 +935,31 @@ export class StudioDB {
         Date.now(),
         id,
       );
-    return this.getPersona(id);
+    return await this.getPersona(id);
   }
 
-  deletePersona(id: string): boolean {
-    return Number(this.raw.prepare('DELETE FROM personas WHERE id = ? AND is_builtin = 0').run(id).changes) > 0;
+  async deletePersona(id: string): Promise<boolean> {
+    const result = await this.sql.prepare('DELETE FROM personas WHERE id = ? AND is_builtin = 0').run(id);
+    return Number(result.changes) > 0;
   }
 
   // -------------------------------------------------------------------------
   // Skills
   // -------------------------------------------------------------------------
 
-  listSkillRows(): SkillRow[] {
-    return this.raw.prepare('SELECT * FROM skills ORDER BY created_at ASC').all() as unknown as SkillRow[];
+  async listSkillRows(): Promise<SkillRow[]> {
+    return await this.sql.prepare('SELECT * FROM skills ORDER BY created_at ASC').all() as unknown as SkillRow[];
   }
 
-  getSkillRowBySlug(slug: string): SkillRow | null {
-    return (this.raw.prepare('SELECT * FROM skills WHERE slug = ?').get(slug) as unknown as SkillRow) || null;
+  async getSkillRowBySlug(slug: string): Promise<SkillRow | null> {
+    return (await this.sql.prepare('SELECT * FROM skills WHERE slug = ?').get(slug) as unknown as SkillRow) || null;
   }
 
-  getSkillRow(id: string): SkillRow | null {
-    return (this.raw.prepare('SELECT * FROM skills WHERE id = ?').get(id) as unknown as SkillRow) || null;
+  async getSkillRow(id: string): Promise<SkillRow | null> {
+    return (await this.sql.prepare('SELECT * FROM skills WHERE id = ?').get(id) as unknown as SkillRow) || null;
   }
 
-  createSkill(input: {
+  async createSkill(input: {
     id?: string;
     slug: string;
     name: string;
@@ -1078,10 +969,10 @@ export class StudioDB {
     enabled?: boolean;
     source: string;
     dirPath: string;
-  }): SkillRow {
+  }): Promise<SkillRow> {
     const now = Date.now();
     const id = input.id || uid('skl');
-    this.raw
+    await this.sql
       .prepare(
         `INSERT INTO skills (id, slug, name, description, version, instructions, enabled, source, dir_path, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1099,16 +990,16 @@ export class StudioDB {
         now,
         now,
       );
-    return this.getSkillRow(id)!;
+    return (await this.getSkillRow(id))!;
   }
 
-  updateSkill(
+  async updateSkill(
     id: string,
     patch: { name?: string; description?: string; version?: string; instructions?: string; enabled?: boolean; source?: string },
-  ): SkillRow | null {
-    const cur = this.getSkillRow(id);
+  ): Promise<SkillRow | null> {
+    const cur = await this.getSkillRow(id);
     if (!cur) return null;
-    this.raw
+    await this.sql
       .prepare(
         `UPDATE skills SET name = ?, description = ?, version = ?, instructions = ?, enabled = ?, source = ?, updated_at = ? WHERE id = ?`,
       )
@@ -1125,62 +1016,63 @@ export class StudioDB {
     return this.getSkillRow(id);
   }
 
-  deleteSkill(id: string): boolean {
-    return Number(this.raw.prepare('DELETE FROM skills WHERE id = ?').run(id).changes) > 0;
+  async deleteSkill(id: string): Promise<boolean> {
+    const result = await this.sql.prepare('DELETE FROM skills WHERE id = ?').run(id);
+    return Number(result.changes) > 0;
   }
 
   // -------------------------------------------------------------------------
   // Settings & cache
   // -------------------------------------------------------------------------
 
-  getSetting(key: string): string | null {
-    const row = this.raw.prepare('SELECT value FROM settings WHERE key = ?').get(key) as any;
+  async getSetting(key: string): Promise<string | null> {
+    const row = await this.sql.prepare('SELECT value FROM settings WHERE key = ?').get(key) as any;
     return row ? String(row.value) : null;
   }
 
-  setSetting(key: string, value: string | null): void {
+  async setSetting(key: string, value: string | null): Promise<void> {
     if (value === null) {
-      this.raw.prepare('DELETE FROM settings WHERE key = ?').run(key);
+      await this.sql.prepare('DELETE FROM settings WHERE key = ?').run(key);
     } else {
-      this.raw
+      await this.sql
         .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
         .run(key, value);
     }
   }
 
-  getCache(key: string, now: number = Date.now()): string | null {
-    const row = this.raw.prepare('SELECT response, expires_at FROM response_cache WHERE key = ?').get(key) as any;
+  async getCache(key: string, now: number = Date.now()): Promise<string | null> {
+    const row = await this.sql.prepare('SELECT response, expires_at FROM response_cache WHERE key = ?').get(key) as any;
     if (!row) return null;
     if (Number(row.expires_at) <= now) {
-      this.raw.prepare('DELETE FROM response_cache WHERE key = ?').run(key);
+      await this.sql.prepare('DELETE FROM response_cache WHERE key = ?').run(key);
       return null;
     }
-    this.raw.prepare('UPDATE response_cache SET hits = hits + 1 WHERE key = ?').run(key);
+    await this.sql.prepare('UPDATE response_cache SET hits = hits + 1 WHERE key = ?').run(key);
     return String(row.response);
   }
 
-  setCache(key: string, response: string, ttlMs: number, now: number = Date.now()): void {
-    this.raw
+  async setCache(key: string, response: string, ttlMs: number, now: number = Date.now()): Promise<void> {
+    await this.sql
       .prepare(
         `INSERT INTO response_cache (key, response, created_at, expires_at, hits) VALUES (?, ?, ?, ?, 0)
          ON CONFLICT(key) DO UPDATE SET response = excluded.response, created_at = excluded.created_at, expires_at = excluded.expires_at, hits = 0`,
       )
       .run(key, response, now, now + ttlMs);
     // Bound the cache to the 500 most recently written entries.
-    this.raw.exec('DELETE FROM response_cache WHERE key NOT IN (SELECT key FROM response_cache ORDER BY created_at DESC LIMIT 500)');
+    await this.sql.exec('DELETE FROM response_cache WHERE key NOT IN (SELECT key FROM response_cache ORDER BY created_at DESC LIMIT 500)');
   }
 
-  clearCache(): void {
-    this.raw.exec('DELETE FROM response_cache');
+  async clearCache(): Promise<void> {
+    await this.sql.exec('DELETE FROM response_cache');
   }
 
-  getCacheStats(now: number = Date.now()): { entries: number; hits: number; enabled: boolean } {
-    this.raw.prepare('DELETE FROM response_cache WHERE expires_at <= ?').run(now);
-    const row = this.raw.prepare('SELECT COUNT(*) AS entries, COALESCE(SUM(hits),0) AS hits FROM response_cache').get() as any;
+  async getCacheStats(now: number = Date.now()): Promise<{ entries: number; hits: number; enabled: boolean }> {
+    await this.sql.prepare('DELETE FROM response_cache WHERE expires_at <= ?').run(now);
+    const row = await this.sql.prepare('SELECT COUNT(*) AS entries, COALESCE(SUM(hits),0) AS hits FROM response_cache').get() as any;
     return {
       entries: Number(row?.entries || 0),
       hits: Number(row?.hits || 0),
-      enabled: this.getSetting('cache_enabled') !== 'false',
+      enabled: (await this.getSetting('cache_enabled')) !== 'false',
     };
   }
 }

@@ -6,6 +6,20 @@ A local-first, mobile-first AI agent workspace with a **dedicated application re
 
 ---
 
+
+## Storage: SQLite by default, Postgres when hosted
+
+The studio keeps everything in a SQLite file under `AI_AGENT_STUDIO_DATA_DIR` (default `./data`).
+On a host with an ephemeral disk, set `DATABASE_URL` to a Postgres connection string and every
+table moves there instead, so chats, personas, skills, providers and usage survive restarts:
+
+```
+DATABASE_URL=postgresql://user:pass@host/db?sslmode=require
+```
+
+Optional: `AI_AGENT_STUDIO_DB_SCHEMA` keeps the tables in their own Postgres schema.
+Uploaded files, session workspaces and skill folders still live on the local disk either way.
+
 ## Highlights
 
 ### Reverse-Engineering Lab (first-class feature)

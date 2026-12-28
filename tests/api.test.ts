@@ -22,10 +22,11 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmrf(d);
 });
 
-function setup(): AppServices {
+async function setup(): Promise<AppServices> {
   const dir = makeTmpDir('aias-api-');
   dirs.push(dir);
-  const app = createApp({ dataDir: path.join(dir, 'data'), masterKey: 'd'.repeat(64), distDir: path.join(dir, 'dist') });
+  const databaseSchema = process.env.DATABASE_URL ? `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` : undefined;
+  const app = await createApp({ dataDir: path.join(dir, 'data'), masterKey: 'd'.repeat(64), distDir: path.join(dir, 'dist'), databaseSchema });
   closers.push(() => app.db.close());
   return app;
 }
@@ -41,7 +42,7 @@ function syntheticApkBuffer(): Buffer {
 
 describe('API: health, errors, security headers', () => {
   it('returns health info, JSON 404 for unknown API routes and no-store-less security headers', async () => {
-    const app = setup();
+    const app = await setup();
     const health = await request(app.app).get('/api/health').expect(200);
     expect(health.body).toMatchObject({ ok: true, version: '1.0.0', activeRuns: 0 });
     expect(health.headers['x-content-type-options']).toBe('nosniff');
@@ -57,7 +58,7 @@ describe('API: health, errors, security headers', () => {
 
 describe('API: providers & models', () => {
   it('creates, tests, fetches models, updates and deletes providers without exposing keys', async () => {
-    const app = setup();
+    const app = await setup();
     const secret = 'sk-api-secret-key-987654321';
     const srv = await startMock((req, res) => {
       if (req.url === '/v1/models') {
@@ -120,7 +121,7 @@ describe('API: providers & models', () => {
   });
 
   it('provider config test endpoint validates input and reports failures with Arabic + English messages', async () => {
-    const app = setup();
+    const app = await setup();
     const bad = await request(app.app)
       .post('/api/providers/test')
       .send({ name: 'X', protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'sk-test-123456789' })
@@ -139,7 +140,7 @@ describe('API: providers & models', () => {
 
 describe('API: settings & usage', () => {
   it('patches general settings, validates language, supports utility opt-out and clears cache', async () => {
-    const app = setup();
+    const app = await setup();
     const initial = await request(app.app).get('/api/settings').expect(200);
     expect(initial.body).toMatchObject({ language: 'en', userName: 'User', cacheEnabled: true, utilityProviderId: null, utilityModelId: null });
     const patched = await request(app.app).patch('/api/settings').send({ userName: '  Nour  ', language: 'ar' }).expect(200);
@@ -165,7 +166,7 @@ describe('API: settings & usage', () => {
 
 describe('API: personas', () => {
   it('seeds the required EN + AR presets and Reverse Engineer personas', async () => {
-    const app = setup();
+    const app = await setup();
     const res = await request(app.app).get('/api/personas').expect(200);
     const list = res.body;
     expect(list.length).toBeGreaterThanOrEqual(14);
@@ -186,7 +187,7 @@ describe('API: personas', () => {
   });
 
   it('supports CRUD, duplicate, export and import for personas', async () => {
-    const app = setup();
+    const app = await setup();
     const created = await request(app.app)
       .post('/api/personas')
       .send({
@@ -245,7 +246,7 @@ describe('API: skills', () => {
   const SKILL = `---\nname: API Test Skill\ndescription: A skill created in API tests.\nversion: 2.0.0\n---\n\n# API Test Skill\n\nFollow these steps carefully.\n`;
 
   it('imports skills via paste, folder files and ZIP, and rejects invalid payloads', async () => {
-    const app = setup();
+    const app = await setup();
     const seeded = await request(app.app).get('/api/skills').expect(200);
     expect(seeded.body.length).toBeGreaterThanOrEqual(3);
     for (const s of seeded.body) {
@@ -313,7 +314,7 @@ describe('API: skills', () => {
   });
 
   it('imports a SKILL.md from a public URL and blocks local/private hosts (SSRF guard)', async () => {
-    const app = setup();
+    const app = await setup();
     // Loopback/private hosts are rejected before any network request is made.
     const blockedLocal = await request(app.app).post('/api/skills').send({ url: 'http://127.0.0.1/SKILL.md' }).expect(400);
     expect(blockedLocal.body.error.code).toBe('INVALID_URL');
@@ -346,7 +347,7 @@ describe('API: skills', () => {
 
 describe('API: projects & sessions', () => {
   it('creates projects, renames them, and filters/searches sessions', async () => {
-    const app = setup();
+    const app = await setup();
     const projects = await request(app.app).get('/api/projects').expect(200);
     expect(projects.body.some((p: any) => p.id === 'prj_default')).toBe(true);
     const prj = await request(app.app).post('/api/projects').send({ name: 'Mobile App' }).expect(201);
@@ -385,7 +386,7 @@ describe('API: projects & sessions', () => {
 
 describe('API: RE Lab upload / scan / reports', () => {
   it('uploads an APK, scans it, saves reports, deduplicates names, and deletes reports', async () => {
-    const app = setup();
+    const app = await setup();
     const session = await request(app.app).post('/api/sessions').send({ title: 'RE upload session', mode: 'build' }).expect(201);
     const sid = session.body.id as string;
     const apk = syntheticApkBuffer();
@@ -438,7 +439,7 @@ describe('API: RE Lab upload / scan / reports', () => {
   });
 
   it('validates upload types, missing files and path traversal', async () => {
-    const app = setup();
+    const app = await setup();
     const session = await request(app.app).post('/api/sessions').send({ title: 'RE validation', mode: 'build' }).expect(201);
     const sid = session.body.id as string;
 

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { StudioDB } from '../server/db';
 
 export function makeTmpDir(prefix = 'aias-test-'): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -194,4 +195,16 @@ export function openAiToolCallStream(
   sseWrite(res, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage });
   sseWrite(res, '[DONE]');
   res.end();
+}
+
+/**
+ * Opens a studio store for a test. Without DATABASE_URL it is a throwaway
+ * SQLite file; with one, every store gets its own Postgres schema so test files
+ * can run in parallel against a shared database.
+ */
+export async function openTestDb(dataDir: string): Promise<StudioDB> {
+  const databaseUrl = (process.env.DATABASE_URL || '').trim();
+  if (!databaseUrl) return StudioDB.open(dataDir);
+  const schema = `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return StudioDB.open(dataDir, { databaseUrl, schema, dropSchema: true });
 }

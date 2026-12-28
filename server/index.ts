@@ -1,16 +1,21 @@
 import { createApp } from './app';
 
-function main(): void {
-  const services = createApp();
+async function main(): Promise<void> {
+  const services = await createApp();
   const { config, app, runner, db } = services;
   const server = app.listen(config.port, config.host, () => {
     // eslint-disable-next-line no-console
     console.log(`AI Agent Studio server listening on http://${config.host}:${config.port}`);
     // eslint-disable-next-line no-console
     console.log(`Data directory: ${config.dataDir}`);
+    // eslint-disable-next-line no-console
+    console.log(`Data store: ${db.storeLabel}`);
   });
 
+  let shuttingDown = false;
   const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     // eslint-disable-next-line no-console
     console.log(`\n[server] ${signal} received, shutting down...`);
     try {
@@ -18,18 +23,27 @@ function main(): void {
     } catch {
       /* ignore */
     }
-    server.close(() => {
+    const finish = async () => {
       try {
-        db.close();
+        await db.close();
       } catch {
         /* ignore */
       }
       process.exit(0);
+    };
+    server.close(() => {
+      void finish();
     });
-    setTimeout(() => process.exit(0), 3000).unref();
+    setTimeout(() => {
+      void finish();
+    }, 8000).unref();
   };
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
-main();
+main().catch((err) => {
+  // eslint-disable-next-line no-console
+  console.error('[server] failed to start:', err);
+  process.exit(1);
+});

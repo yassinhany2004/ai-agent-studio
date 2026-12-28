@@ -29,6 +29,7 @@ import type {
   ChatMessage,
   LiveEvent,
   ModelPatch,
+  PendingApproval,
   PersonaInput,
   PersonaPublic,
   PilotPlanRequest,
@@ -162,13 +163,16 @@ const PREVIEW_MIME: Record<string, string> = {
   '.ttf': 'font/ttf',
 };
 
-export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
+export async function createApp(overrides: Partial<AppConfig> = {}): Promise<AppServices> {
   const config = loadConfig(process.env, overrides);
   fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
   const tmpUploadDir = path.join(config.dataDir, 'tmp', 'uploads');
   fs.mkdirSync(tmpUploadDir, { recursive: true, mode: 0o700 });
 
-  const db = new StudioDB(config.dataDir);
+  const db = await StudioDB.open(config.dataDir, {
+    databaseUrl: config.databaseUrl,
+    schema: config.databaseSchema,
+  });
   const vault = new Vault(config.dataDir, config.masterKey);
   const bus = new EventBus(db);
   const providers = new ProviderService(db, vault);
@@ -180,11 +184,11 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
   const gate = createAccessGate(config.accessCode);
 
   // Defaults / seeds -----------------------------------------------------------
-  if (!db.getSetting('language')) db.setSetting('language', 'en');
-  if (!db.getSetting('user_name')) db.setSetting('user_name', 'User');
-  if (!db.getSetting('cache_enabled')) db.setSetting('cache_enabled', 'true');
-  seedPersonas(db);
-  seedSkills(db, skills, config.dataDir);
+  if (!await db.getSetting('language')) await db.setSetting('language', 'en');
+  if (!await db.getSetting('user_name')) await db.setSetting('user_name', 'User');
+  if (!await db.getSetting('cache_enabled')) await db.setSetting('cache_enabled', 'true');
+  await seedPersonas(db);
+  await seedSkills(db, skills, config.dataDir);
 
   const app = express();
   app.disable('x-powered-by');
@@ -251,29 +255,29 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
   }
 
   async function getSettingsPublic(): Promise<SettingsPublic> {
-    const utilPid = db.getSetting('utility_provider_id');
-    const utilMid = db.getSetting('utility_model_id');
+    const utilPid = await db.getSetting('utility_provider_id');
+    const utilMid = await db.getSetting('utility_model_id');
     let utilityProviderId: string | null = null;
     let utilityModelId: string | null = null;
     if (utilPid === 'off') {
       utilityProviderId = 'off';
-    } else if (utilPid && utilMid && db.getProviderRow(utilPid) && db.getModelByProviderModel(utilPid, utilMid)) {
+    } else if (utilPid && utilMid && await db.getProviderRow(utilPid) && await db.getModelByProviderModel(utilPid, utilMid)) {
       utilityProviderId = utilPid;
       utilityModelId = utilMid;
     }
-    const enc = db.getSetting('web_search_key_enc');
-    const cache = db.getCacheStats();
+    const enc = await db.getSetting('web_search_key_enc');
+    const cache = await db.getCacheStats();
     // Tool detection launches JVM-based tools (jadx/apktool/keytool) and can
     // take several seconds; never block settings endpoints on it. Kick off
     // detection in the background and return whatever is cached so far.
     if (!reStatusCache) void getReToolsStatus().catch(() => {});
     return {
-      userName: db.getSetting('user_name') || 'User',
-      language: db.getSetting('language') === 'ar' ? 'ar' : 'en',
+      userName: await db.getSetting('user_name') || 'User',
+      language: await db.getSetting('language') === 'ar' ? 'ar' : 'en',
       utilityProviderId,
       utilityModelId,
       hasWebSearchKey: !!enc,
-      webSearchKeyHint: db.getSetting('web_search_key_hint') || '',
+      webSearchKeyHint: await db.getSetting('web_search_key_hint') || '',
       cacheEnabled: cache.enabled,
       cacheEntries: cache.entries,
       dataDir: config.dataDir,
@@ -282,18 +286,22 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
     };
   }
 
-  function getSessionOr404(id: string): SessionPublic {
-    const session = db.getSession(id);
+  async function getSessionOr404(id: string): Promise<SessionPublic> {
+    const session = await db.getSession(id);
     if (!session) throw notFound('Session not found.', 'SESSION_NOT_FOUND', 'الجلسة غير موجودة.');
     return session;
   }
 
-  function decorateSession(session: SessionPublic): SessionPublic {
-    return { ...session, active: runner.isRunning(session.id), pendingApprovals: runner.getPendingApprovals(session.id) };
+  async function decorateSession(session: SessionPublic): Promise<SessionPublic & { active: boolean; pendingApprovals: PendingApproval[] }> {
+    return {
+      ...session,
+      active: runner.isRunning(session.id),
+      pendingApprovals: await runner.getPendingApprovals(session.id),
+    };
   }
 
-  function pickDefaultModel(): { providerId: string; modelId: string } | null {
-    const models = db.listModels();
+  async function pickDefaultModel(): Promise<{ providerId: string; modelId: string } | null> {
+    const models = await db.listModels();
     if (!models.length) return null;
     const sorted = [...models].sort(
       (a, b) => b.tool_calling - a.tool_calling || a.input_price - b.input_price || a.created_at - b.created_at,
@@ -301,15 +309,15 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
     return { providerId: sorted[0].provider_id, modelId: sorted[0].model_id };
   }
 
-  function resolveDefaultModelForPersona(persona: PersonaPublic | null): { providerId: string; modelId: string } | null {
+  async function resolveDefaultModelForPersona(persona: PersonaPublic | null): Promise<{ providerId: string; modelId: string } | null> {
     if (persona?.defaultProviderId && persona?.defaultModelId) {
-      const m = db.getModelByProviderModel(persona.defaultProviderId, persona.defaultModelId);
+      const m = await db.getModelByProviderModel(persona.defaultProviderId, persona.defaultModelId);
       if (m) return { providerId: m.provider_id, modelId: m.model_id };
     }
-    return pickDefaultModel();
+    return await pickDefaultModel();
   }
 
-  function sanitizePersonaPayload(body: any, partial: boolean): Partial<PersonaInput> {
+  async function sanitizePersonaPayload(body: any, partial: boolean): Promise<Partial<PersonaInput>> {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw badRequest('Invalid request body.');
     const out: Partial<PersonaInput> = {};
     if (!partial || body.name !== undefined) {
@@ -358,7 +366,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       const pid = body.defaultProviderId ? String(body.defaultProviderId) : null;
       const mid = body.defaultModelId ? String(body.defaultModelId) : null;
       if ((pid && !mid) || (!pid && mid)) throw badRequest('Set both a default provider and a default model, or neither.', 'VALIDATION_ERROR');
-      if (pid && mid && !db.getModelByProviderModel(pid, mid)) {
+      if (pid && mid && !await db.getModelByProviderModel(pid, mid)) {
         throw badRequest('The selected default model is not configured for that provider.', 'MODEL_NOT_FOUND');
       }
       out.defaultProviderId = pid;
@@ -370,9 +378,9 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
     return out;
   }
 
-  function resolveReWorkspace(sessionId?: string): string {
+  async function resolveReWorkspace(sessionId?: string): Promise<string> {
     if (sessionId) {
-      const s = db.getSession(sessionId);
+      const s = await db.getSession(sessionId);
       if (!s) throw notFound('Session not found.', 'SESSION_NOT_FOUND', 'الجلسة غير موجودة.');
       fs.mkdirSync(s.workspaceDir, { recursive: true });
       return s.workspaceDir;
@@ -476,7 +484,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       }
       const files = zipToImportFiles(zip);
       try {
-        return skills.importFiles(files, 'url');
+        return await skills.importFiles(files, 'url');
       } catch (err) {
         throw badRequest((err as Error).message, 'INVALID_SKILL');
       }
@@ -484,7 +492,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
     const text = buf.toString('utf8');
     if (!text.trim()) throw badRequest('The URL returned an empty response.', 'SKILL_FETCH_FAILED');
     try {
-      return skills.createFromContent(text, 'url');
+      return await skills.createFromContent(text, 'url');
     } catch (err) {
       throw badRequest(`The URL did not return a valid SKILL.md file: ${(err as Error).message}`, 'INVALID_SKILL_MD');
     }
@@ -508,9 +516,9 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.post(
     '/api/games',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const body = req.body || {};
-      const game = games.create({
+      const game = await games.create({
         type: typeof body.type === 'string' ? body.type : '',
         mode: typeof body.mode === 'string' ? body.mode : 'human-vs-ai',
         providerId: typeof body.providerId === 'string' ? body.providerId : null,
@@ -522,15 +530,15 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/games/:id',
-    ah((req, res) => {
+    ah(async (req, res) => {
       res.json(games.get(req.params.id));
     }),
   );
 
   app.post(
     '/api/games/:id/move',
-    ah((req, res) => {
-      res.json(games.humanMove(req.params.id, req.body?.move));
+    ah(async (req, res) => {
+      res.json(await games.humanMove(req.params.id, req.body?.move));
     }),
   );
 
@@ -549,15 +557,15 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.post(
     '/api/games/:id/reset',
-    ah((req, res) => {
-      res.json(games.reset(req.params.id));
+    ah(async (req, res) => {
+      res.json(await games.reset(req.params.id));
     }),
   );
 
   app.delete(
     '/api/games/:id',
-    ah((req, res) => {
-      games.delete(req.params.id);
+    ah(async (req, res) => {
+      await games.delete(req.params.id);
       res.json({ ok: true });
     }),
   );
@@ -581,15 +589,15 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
     }),
   );
 
-  app.get('/api/providers', (_req, res) => {
-    res.json(providers.listProviders());
+  app.get('/api/providers', async (_req, res) => {
+    res.json(await providers.listProviders());
   });
 
   app.post(
     '/api/providers',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const body = req.body || {};
-      const provider = providers.createProvider({
+      const provider = await providers.createProvider({
         name: String(body.name ?? ''),
         baseUrl: String(body.baseUrl ?? ''),
         protocol: String(body.protocol ?? '') as Protocol,
@@ -616,8 +624,8 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.delete(
     '/api/providers/:id',
-    ah((req, res) => {
-      providers.deleteProvider(req.params.id);
+    ah(async (req, res) => {
+      await providers.deleteProvider(req.params.id);
       res.json({ ok: true });
     }),
   );
@@ -656,26 +664,26 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
   // Models
   // ---------------------------------------------------------------------------
 
-  app.get('/api/models', (req, res) => {
+  app.get('/api/models', async (req, res) => {
     const providerId = typeof req.query.providerId === 'string' && req.query.providerId ? req.query.providerId : undefined;
-    res.json(providers.listModels(providerId));
+    res.json(await providers.listModels(providerId));
   });
 
   app.post(
     '/api/models',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const body = req.body || {};
       const providerId = String(body.providerId ?? '');
       const modelId = String(body.modelId ?? '');
       if (!providerId) throw badRequest('providerId is required.', 'VALIDATION_ERROR');
-      const model = providers.addManualModel(providerId, modelId, typeof body.displayName === 'string' ? body.displayName : undefined);
+      const model = await providers.addManualModel(providerId, modelId, typeof body.displayName === 'string' ? body.displayName : undefined);
       res.status(201).json(model);
     }),
   );
 
   app.patch(
     '/api/models/:id',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const body = req.body || {};
       const allowed: Array<keyof ModelPatch> = [
         'displayName',
@@ -693,14 +701,14 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       for (const key of allowed) {
         if (body[key] !== undefined) patch[key] = body[key];
       }
-      res.json(providers.updateModel(req.params.id, patch as ModelPatch));
+      res.json(await providers.updateModel(req.params.id, patch as ModelPatch));
     }),
   );
 
   app.delete(
     '/api/models/:id',
-    ah((req, res) => {
-      providers.deleteModel(req.params.id);
+    ah(async (req, res) => {
+      await providers.deleteModel(req.params.id);
       res.json({ ok: true });
     }),
   );
@@ -709,25 +717,25 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
   // Projects
   // ---------------------------------------------------------------------------
 
-  app.get('/api/projects', (_req, res) => {
-    res.json(db.listProjects());
+  app.get('/api/projects', async (_req, res) => {
+    res.json(await db.listProjects());
   });
 
   app.post(
     '/api/projects',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const name = String(req.body?.name ?? '').trim().slice(0, 80);
       if (!name) throw badRequest('Project name is required.', 'VALIDATION_ERROR', 'اسم المشروع مطلوب.');
-      res.status(201).json(db.createProject(name));
+      res.status(201).json(await db.createProject(name));
     }),
   );
 
   app.patch(
     '/api/projects/:id',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const name = String(req.body?.name ?? '').trim().slice(0, 80);
       if (!name) throw badRequest('Project name is required.', 'VALIDATION_ERROR');
-      const updated = db.updateProject(req.params.id, name);
+      const updated = await db.updateProject(req.params.id, name);
       if (!updated) throw notFound('Project not found.', 'PROJECT_NOT_FOUND');
       res.json(updated);
     }),
@@ -735,14 +743,14 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.delete(
     '/api/projects/:id',
-    ah((req, res) => {
-      const project = db.getProject(req.params.id);
+    ah(async (req, res) => {
+      const project = await db.getProject(req.params.id);
       if (!project) throw notFound('Project not found.', 'PROJECT_NOT_FOUND');
       if (project.isDefault) throw badRequest('The default project cannot be deleted.', 'DEFAULT_PROJECT');
-      for (const s of db.listSessions()) {
+      for (const s of await db.listSessions()) {
         if (s.projectId === project.id) runner.stop(s.id);
       }
-      db.deleteProject(project.id);
+      await db.deleteProject(project.id);
       res.json({ ok: true });
     }),
   );
@@ -751,23 +759,23 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
   // Sessions
   // ---------------------------------------------------------------------------
 
-  app.get('/api/sessions', (req, res) => {
+  app.get('/api/sessions', async (req, res) => {
     const query = typeof req.query.query === 'string' ? req.query.query : undefined;
     const projectId = typeof req.query.projectId === 'string' && req.query.projectId ? req.query.projectId : undefined;
-    let list = db.listSessions(query);
+    let list: SessionPublic[] = await db.listSessions(query);
     if (projectId) list = list.filter((s) => s.projectId === projectId);
-    res.json(list.map(decorateSession));
+    res.json(await Promise.all(list.map((s) => decorateSession(s))));
   });
 
   app.post(
     '/api/sessions',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const body = req.body || {};
       let projectId = typeof body.projectId === 'string' && body.projectId ? body.projectId : DEFAULT_PROJECT_ID;
-      if (!db.getProject(projectId)) throw badRequest('Project not found.', 'PROJECT_NOT_FOUND');
-      let persona = typeof body.personaId === 'string' && body.personaId ? db.getPersona(body.personaId) : null;
-      if (!persona) persona = db.getPersona('builtin-general-en') || db.listPersonas()[0] || null;
-      if (!persona && typeof body.personaId === 'string' && body.personaId && !db.getPersona('builtin-general-en')) {
+      if (!await db.getProject(projectId)) throw badRequest('Project not found.', 'PROJECT_NOT_FOUND');
+      let persona = typeof body.personaId === 'string' && body.personaId ? await db.getPersona(body.personaId) : null;
+      if (!persona) persona = (await db.getPersona('builtin-general-en')) || (await db.listPersonas())[0] || null;
+      if (!persona && typeof body.personaId === 'string' && body.personaId && !await db.getPersona('builtin-general-en')) {
         throw badRequest('Persona not found.', 'PERSONA_NOT_FOUND');
       }
       const personaId = persona?.id || 'builtin-general-en';
@@ -777,14 +785,14 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       if (body.providerId || body.modelId) {
         if (!body.providerId || !body.modelId) throw badRequest('Set both providerId and modelId.', 'VALIDATION_ERROR');
         try {
-          const r = providers.resolveModelForRun(String(body.providerId), String(body.modelId));
+          const r = await providers.resolveModelForRun(String(body.providerId), String(body.modelId));
           providerId = r.provider.id;
           modelId = r.model.model_id;
         } catch {
           throw badRequest('The selected model is not configured for that provider.', 'MODEL_NOT_FOUND');
         }
       } else {
-        const def = resolveDefaultModelForPersona(persona);
+        const def = await resolveDefaultModelForPersona(persona);
         if (def) {
           providerId = def.providerId;
           modelId = def.modelId;
@@ -799,7 +807,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       }
       const tokenBudget = Math.round(clampNumber(body.tokenBudget, 1000, 50_000_000, DEFAULT_TOKEN_BUDGET));
       const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
-      const session = db.createSession({
+      const session = await db.createSession({
         projectId,
         title,
         mode,
@@ -809,28 +817,28 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         workspaceDir,
         tokenBudget,
       });
-      res.status(201).json(decorateSession(session));
+      res.status(201).json(await decorateSession(session));
     }),
   );
 
   app.get(
     '/api/sessions/:id',
-    ah((req, res) => {
-      res.json(decorateSession(getSessionOr404(req.params.id)));
+    ah(async (req, res) => {
+      res.json(await decorateSession(await getSessionOr404(req.params.id)));
     }),
   );
 
   app.patch(
     '/api/sessions/:id',
-    ah((req, res) => {
-      const session = getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      const session = await getSessionOr404(req.params.id);
       const body = req.body || {};
       const patch: Parameters<StudioDB['updateSessionRow']>[1] = {};
       let personaChanged: { personaId: string; name: string; previousPersonaId: string } | null = null;
       if (body.title !== undefined) patch.title = String(body.title ?? '').trim().slice(0, 160);
       if (body.projectId !== undefined) {
         const pid = String(body.projectId);
-        if (!db.getProject(pid)) throw badRequest('Project not found.', 'PROJECT_NOT_FOUND');
+        if (!await db.getProject(pid)) throw badRequest('Project not found.', 'PROJECT_NOT_FOUND');
         patch.projectId = pid;
       }
       if (body.mode !== undefined) {
@@ -840,7 +848,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         patch.mode = body.mode;
       }
       if (body.personaId !== undefined) {
-        const persona = db.getPersona(String(body.personaId));
+        const persona = await db.getPersona(String(body.personaId));
         if (!persona) throw badRequest('Persona not found.', 'PERSONA_NOT_FOUND', 'الشخصية غير موجودة.');
         patch.personaId = persona.id;
         if (persona.id !== session.personaId) {
@@ -853,7 +861,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         if ((pid && !mid) || (!pid && mid)) throw badRequest('Set both providerId and modelId, or clear both.', 'VALIDATION_ERROR');
         if (pid && mid) {
           try {
-            providers.resolveModelForRun(pid, mid);
+            await providers.resolveModelForRun(pid, mid);
           } catch {
             throw badRequest('The selected model is not configured for that provider.', 'MODEL_NOT_FOUND');
           }
@@ -878,37 +886,37 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         }
         patch.permissionsOverride = clean;
       }
-      const updated = db.updateSessionRow(session.id, patch);
+      const updated = await db.updateSessionRow(session.id, patch);
       if (!updated) throw notFound('Session not found.', 'SESSION_NOT_FOUND');
       if (personaChanged) {
-        bus.emit(session.id, 'persona_changed', personaChanged);
+        await bus.emit(session.id, 'persona_changed', personaChanged);
       }
-      res.json(decorateSession(updated));
+      res.json(await decorateSession(updated));
     }),
   );
 
   app.delete(
     '/api/sessions/:id',
-    ah((req, res) => {
-      getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      await getSessionOr404(req.params.id);
       runner.stop(req.params.id);
-      db.deleteSession(req.params.id);
+      await db.deleteSession(req.params.id);
       res.json({ ok: true });
     }),
   );
 
   app.get(
     '/api/sessions/:id/messages',
-    ah((req, res) => {
-      getSessionOr404(req.params.id);
-      res.json(db.getMessages(req.params.id));
+    ah(async (req, res) => {
+      await getSessionOr404(req.params.id);
+      res.json(await db.getMessages(req.params.id));
     }),
   );
 
   app.post(
     '/api/sessions/:id/messages',
-    ah((req, res) => {
-      const session = getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      const session = await getSessionOr404(req.params.id);
       if (runner.isRunning(session.id)) {
         throw conflict('The agent is still running for this session. Wait for it to finish or stop it first.', 'RUN_ACTIVE', 'الوكيل ما زال يعمل في هذه الجلسة. انتظر انتهاءه أو أوقفه أولاً.');
       }
@@ -928,15 +936,15 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       let modelUsable = false;
       if (providerId && modelId) {
         try {
-          providers.resolveModelForRun(providerId, modelId);
+          await providers.resolveModelForRun(providerId, modelId);
           modelUsable = true;
         } catch {
           modelUsable = false;
         }
       }
       if (!modelUsable) {
-        const persona = db.getPersona(session.personaId) || null;
-        const def = resolveDefaultModelForPersona(persona);
+        const persona = await db.getPersona(session.personaId) || null;
+        const def = await resolveDefaultModelForPersona(persona);
         if (!def) {
           throw badRequest(
             'No AI model is configured. Open Settings → Providers, add a provider (e.g. OpenAI, Anthropic, Gemini or any OpenAI-compatible endpoint), fetch its models, then try again.',
@@ -944,12 +952,12 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
             'لا يوجد نموذج ذكاء اصطناعي مُعدّ. افتح الإعدادات ← المزوّدون وأضف مزوّداً وجلب النماذج ثم أعد المحاولة.',
           );
         }
-        db.updateSessionRow(session.id, { providerId: def.providerId, modelId: def.modelId });
+        await db.updateSessionRow(session.id, { providerId: def.providerId, modelId: def.modelId });
         providerId = def.providerId;
         modelId = def.modelId;
       }
 
-      const message = db.addMessage({
+      const message = await db.addMessage({
         sessionId: session.id,
         role: 'user',
         content,
@@ -957,22 +965,22 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         tokensEst: estimateMessageTokens({ role: 'user', content, attachments }),
       });
       const attachmentMeta = attachments.map((a) => ({ type: a.type, name: a.name, mime: a.mime, size: a.size }));
-      bus.emit(session.id, 'user_message', {
+      await bus.emit(session.id, 'user_message', {
         messageId: message.id,
         content,
         attachments: attachmentMeta,
         model: { providerId, modelId },
       });
       const language = body.language === 'ar' || body.language === 'en' ? body.language : undefined;
-      const { runId } = runner.startRun(session.id, { language });
+      const { runId } = await runner.startRun(session.id, { language });
       res.status(202).json({ ok: true, runId, message });
     }),
   );
 
   app.get(
     '/api/sessions/:id/live',
-    ah((req, res) => {
-      getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      await getSessionOr404(req.params.id);
       const sessionId = req.params.id;
       res.status(200);
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -993,7 +1001,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
           /* client went away */
         }
       };
-      const unsubscribe = bus.subscribe(sessionId, after, send);
+      const unsubscribe = await bus.subscribe(sessionId, after, send);
       const heartbeat = setInterval(() => {
         if (closed || res.writableEnded) return;
         try {
@@ -1012,38 +1020,38 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/sessions/:id/events',
-    ah((req, res) => {
-      getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      await getSessionOr404(req.params.id);
       const after = Math.max(0, Number(req.query.after || 0) || 0);
       const limit = Math.min(5000, Math.max(1, Number(req.query.limit || 2000) || 2000));
-      const events = db.getEvents(req.params.id, after, limit);
+      const events = await db.getEvents(req.params.id, after, limit);
       const lastSeq = events.length ? events[events.length - 1].seq : after;
       res.json({
         events,
         lastSeq,
         active: runner.isRunning(req.params.id),
-        pendingApprovals: runner.getPendingApprovals(req.params.id),
+        pendingApprovals: await runner.getPendingApprovals(req.params.id),
       });
     }),
   );
 
   app.get(
     '/api/sessions/:id/approvals',
-    ah((req, res) => {
-      getSessionOr404(req.params.id);
-      res.json(runner.getPendingApprovals(req.params.id));
+    ah(async (req, res) => {
+      await getSessionOr404(req.params.id);
+      res.json(await runner.getPendingApprovals(req.params.id));
     }),
   );
 
   app.post(
     '/api/sessions/:id/approvals/:approvalId',
-    ah((req, res) => {
-      getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      await getSessionOr404(req.params.id);
       const decision = req.body?.decision;
       if (decision !== 'approve' && decision !== 'deny') {
         throw badRequest('decision must be "approve" or "deny".', 'VALIDATION_ERROR');
       }
-      const resolved = runner.resolveApproval(req.params.id, req.params.approvalId, {
+      const resolved = await runner.resolveApproval(req.params.id, req.params.approvalId, {
         approved: decision === 'approve',
         remember: !!req.body?.remember,
       });
@@ -1054,8 +1062,8 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.post(
     '/api/sessions/:id/stop',
-    ah((req, res) => {
-      getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      await getSessionOr404(req.params.id);
       const stopped = runner.stop(req.params.id);
       res.json({ ok: true, stopped });
     }),
@@ -1065,15 +1073,15 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/sessions/:id/export',
-    ah((req, res) => {
-      const session = getSessionOr404(req.params.id);
-      const messages = db.getMessages(session.id);
+    ah(async (req, res) => {
+      const session = await getSessionOr404(req.params.id);
+      const messages = await db.getMessages(session.id);
       const format = req.query.format === 'md' || req.query.format === 'markdown' ? 'md' : 'json';
       if (format === 'md') {
-        const persona = db.getPersona(session.personaId);
+        const persona = await db.getPersona(session.personaId);
         let modelLabel: string | undefined;
         if (session.providerId && session.modelId) {
-          const prov = db.getProviderRow(session.providerId);
+          const prov = await db.getProviderRow(session.providerId);
           modelLabel = `${prov?.name || session.providerId} / ${session.modelId}`;
         }
         const md = renderSessionMarkdown(session, messages, { personaName: persona?.name, modelLabel });
@@ -1086,7 +1094,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       const includeEvents = req.query.includeEvents === '1' || req.query.includeEvents === 'true';
       const payload = buildSessionExport(session, messages, {
         includeEvents,
-        events: includeEvents ? db.getEvents(session.id, 0, 5000) : undefined,
+        events: includeEvents ? await db.getEvents(session.id, 0, 5000) : undefined,
       });
       const filename = `ai-agent-studio-${session.id}.json`;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -1097,7 +1105,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.post(
     '/api/sessions/import',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const body = req.body || {};
       const rawContent = typeof body.content === 'string' ? body.content : typeof body.text === 'string' ? body.text : '';
       const declaredFormat = body.format === 'json' || body.format === 'markdown' ? body.format : undefined;
@@ -1129,10 +1137,10 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         const s = parsed.session && typeof parsed.session === 'object' ? parsed.session : {};
         importedTitle = typeof s.title === 'string' ? s.title.trim().slice(0, 160) : '';
         importedMode = s.mode === 'chat' || s.mode === 'plan' || s.mode === 'build' ? s.mode : 'build';
-        importedPersonaId = typeof s.personaId === 'string' && db.getPersona(s.personaId) ? s.personaId : null;
+        importedPersonaId = typeof s.personaId === 'string' && await db.getPersona(s.personaId) ? s.personaId : null;
         if (typeof s.providerId === 'string' && typeof s.modelId === 'string') {
           try {
-            const r = providers.resolveModelForRun(s.providerId, s.modelId);
+            const r = await providers.resolveModelForRun(s.providerId, s.modelId);
             importedProviderId = r.provider.id;
             importedModelId = r.model.model_id;
           } catch {
@@ -1193,15 +1201,15 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         }
       }
 
-      const persona = importedPersonaId ? db.getPersona(importedPersonaId) : db.getPersona('builtin-general-en');
+      const persona = importedPersonaId ? await db.getPersona(importedPersonaId) : await db.getPersona('builtin-general-en');
       if (!importedProviderId || !importedModelId) {
-        const def = resolveDefaultModelForPersona(persona || null);
+        const def = await resolveDefaultModelForPersona(persona || null);
         if (def) {
           importedProviderId = def.providerId;
           importedModelId = def.modelId;
         }
       }
-      const session = db.createSession({
+      const session = await db.createSession({
         title: importedTitle,
         mode: importedMode,
         personaId: importedPersonaId || 'builtin-general-en',
@@ -1209,18 +1217,18 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         modelId: importedModelId,
         tokenBudget: importedBudget,
       });
-      if (importedMemory) db.updateSessionRow(session.id, { memory: importedMemory, compactedCount: Math.max(0, Math.min(importedCompacted, toInsert.length)) });
+      if (importedMemory) await db.updateSessionRow(session.id, { memory: importedMemory, compactedCount: Math.max(0, Math.min(importedCompacted, toInsert.length)) });
       if (importedOverride && typeof importedOverride === 'object') {
         const clean: Record<string, string> = {};
         for (const kind of ['read', 'write', 'shell', 'network'] as const) {
           const v = importedOverride[kind];
           if (v === 'allow' || v === 'deny') clean[kind] = v;
         }
-        if (Object.keys(clean).length) db.updateSessionRow(session.id, { permissionsOverride: clean });
+        if (Object.keys(clean).length) await db.updateSessionRow(session.id, { permissionsOverride: clean });
       }
       const baseTime = Date.now() - toInsert.length;
-      toInsert.forEach((m, i) => {
-        db.addMessage({
+      toInsert.forEach(async (m, i) => {
+        await db.addMessage({
           sessionId: session.id,
           role: m.role,
           content: m.content,
@@ -1232,7 +1240,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
           createdAt: baseTime + i,
         });
       });
-      res.status(201).json({ ok: true, session: decorateSession(getSessionOr404(session.id)), importedMessages: toInsert.length });
+      res.status(201).json({ ok: true, session: await decorateSession(await getSessionOr404(session.id)), importedMessages: toInsert.length });
     }),
   );
 
@@ -1240,8 +1248,8 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/sessions/:id/files',
-    ah((req, res) => {
-      const session = getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      const session = await getSessionOr404(req.params.id);
       fs.mkdirSync(session.workspaceDir, { recursive: true });
       const relInput = typeof req.query.path === 'string' ? req.query.path : '';
       let p;
@@ -1284,8 +1292,8 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/sessions/:id/files/content',
-    ah((req, res) => {
-      const session = getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      const session = await getSessionOr404(req.params.id);
       fs.mkdirSync(session.workspaceDir, { recursive: true });
       const relInput = typeof req.query.path === 'string' ? req.query.path : '';
       if (!relInput) throw badRequest('path is required.', 'VALIDATION_ERROR');
@@ -1307,8 +1315,8 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/sessions/:id/preview/*',
-    ah((req, res) => {
-      const session = getSessionOr404(req.params.id);
+    ah(async (req, res) => {
+      const session = await getSessionOr404(req.params.id);
       const relInput = (req.params as any)[0] || '';
       if (!relInput) throw badRequest('path is required.', 'VALIDATION_ERROR');
       let p;
@@ -1331,13 +1339,13 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
   // Personas
   // ---------------------------------------------------------------------------
 
-  app.get('/api/personas', (_req, res) => {
-    res.json(db.listPersonas());
+  app.get('/api/personas', async (_req, res) => {
+    res.json(await db.listPersonas());
   });
 
-  app.get('/api/personas/export', (req, res) => {
-    const all = db.listPersonas();
-    const only = typeof req.query.id === 'string' && req.query.id ? all.filter((p) => p.id === req.query.id) : all;
+  app.get('/api/personas/export', async (req, res) => {
+    const all = await db.listPersonas();
+    const only = typeof req.query.id === 'string' && req.query.id ? all.filter((p: PersonaPublic) => p.id === req.query.id) : all;
     const payload = { format: 'ai-agent-studio-personas', version: 1, exportedAt: Date.now(), personas: only };
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="ai-agent-studio-personas.json"');
@@ -1346,16 +1354,16 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.post(
     '/api/personas',
-    ah((req, res) => {
-      const input = sanitizePersonaPayload(req.body, false) as PersonaInput;
-      const created = db.createPersona(input);
+    ah(async (req, res) => {
+      const input = (await sanitizePersonaPayload(req.body, false)) as PersonaInput;
+      const created = await db.createPersona(input);
       res.status(201).json(created);
     }),
   );
 
   app.post(
     '/api/personas/import',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const body = req.body;
       let list: any[] = [];
       if (Array.isArray(body)) list = body;
@@ -1367,8 +1375,8 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       const errors: string[] = [];
       for (const item of list) {
         try {
-          const input = sanitizePersonaPayload(item, false) as PersonaInput;
-          created.push(db.createPersona(input));
+          const input = (await sanitizePersonaPayload(item, false)) as PersonaInput;
+          created.push(await db.createPersona(input));
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Invalid persona';
           if (errors.length < 10) errors.push(`${typeof item?.name === 'string' ? item.name : 'persona'}: ${msg}`);
@@ -1381,11 +1389,11 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.post(
     '/api/personas/:id/duplicate',
-    ah((req, res) => {
-      const src = db.getPersona(req.params.id);
+    ah(async (req, res) => {
+      const src = await db.getPersona(req.params.id);
       if (!src) throw notFound('Persona not found.', 'PERSONA_NOT_FOUND', 'الشخصية غير موجودة.');
       const name = `${src.name} (copy)`.slice(0, 80);
-      const created = db.createPersona({
+      const created = await db.createPersona({
         name,
         avatar: src.avatar,
         description: src.description,
@@ -1403,24 +1411,24 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.patch(
     '/api/personas/:id',
-    ah((req, res) => {
-      const existing = db.getPersona(req.params.id);
+    ah(async (req, res) => {
+      const existing = await db.getPersona(req.params.id);
       if (!existing) throw notFound('Persona not found.', 'PERSONA_NOT_FOUND', 'الشخصية غير موجودة.');
-      const patch = sanitizePersonaPayload(req.body, true);
-      const updated = db.updatePersona(req.params.id, patch);
+      const patch = await sanitizePersonaPayload(req.body, true);
+      const updated = await db.updatePersona(req.params.id, patch);
       res.json(updated);
     }),
   );
 
   app.delete(
     '/api/personas/:id',
-    ah((req, res) => {
-      const existing = db.getPersona(req.params.id);
+    ah(async (req, res) => {
+      const existing = await db.getPersona(req.params.id);
       if (!existing) throw notFound('Persona not found.', 'PERSONA_NOT_FOUND', 'الشخصية غير موجودة.');
       if (existing.isBuiltin) {
         throw badRequest('Built-in personas cannot be deleted. Duplicate one and edit the copy instead.', 'BUILTIN_PERSONA', 'لا يمكن حذف الشخصيات المدمجة. انسخها وعدّل النسخة بدلاً من ذلك.');
       }
-      db.deletePersona(req.params.id);
+      await db.deletePersona(req.params.id);
       res.json({ ok: true });
     }),
   );
@@ -1432,8 +1440,8 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
   const uploadZip = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
   const uploadRe = multer({ dest: tmpUploadDir, limits: { fileSize: 300 * 1024 * 1024, files: 1 } });
 
-  app.get('/api/skills', (_req, res) => {
-    res.json(skills.listSkills());
+  app.get('/api/skills', async (_req, res) => {
+    res.json(await skills.listSkills());
   });
 
   app.post(
@@ -1452,14 +1460,14 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         created = await importSkillFromUrl(body.url.trim());
       } else if (hasFiles) {
         try {
-          created = skills.importFiles(body.files as SkillImportFile[], 'folder');
+          created = await skills.importFiles(body.files as SkillImportFile[], 'folder');
         } catch (err) {
           if (err instanceof HttpError) throw err;
           throw badRequest((err as Error).message, 'INVALID_SKILL', 'ملفات المهارة غير صالحة.');
         }
       } else {
         try {
-          created = skills.createFromContent(body.content, 'paste');
+          created = await skills.createFromContent(body.content, 'paste');
         } catch (err) {
           throw badRequest((err as Error).message, 'INVALID_SKILL_MD', 'محتوى SKILL.md غير صالح.');
         }
@@ -1471,7 +1479,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
   app.post(
     '/api/skills/import-zip',
     uploadZip.single('file'),
-    ah((req, res) => {
+    ah(async (req, res) => {
       const file = req.file;
       if (!file) throw badRequest('No ZIP file uploaded (field name must be "file").', 'FILE_REQUIRED', 'لم يتم رفع ملف ZIP.');
       let zip: AdmZip;
@@ -1482,7 +1490,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       }
       const files = zipToImportFiles(zip);
       try {
-        const created = skills.importFiles(files, 'zip');
+        const created = await skills.importFiles(files, 'zip');
         res.status(201).json(created);
       } catch (err) {
         if (err instanceof HttpError) throw err;
@@ -1493,12 +1501,12 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/skills/:id/resource',
-    ah((req, res) => {
-      const row = db.getSkillRow(req.params.id);
+    ah(async (req, res) => {
+      const row = await db.getSkillRow(req.params.id);
       if (!row) throw notFound('Skill not found.', 'SKILL_NOT_FOUND', 'المهارة غير موجودة.');
       const rel = typeof req.query.path === 'string' ? req.query.path : '';
       try {
-        const resource = skills.readResource(row.slug, rel);
+        const resource = await skills.readResource(row.slug, rel);
         res.json(resource);
       } catch (err) {
         if (err instanceof HttpError) throw err;
@@ -1509,7 +1517,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.patch(
     '/api/skills/:id',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const body = req.body || {};
       const patch: any = {};
       if (body.name !== undefined) patch.name = String(body.name);
@@ -1521,14 +1529,14 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
         patch.enabled = body.enabled;
       }
       if (body.source !== undefined) patch.source = String(body.source).slice(0, 400);
-      res.json(skills.updateSkill(req.params.id, patch));
+      res.json(await skills.updateSkill(req.params.id, patch));
     }),
   );
 
   app.delete(
     '/api/skills/:id',
-    ah((req, res) => {
-      skills.deleteSkill(req.params.id);
+    ah(async (req, res) => {
+      await skills.deleteSkill(req.params.id);
       res.json({ ok: true });
     }),
   );
@@ -1549,44 +1557,44 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
     ah(async (req, res) => {
       const body = req.body || {};
       if (body.userName !== undefined) {
-        db.setSetting('user_name', String(body.userName ?? '').trim().slice(0, 60) || 'User');
+        await db.setSetting('user_name', String(body.userName ?? '').trim().slice(0, 60) || 'User');
       }
       if (body.language !== undefined) {
         if (body.language !== 'en' && body.language !== 'ar') throw badRequest('language must be "en" or "ar".', 'VALIDATION_ERROR');
-        db.setSetting('language', body.language);
+        await db.setSetting('language', body.language);
       }
       if (body.cacheEnabled !== undefined) {
-        db.setSetting('cache_enabled', body.cacheEnabled ? 'true' : 'false');
+        await db.setSetting('cache_enabled', body.cacheEnabled ? 'true' : 'false');
       }
       if ('webSearchApiKey' in body) {
         const raw = typeof body.webSearchApiKey === 'string' ? body.webSearchApiKey.trim() : '';
         if (raw) {
-          db.setSetting('web_search_key_enc', vault.encrypt(raw));
-          db.setSetting('web_search_key_hint', maskSecret(raw));
+          await db.setSetting('web_search_key_enc', vault.encrypt(raw));
+          await db.setSetting('web_search_key_hint', maskSecret(raw));
         } else {
-          db.setSetting('web_search_key_enc', null);
-          db.setSetting('web_search_key_hint', null);
+          await db.setSetting('web_search_key_enc', null);
+          await db.setSetting('web_search_key_hint', null);
         }
       }
       if ('utilityProviderId' in body || 'utilityModelId' in body) {
-        const curPid = db.getSetting('utility_provider_id');
-        const curMid = db.getSetting('utility_model_id');
+        const curPid = await db.getSetting('utility_provider_id');
+        const curMid = await db.getSetting('utility_model_id');
         const nextPid = 'utilityProviderId' in body ? (body.utilityProviderId ? String(body.utilityProviderId) : null) : curPid;
         const nextMid = 'utilityModelId' in body ? (body.utilityModelId ? String(body.utilityModelId) : null) : curMid;
         if (nextPid === 'off') {
           // Explicit opt-out: local heuristics only, no utility LLM calls.
-          db.setSetting('utility_provider_id', 'off');
-          db.setSetting('utility_model_id', null);
+          await db.setSetting('utility_provider_id', 'off');
+          await db.setSetting('utility_model_id', null);
         } else if (nextPid && nextMid) {
-          if (!db.getProviderRow(nextPid)) throw badRequest('Utility provider not found.', 'PROVIDER_NOT_FOUND');
-          if (!db.getModelByProviderModel(nextPid, nextMid)) {
+          if (!await db.getProviderRow(nextPid)) throw badRequest('Utility provider not found.', 'PROVIDER_NOT_FOUND');
+          if (!await db.getModelByProviderModel(nextPid, nextMid)) {
             throw badRequest('The utility model is not configured for the selected provider.', 'UTILITY_MODEL_NOT_FOUND');
           }
-          db.setSetting('utility_provider_id', nextPid);
-          db.setSetting('utility_model_id', nextMid);
+          await db.setSetting('utility_provider_id', nextPid);
+          await db.setSetting('utility_model_id', nextMid);
         } else if (!nextPid && !nextMid) {
-          db.setSetting('utility_provider_id', null);
-          db.setSetting('utility_model_id', null);
+          await db.setSetting('utility_provider_id', null);
+          await db.setSetting('utility_model_id', null);
         } else {
           throw badRequest('Select both a utility provider and a utility model, or clear both.', 'VALIDATION_ERROR');
         }
@@ -1597,9 +1605,9 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.post(
     '/api/settings/cache/clear',
-    ah((_req, res) => {
-      db.clearCache();
-      res.json({ ok: true, cacheEntries: db.getCacheStats().entries });
+    ah(async (_req, res) => {
+      await db.clearCache();
+      res.json({ ok: true, cacheEntries: (await db.getCacheStats()).entries });
     }),
   );
 
@@ -1609,10 +1617,10 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/usage/dashboard',
-    ah((req, res) => {
+    ah(async (req, res) => {
       // tzOffset = JavaScript Date#getTimezoneOffset() (minutes UTC-minus-local).
       const tzOffset = Number.isFinite(Number(req.query.tzOffset)) ? clampNumber(req.query.tzOffset, -840, 840, 0) : 0;
-      res.json(db.getUsageDashboard(tzOffset));
+      res.json(await db.getUsageDashboard(tzOffset));
     }),
   );
 
@@ -1632,7 +1640,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
     ah(async (req, res) => {
       const body = req.body || {};
       const sessionId = typeof body.sessionId === 'string' && body.sessionId ? body.sessionId : undefined;
-      const workspaceDir = resolveReWorkspace(sessionId);
+      const workspaceDir = await resolveReWorkspace(sessionId);
       const relInput = typeof body.path === 'string' ? body.path.trim() : '';
       if (!relInput) throw badRequest('path is required (a file inside the workspace, e.g. "re-uploads/app.apk").', 'VALIDATION_ERROR');
       let p;
@@ -1652,7 +1660,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
     ah(async (req, res) => {
       const body = req.body || {};
       const sessionId = typeof body.sessionId === 'string' && body.sessionId ? body.sessionId : undefined;
-      const workspaceDir = resolveReWorkspace(sessionId);
+      const workspaceDir = await resolveReWorkspace(sessionId);
       const relInput = typeof body.path === 'string' ? body.path.trim() : '';
       if (!relInput) throw badRequest('path is required (a file inside the workspace, e.g. "re-uploads/app.apk").', 'VALIDATION_ERROR');
       let p;
@@ -1687,7 +1695,7 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
       try {
         if (!file) throw badRequest('No file uploaded (multipart field name must be "file").', 'FILE_REQUIRED', 'لم يتم رفع أي ملف.');
         const sessionId = typeof req.body?.sessionId === 'string' && req.body.sessionId ? req.body.sessionId : undefined;
-        const workspaceDir = resolveReWorkspace(sessionId);
+        const workspaceDir = await resolveReWorkspace(sessionId);
         const original = file.originalname || 'upload.apk';
         const ext = path.extname(original).toLowerCase();
         if (!RE_UPLOAD_EXTS.has(ext)) {
@@ -1737,20 +1745,20 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.get(
     '/api/re/reports',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const sessionId = typeof req.query.sessionId === 'string' && req.query.sessionId ? req.query.sessionId : undefined;
-      const workspaceDir = resolveReWorkspace(sessionId);
+      const workspaceDir = await resolveReWorkspace(sessionId);
       res.json({ reports: listReReports(workspaceDir), workspaceDir });
     }),
   );
 
   app.get(
     '/api/re/reports/:base',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const base = req.params.base;
       if (!isSafeBaseName(base)) throw badRequest('Invalid report name.', 'VALIDATION_ERROR');
       const sessionId = typeof req.query.sessionId === 'string' && req.query.sessionId ? req.query.sessionId : undefined;
-      const workspaceDir = resolveReWorkspace(sessionId);
+      const workspaceDir = await resolveReWorkspace(sessionId);
       const jsonPath = path.join(workspaceDir, 're-reports', `${base}.json`);
       if (!fs.existsSync(jsonPath)) throw notFound('Report not found.', 'REPORT_NOT_FOUND', 'التقرير غير موجود.');
       let report: ReScanReport;
@@ -1767,11 +1775,11 @@ export function createApp(overrides: Partial<AppConfig> = {}): AppServices {
 
   app.delete(
     '/api/re/reports/:base',
-    ah((req, res) => {
+    ah(async (req, res) => {
       const base = req.params.base;
       if (!isSafeBaseName(base)) throw badRequest('Invalid report name.', 'VALIDATION_ERROR');
       const sessionId = typeof req.query.sessionId === 'string' && req.query.sessionId ? req.query.sessionId : undefined;
-      const workspaceDir = resolveReWorkspace(sessionId);
+      const workspaceDir = await resolveReWorkspace(sessionId);
       const jsonPath = path.join(workspaceDir, 're-reports', `${base}.json`);
       const mdPath = path.join(workspaceDir, 're-reports', `${base}.md`);
       if (!fs.existsSync(jsonPath) && !fs.existsSync(mdPath)) throw notFound('Report not found.', 'REPORT_NOT_FOUND');

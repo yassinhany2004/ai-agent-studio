@@ -125,7 +125,7 @@ describe('OpenAI-compatible adapter', () => {
 });
 
 describe('Anthropic adapter', () => {
-  it('normalizes the base URL to /v1', () => {
+  it('normalizes the base URL to /v1', async () => {
     expect(anthropicBase('https://api.anthropic.com')).toBe('https://api.anthropic.com/v1');
     expect(anthropicBase('https://proxy.example.com/anthropic/v1/')).toBe('https://proxy.example.com/anthropic/v1');
   });
@@ -182,7 +182,7 @@ describe('Anthropic adapter', () => {
     expect(req.json.tools[0].name).toBe('read_file');
   });
 
-  it('serializes tool results and images into Anthropic content blocks', () => {
+  it('serializes tool results and images into Anthropic content blocks', async () => {
     const out = toAnthropicMessages([
       { role: 'user', content: 'Look' },
       { role: 'assistant', content: '', toolCalls: [{ id: 'call_1', name: 'read_file', arguments: '{"path":"a"}' }] },
@@ -208,12 +208,12 @@ describe('Anthropic adapter', () => {
 });
 
 describe('Gemini adapter', () => {
-  it('normalizes the base URL to /v1beta only for bare hosts', () => {
+  it('normalizes the base URL to /v1beta only for bare hosts', async () => {
     expect(geminiBase('https://generativelanguage.googleapis.com')).toBe('https://generativelanguage.googleapis.com/v1beta');
     expect(geminiBase('https://proxy.example.com/gemini/v1beta')).toBe('https://proxy.example.com/gemini/v1beta');
   });
 
-  it('strips unsupported JSON-schema keywords for Gemini', () => {
+  it('strips unsupported JSON-schema keywords for Gemini', async () => {
     const clean = sanitizeGeminiSchema({
       type: 'object',
       additionalProperties: false,
@@ -224,7 +224,7 @@ describe('Gemini adapter', () => {
     expect(clean).toEqual({ type: 'object', properties: { path: { type: 'string' } }, required: ['path'] });
   });
 
-  it('serializes function calls and function responses', () => {
+  it('serializes function calls and function responses', async () => {
     const contents = toGeminiContents([
       { role: 'user', content: 'read something' },
       { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'read_file', arguments: '{"path":"a.txt"}' }] },

@@ -14,6 +14,8 @@ import { McpService } from './mcp/service';
 import { TerminalService } from './terminal/service';
 import { TerminalCredentials } from './terminal/credentials';
 import { AgentService } from './agents/service';
+import { ScreenService } from './screen/service';
+import { CdpClient } from './screen/cdp';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -186,6 +188,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const terminal = new TerminalService(config.dataDir);
   const terminalCreds = new TerminalCredentials(db, vault);
   const agents = new AgentService(db, config.dataDir);
+  const screen = new ScreenService();
+  const screenClients = new Map<string, CdpClient>();
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
   const tools = createToolRegistry({ skills, analyzer, terminal });
@@ -755,6 +759,122 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
       await agents.addMemory(owner, req.params.id, String(req.body?.kind ?? 'note'), String(req.body?.content ?? ''));
       res.status(201).json({ ok: true });
+    }),
+  );
+
+  // ---- Hosted agent screen ------------------------------------------------
+  app.get(
+    '/api/screen/status',
+    ah(async (_req, res) => {
+      res.json(screen.status());
+    }),
+  );
+
+  app.get(
+    '/api/agents/:id/screen',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.get(owner, req.params.id);
+      res.json({ status: screen.status(), session: screen.get(req.params.id) });
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/screen/open',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.get(owner, req.params.id);
+      const session = await screen.open(owner, req.params.id);
+      res.status(201).json(session);
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/screen/close',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.get(owner, req.params.id);
+      screenClients.get(req.params.id)?.close();
+      screenClients.delete(req.params.id);
+      await screen.close(req.params.id);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/screen/input',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.get(owner, req.params.id);
+      const client = screenClients.get(req.params.id);
+      if (!client) {
+        res.status(409).json({ error: { code: 'SCREEN_NOT_STREAMING', message: 'Open the screen first.' } });
+        return;
+      }
+      const body = req.body || {};
+      const kind = String(body.type || '');
+      if (kind === 'click') await client.mouse('mousePressed', Number(body.x) || 0, Number(body.y) || 0);
+      else if (kind === 'release') await client.mouse('mouseReleased', Number(body.x) || 0, Number(body.y) || 0);
+      else if (kind === 'move') await client.mouse('mouseMoved', Number(body.x) || 0, Number(body.y) || 0);
+      else if (kind === 'text') await client.key(String(body.text ?? ''));
+      else if (kind === 'key') await client.keyDown(String(body.key || 'Enter'), String(body.code || 'Enter'), Number(body.vk) || 13);
+      else if (kind === 'goto') await client.navigate(String(body.url || 'about:blank'));
+      else {
+        res.status(400).json({ error: { code: 'SCREEN_BAD_INPUT', message: 'Unknown input type.' } });
+        return;
+      }
+      res.json({ ok: true });
+    }),
+  );
+
+  app.get(
+    '/api/agents/:id/screen/stream',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.get(owner, req.params.id);
+      const agentId = req.params.id;
+      const session = await screen.open(owner, agentId);
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write(`event: ready\ndata: ${JSON.stringify({ sessionId: session.id, liveUrl: session.liveUrl, expiresAt: session.expiresAt })}\n\n`);
+
+      let client = screenClients.get(agentId);
+      try {
+        if (!client) {
+          client = await CdpClient.connect(session.cdpUrl);
+          await client.attachToPage();
+          screenClients.set(agentId, client);
+        }
+        screen.touch(agentId);
+        await client.startScreencast(
+          (frame) => {
+            res.write(`event: frame\ndata: ${JSON.stringify({ d: frame.data, w: frame.width, h: frame.height })}\n\n`);
+          },
+          { width: 1280, height: 800, quality: 60 },
+        );
+      } catch (err) {
+        res.write(`event: error\ndata: ${JSON.stringify({ message: (err as Error).message })}\n\n`);
+        res.end();
+        return;
+      }
+
+      const ping = setInterval(() => res.write('event: ping\ndata: {}\n\n'), 20_000);
+      const cleanup = () => {
+        clearInterval(ping);
+        screen.release(agentId);
+      };
+      req.on('close', cleanup);
+      res.on('close', cleanup);
     }),
   );
 

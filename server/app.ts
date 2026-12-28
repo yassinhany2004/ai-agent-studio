@@ -22,7 +22,7 @@ import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/a
 import { createToolRegistry } from './tools';
 import { AgentRunner } from './agent/runner';
 import { HttpError, badRequest, conflict, errorResponseBody, notFound } from './errors';
-import { seedPersonas, seedSkills } from './seed';
+import { seedOwnerPersona, seedPersonas, seedSkills } from './seed';
 import { resolveWorkspacePath, safeFileName, toRel } from './tools/fsSafe';
 import { assertPublicHttpUrl } from './tools/webTools';
 import { buildSessionExport, parseImportedMarkdown, renderSessionMarkdown } from './transfer';
@@ -204,6 +204,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   if (!await db.getSetting('user_name')) await db.setSetting('user_name', 'User');
   if (!await db.getSetting('cache_enabled')) await db.setSetting('cache_enabled', 'true');
   await seedPersonas(db);
+  await seedOwnerPersona(db);
   await seedSkills(db, skills, config.dataDir);
 
   const app = express();
@@ -1366,6 +1367,18 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const projectId = typeof body.projectId === 'string' && body.projectId ? body.projectId : await db.getDefaultProjectId(owner);
       if (!await db.getProject(projectId, owner)) throw badRequest('Project not found.', 'PROJECT_NOT_FOUND');
       let persona = typeof body.personaId === 'string' && body.personaId ? await db.getPersona(body.personaId) : null;
+      if (!persona) {
+        // An account can name its own default persona; everyone else keeps the
+        // general assistant. This is how the owner's persona becomes the default
+        // for his new chats without changing the app for anyone else.
+        let preferred = '';
+        try {
+          preferred = (await db.getSetting(`default_persona_id:${String(owner)}`)) || '';
+        } catch {
+          preferred = '';
+        }
+        if (preferred) persona = await db.getPersona(preferred);
+      }
       if (!persona) persona = (await db.getPersona('builtin-general-en')) || (await db.listPersonas())[0] || null;
       if (!persona && typeof body.personaId === 'string' && body.personaId && !await db.getPersona('builtin-general-en')) {
         throw badRequest('Persona not found.', 'PERSONA_NOT_FOUND');

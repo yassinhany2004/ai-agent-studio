@@ -2230,3 +2230,12 @@ h3,
     grid-template-columns: 1fr;
   }
 }
+
+/* drawn fallback inside the 3D character frames */
+.robot-scene-glyph,
+.mascot3d-glyph {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: block;
+}

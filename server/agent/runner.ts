@@ -949,6 +949,7 @@ export class AgentRunner {
     const runtime: ToolRuntime = {
       sessionId,
       callId: call.id,
+      ownerId: session.ownerId ?? null,
       workspaceDir: session.workspaceDir,
       dataDir: config.dataDir,
       signal: run.controller.signal,

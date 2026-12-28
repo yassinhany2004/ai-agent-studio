@@ -12,6 +12,7 @@ import { EventBus } from './events';
 import { ProviderService } from './providers/service';
 import { McpService } from './mcp/service';
 import { TerminalService } from './terminal/service';
+import { TerminalCredentials } from './terminal/credentials';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -182,6 +183,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const providers = new ProviderService(db, vault);
   const mcp = new McpService(db);
   const terminal = new TerminalService(config.dataDir);
+  const terminalCreds = new TerminalCredentials(db, vault);
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
   const tools = createToolRegistry({ skills, analyzer });
@@ -688,7 +690,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     ah(async (req, res) => {
       const sessionId = String(req.body?.sessionId ?? '');
       if (!sessionId) throw badRequest('sessionId is required.', 'VALIDATION_ERROR');
-      res.json(terminal.open(termOwner(req), sessionId));
+      const owner = termOwner(req);
+      const ws = terminal.workspaceFor(owner, sessionId);
+      // Put back any stored harness credentials before the shell starts.
+      await terminalCreds.restore(owner, path.join(ws, '.home'));
+      res.json(terminal.open(owner, sessionId));
     }),
   );
 
@@ -753,6 +759,16 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       if (!sessionId || !command.trim()) throw badRequest('sessionId and command are required.', 'VALIDATION_ERROR');
       const info = terminal.open(termOwner(req), sessionId);
       const verdict = terminal.submit(info.key, command, approved);
+      // A device-code login finishes asynchronously: snapshot the token files
+      // a little after the command so a restart does not force a new login.
+      const owner = termOwner(req);
+      const home = path.join(info.cwd, '.home');
+      for (const delay of [15_000, 45_000]) {
+        const timer = setTimeout(() => {
+          void terminalCreds.save(owner, home).catch(() => undefined);
+        }, delay);
+        timer.unref?.();
+      }
       res.json(verdict);
     }),
   );

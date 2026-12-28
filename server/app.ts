@@ -2050,6 +2050,10 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       if (!existing) throw notFound('Persona not found.', 'PERSONA_NOT_FOUND', 'الشخصية غير موجودة.');
       const patch = await sanitizePersonaPayload(req.body, true);
       const updated = await db.updatePersona(req.params.id, patch);
+      // Record that a human edited this persona. Built-in text is refreshed by
+      // the seed on deploy, and this marker is what stops that refresh from
+      // throwing away an edit made in the UI.
+      await db.setSetting(`persona_user_edited:${req.params.id}`, String(Date.now()));
       res.json(updated);
     }),
   );

@@ -1,3 +1,4 @@
+import { BrandGlyph } from './BrandGlyph';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 
@@ -538,7 +539,7 @@ export default function AiMascot3DScene({ size = 220, interactive = true, classN
       role="img"
       aria-label="Friendly 3D AI robot mascot"
     >
-      {failed && <span className="mascot3d-emoji">🤖</span>}
+      {failed && <BrandGlyph name="mark" size={Math.round(size * 0.46)} className="mascot3d-glyph" />}
     </div>
   );
 }

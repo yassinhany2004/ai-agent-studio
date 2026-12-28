@@ -1,12 +1,15 @@
 /* ==========================================================================
-   Animated backdrop
+   Backdrop
    --------------------------------------------------------------------------
-   Resolution independent by construction: every layer is a CSS gradient, and
-   motion is transform-only so the compositor does the work. No image is
-   shipped, so nothing softens on a 4K display, and no canvas loop runs.
+   A single flat floor, two very large soft light fields, a fine dot matrix and
+   a static film grain. Everything is a CSS gradient or an inline SVG, so it is
+   resolution independent, ships no image, and costs three compositor layers
+   instead of a canvas repaint loop. The only animation is a slow transform
+   drift on the light fields, which the compositor handles on the GPU; it is
+   switched off entirely for prefers-reduced-motion.
 
-   Moods are switched by the app: aurora (chat), nebula (reverse-engineering),
-   grid (settings and usage), ember (games and pilot).
+   Moods change the two accent hues and nothing else, so every view feels like
+   the same studio rather than a different wallpaper.
    ========================================================================== */
 
 .bg-fx {
@@ -17,308 +20,145 @@
   pointer-events: none;
   contain: strict;
 
-  /* Mood tokens, overridden per mood and per theme below. */
-  --bg-1: 124, 92, 255;
-  --bg-2: 34, 211, 238;
-  --bg-3: 244, 114, 182;
-  --bg-floor: #070a11;
-  --bg-ribbon-opacity: 0.62;
-  --bg-stars-opacity: 0.4;
-  --bg-grid-opacity: 0.05;
-  --bg-scan-opacity: 0.1;
+  /* Defaults: aurora. Overridden per mood and per theme below. */
+  --bg-floor: #06070c;
+  --bg-accent-a: 99, 102, 241;
+  --bg-accent-b: 34, 211, 238;
+  --bg-field-opacity: 0.55;
+  --bg-dot: 255, 255, 255;
+  --bg-dot-opacity: 0.06;
+  --bg-grain-opacity: 0.05;
+  --bg-vignette: 0.55;
 }
 
-[data-bg-theme='light'] {
-  --bg-floor: #eef1fa;
-  --bg-1: 99, 102, 241;
-  --bg-2: 14, 165, 233;
-  --bg-3: 236, 72, 153;
-  --bg-ribbon-opacity: 0.34;
-  --bg-stars-opacity: 0.18;
-  --bg-grid-opacity: 0.07;
-  --bg-scan-opacity: 0.06;
-}
-
-/* --- moods --------------------------------------------------------------- */
-
+/* Moods: the same system, four accents. */
 .bg-mood-aurora {
-  --bg-1: 124, 92, 255;
-  --bg-2: 34, 211, 238;
-  --bg-3: 244, 114, 182;
+  --bg-accent-a: 99, 102, 241;
+  --bg-accent-b: 34, 211, 238;
 }
 
 .bg-mood-nebula {
-  --bg-1: 76, 68, 190;
-  --bg-2: 14, 165, 233;
-  --bg-3: 168, 85, 247;
-  --bg-stars-opacity: 0.72;
-  --bg-grid-opacity: 0.03;
+  --bg-accent-a: 168, 85, 247;
+  --bg-accent-b: 236, 72, 153;
 }
 
 .bg-mood-grid {
-  --bg-1: 45, 212, 191;
-  --bg-2: 96, 165, 250;
-  --bg-3: 129, 140, 248;
-  --bg-grid-opacity: 0.17;
-  --bg-stars-opacity: 0.14;
-  --bg-ribbon-opacity: 0.32;
+  --bg-accent-a: 59, 130, 246;
+  --bg-accent-b: 148, 163, 184;
 }
 
 .bg-mood-ember {
-  --bg-1: 244, 114, 182;
-  --bg-2: 251, 146, 60;
-  --bg-3: 139, 92, 246;
-  --bg-ribbon-opacity: 0.46;
-  --bg-stars-opacity: 0.22;
+  --bg-accent-a: 251, 146, 60;
+  --bg-accent-b: 244, 63, 94;
 }
 
-/* --- base wash ----------------------------------------------------------- */
+[data-bg-theme='light'] {
+  --bg-floor: #f5f6fb;
+  --bg-field-opacity: 0.4;
+  --bg-dot: 15, 23, 42;
+  --bg-dot-opacity: 0.07;
+  --bg-grain-opacity: 0.035;
+  --bg-vignette: 0.18;
+}
 
+/* 1. Floor ----------------------------------------------------------------- */
 .bg-base {
   position: absolute;
-  inset: -10%;
-  background:
-    radial-gradient(70% 55% at 18% 8%, rgba(var(--bg-1), 0.26), transparent 68%),
-    radial-gradient(60% 50% at 86% 12%, rgba(var(--bg-2), 0.2), transparent 70%),
-    radial-gradient(80% 65% at 50% 108%, rgba(var(--bg-3), 0.16), transparent 72%),
-    var(--bg-floor);
-}
-
-/* --- drifting ribbons ---------------------------------------------------- */
-
-.bg-ribbons {
-  position: absolute;
   inset: 0;
+  background: var(--bg-floor);
 }
 
-.bg-ribbon {
+/* 2. Two light fields ------------------------------------------------------ */
+.bg-field {
   position: absolute;
-  display: block;
+  width: 150vmax;
+  height: 150vmax;
   border-radius: 50%;
-  opacity: var(--bg-ribbon-opacity);
+  opacity: var(--bg-field-opacity);
   will-change: transform;
   transform: translate3d(0, 0, 0);
 }
 
-.bg-ribbon-a {
-  width: 130vmax;
-  height: 78vmax;
-  left: -34vmax;
-  top: -26vmax;
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--bg-1), 0.66),
-    rgba(var(--bg-1), 0.24) 46%,
-    transparent 72%
-  );
-  animation: bg-drift-a 64s cubic-bezier(0.42, 0, 0.58, 1) infinite alternate;
+.bg-field-a {
+  top: -70vmax;
+  inset-inline-start: -55vmax;
+  background: radial-gradient(closest-side, rgba(var(--bg-accent-a), 0.5), rgba(var(--bg-accent-a), 0.16) 46%, transparent 72%);
+  animation: bg-drift-a 96s ease-in-out infinite alternate;
 }
 
-.bg-ribbon-b {
-  width: 118vmax;
-  height: 72vmax;
-  right: -40vmax;
-  top: -14vmax;
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--bg-2), 0.55),
-    rgba(var(--bg-2), 0.18) 48%,
-    transparent 74%
-  );
-  animation: bg-drift-b 82s cubic-bezier(0.42, 0, 0.58, 1) infinite alternate;
-}
-
-.bg-ribbon-c {
-  width: 150vmax;
-  height: 84vmax;
-  left: -20vmax;
-  bottom: -46vmax;
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--bg-3), 0.46),
-    rgba(var(--bg-3), 0.14) 50%,
-    transparent 76%
-  );
-  animation: bg-drift-c 96s cubic-bezier(0.42, 0, 0.58, 1) infinite alternate;
+.bg-field-b {
+  bottom: -80vmax;
+  inset-inline-end: -60vmax;
+  background: radial-gradient(closest-side, rgba(var(--bg-accent-b), 0.42), rgba(var(--bg-accent-b), 0.12) 48%, transparent 74%);
+  animation: bg-drift-b 118s ease-in-out infinite alternate;
 }
 
 @keyframes bg-drift-a {
-  from {
-    transform: translate3d(-4%, -3%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(10%, 7%, 0) scale(1.12);
-  }
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(6vmax, 4vmax, 0) scale(1.08); }
 }
 
 @keyframes bg-drift-b {
-  from {
-    transform: translate3d(6%, -2%, 0) scale(1.06);
-  }
-  to {
-    transform: translate3d(-8%, 9%, 0) scale(1);
-  }
+  from { transform: translate3d(0, 0, 0) scale(1.04); }
+  to { transform: translate3d(-5vmax, -6vmax, 0) scale(1); }
 }
 
-@keyframes bg-drift-c {
-  from {
-    transform: translate3d(-6%, 4%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(8%, -6%, 0) scale(1.14);
-  }
-}
-
-/* --- star field (gradient dots, not an image) ---------------------------- */
-
-.bg-stars {
-  position: absolute;
-  inset: -12%;
-  opacity: var(--bg-stars-opacity);
-  background-image:
-    radial-gradient(1.4px 1.4px at 22px 34px, rgba(255, 255, 255, 0.9), transparent 100%),
-    radial-gradient(1.2px 1.2px at 128px 96px, rgba(190, 220, 255, 0.85), transparent 100%),
-    radial-gradient(1px 1px at 74px 168px, rgba(255, 255, 255, 0.7), transparent 100%),
-    radial-gradient(1.6px 1.6px at 196px 52px, rgba(210, 230, 255, 0.8), transparent 100%),
-    radial-gradient(1.1px 1.1px at 168px 148px, rgba(255, 255, 255, 0.65), transparent 100%);
-  background-size: 220px 220px;
-  animation: bg-stars-drift 220s linear infinite;
-}
-
-@keyframes bg-stars-drift {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-220px, 110px, 0);
-  }
-}
-
-/* --- blueprint grid ------------------------------------------------------ */
-
-.bg-grid {
+/* 3. Dot matrix ------------------------------------------------------------ */
+.bg-dots {
   position: absolute;
   inset: 0;
-  opacity: var(--bg-grid-opacity);
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 255, 0.9) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 255, 0.9) 1px, transparent 1px);
-  background-size: 64px 64px;
-  mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 78%);
-  -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 78%);
-  animation: bg-grid-pan 90s linear infinite;
+  background-image: radial-gradient(rgba(var(--bg-dot), 1) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: center;
+  opacity: var(--bg-dot-opacity);
+  mask-image: radial-gradient(ellipse 90% 80% at 50% 38%, rgba(0, 0, 0, 0.9), transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 90% 80% at 50% 38%, rgba(0, 0, 0, 0.9), transparent 82%);
 }
 
-@keyframes bg-grid-pan {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(64px, 64px, 0);
-  }
-}
-
-/* --- slow scan band ------------------------------------------------------ */
-
-.bg-scan {
+/* 4. Static grain ---------------------------------------------------------- */
+.bg-grain {
   position: absolute;
-  inset-inline: 0;
-  height: 42vh;
-  top: -42vh;
-  opacity: var(--bg-scan-opacity);
-  background: linear-gradient(
-    to bottom,
-    transparent,
-    rgba(var(--bg-2), 0.5) 55%,
-    rgba(var(--bg-2), 0) 100%
-  );
-  animation: bg-scan-sweep 26s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  inset: 0;
+  opacity: var(--bg-grain-opacity);
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+  background-size: 160px 160px;
 }
 
-@keyframes bg-scan-sweep {
-  0% {
-    transform: translate3d(0, 0, 0);
-  }
-  70%,
-  100% {
-    transform: translate3d(0, 160vh, 0);
-  }
-}
-
-/* --- vignette ------------------------------------------------------------ */
-
+/* 5. Edge and vignette ----------------------------------------------------- */
 .bg-vignette {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(120% 90% at 50% 40%, transparent 42%, rgba(3, 5, 10, 0.55) 100%),
-    linear-gradient(to bottom, rgba(4, 6, 12, 0.35), transparent 22%, transparent 78%, rgba(4, 6, 12, 0.4));
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.06), transparent 14%),
+    radial-gradient(ellipse 120% 90% at 50% 40%, transparent 46%, rgba(0, 0, 0, var(--bg-vignette)) 100%);
 }
 
 [data-bg-theme='light'] .bg-vignette {
   background:
-    radial-gradient(120% 90% at 50% 40%, transparent 46%, rgba(148, 163, 184, 0.28) 100%),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.4), transparent 24%, transparent 76%, rgba(226, 232, 240, 0.5));
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.9), transparent 18%),
+    radial-gradient(ellipse 120% 90% at 50% 40%, transparent 52%, rgba(15, 23, 42, var(--bg-vignette)) 100%);
 }
 
-/* --- reduced motion: same atmosphere, completely still ------------------- */
-
+/* Motion: honour the system setting, and keep phones cool. */
 @media (prefers-reduced-motion: reduce) {
-  .bg-ribbon,
-  .bg-stars,
-  .bg-grid,
-  .bg-scan {
+  .bg-field-a,
+  .bg-field-b {
     animation: none !important;
   }
 }
 
-/* --- small screens: fewer moving layers, same look ----------------------- */
-
-@media (max-width: 720px) {
-  .bg-scan {
+@media (max-width: 900px) {
+  /* Two smaller fields instead of two 150vmax circles on a phone. */
+  .bg-field {
+    width: 110vmax;
+    height: 110vmax;
+    opacity: calc(var(--bg-field-opacity) * 0.85);
+  }
+  .bg-dots {
+    background-size: 22px 22px;
+  }
+  .bg-grain {
     display: none;
   }
-
-  .bg-ribbon {
-    opacity: calc(var(--bg-ribbon-opacity) * 0.8);
-  }
-}
-
-/* --- custom glyphs replace emoji icons ----------------------------------- */
-
-.mascot3d-glyph {
-  display: block;
-  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.45));
-}
-
-.game-type-glyph {
-  flex: 0 0 auto;
-  display: block;
-  width: 34px;
-  height: 34px;
-  padding: 4px;
-  border-radius: 12px;
-  background: rgba(148, 163, 255, 0.1);
-  border: 1px solid rgba(148, 163, 255, 0.18);
-}
-
-.persona-avatar svg,
-.persona-avatar-lg svg {
-  display: block;
-}
-
-/* --- preview harness: the same backdrop, scoped to a panel ----------------- */
-
-.bg-preview-pane {
-  position: relative;
-  overflow: hidden;
-  border-radius: 24px;
-  border: 1px solid rgba(148, 163, 255, 0.2);
-  min-height: 260px;
-}
-
-.bg-preview-pane .bg-fx {
-  position: absolute;
-  inset: 0;
-  contain: layout paint;
 }

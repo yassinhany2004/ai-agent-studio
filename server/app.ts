@@ -10,6 +10,7 @@ import { Vault, maskSecret } from './crypto';
 import { EventBus } from './events';
 import { ProviderService } from './providers/service';
 import { McpService } from './mcp/service';
+import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
 import { createToolRegistry } from './tools';
@@ -639,6 +640,40 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       };
       const result = await planScreenPilot({ db, providers }, payload, (pref) => games.pickModel(pref));
       res.json(result);
+    }),
+  );
+
+  // ---- Per-account appearance -------------------------------------------
+  app.get(
+    '/api/appearance',
+    ah(async (req, res) => {
+      const userId = req.auth?.userId ?? '';
+      if (!userId) {
+        res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.', messageAr: 'سجّل الدخول للمتابعة.' } });
+        return;
+      }
+      const raw = await db.getUserSetting(userId, 'appearance');
+      let parsed: any = null;
+      try {
+        parsed = raw ? JSON.parse(raw) : null;
+      } catch {
+        parsed = null;
+      }
+      res.json(normalizeAppearance(parsed));
+    }),
+  );
+
+  app.put(
+    '/api/appearance',
+    ah(async (req, res) => {
+      const userId = req.auth?.userId ?? '';
+      if (!userId) {
+        res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.', messageAr: 'سجّل الدخول للمتابعة.' } });
+        return;
+      }
+      const next = normalizeAppearance(req.body);
+      await db.setUserSetting(userId, 'appearance', JSON.stringify(next));
+      res.json(next);
     }),
   );
 

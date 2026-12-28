@@ -279,4 +279,25 @@ textarea.input {
     min-height: 36px;
     min-width: 36px;
   }
+
+  /* The chat toolbar stays one swipeable row on a phone. Wrapping it put the
+     mode controls and the model picker on separate lines and left a stray
+     control alone on the second row. */
+  .chat-head {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-head::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* The "Full tools: ..." sentence costs a full row at this width; the mode
+     buttons already say which mode is active. */
+  .mode-hint {
+    display: none;
+  }
 }

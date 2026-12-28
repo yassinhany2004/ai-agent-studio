@@ -984,10 +984,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         throw badRequest('Message content or an attachment is required.', 'EMPTY_MESSAGE', 'اكتب رسالة أو أرفق ملفاً.');
       }
 
+      const isLocalRun = body.local === true;
       // Ensure the session has a usable model before starting a run.
       let providerId = session.providerId;
       let modelId = session.modelId;
-      let modelUsable = false;
+      let modelUsable = isLocalRun;
       if (providerId && modelId) {
         try {
           await providers.resolveModelForRun(providerId, modelId);
@@ -1025,9 +1026,35 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         attachments: attachmentMeta,
         model: { providerId, modelId },
       });
+      // The built-in local model runs in the browser, so the server only stores
+      // the message and hands it back; no server-side run starts.
+      if (body.local === true) {
+        res.status(202).json({ ok: true, local: true, message });
+        return;
+      }
       const language = body.language === 'ar' || body.language === 'en' ? body.language : undefined;
       const { runId } = await runner.startRun(session.id, { language });
       res.status(202).json({ ok: true, runId, message });
+    }),
+  );
+
+  app.post(
+    '/api/sessions/:id/local-reply',
+    ah(async (req, res) => {
+      const session = await getSessionOr404(req.params.id, req);
+      const content = typeof req.body?.content === 'string' ? String(req.body.content).replace(/\r\n/g, '\n') : '';
+      if (!content.trim()) throw badRequest('Reply content is required.', 'EMPTY_REPLY', 'محتوى الرد مطلوب.');
+      if (content.length > 200_000) throw badRequest('Reply is too long.', 'REPLY_TOO_LONG', 'الرد طويل جداً.');
+      const model = typeof req.body?.model === 'string' ? String(req.body.model).slice(0, 120) : 'local';
+      const message = await db.addMessage({
+        sessionId: session.id,
+        role: 'assistant',
+        content,
+        name: model,
+        meta: { local: true, model },
+      });
+      await bus.emit(session.id, 'assistant_message', { messageId: message.id, role: 'assistant', content, local: true, model });
+      res.status(201).json({ ok: true, message });
     }),
   );
 

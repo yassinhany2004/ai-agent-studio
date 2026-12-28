@@ -23,6 +23,7 @@ import { UsagePage } from './pages/UsagePage';
 import { GamesPage } from './pages/GamesPage';
 import { ScreenPilotPage } from './pages/ScreenPilotPage';
 import { cx } from './lib/format';
+import { applyAppearance } from './lib/appearance';
 
 /** Which atmosphere each view lives in. */
 function moodForView(view: View): BgMood {
@@ -163,6 +164,8 @@ export function App() {
   const boot = useApp((s) => s.boot);
   const view = useApp((s) => s.view);
   const theme = useApp((s) => s.theme);
+  const appearance = useApp((s) => s.appearance);
+  const refreshAppearance = useApp((s) => s.refreshAppearance);
   const liveOpen = useApp((s) => s.liveOpen);
   const sidebarCollapsed = useApp((s) => s.sidebarCollapsed);
   const locked = useApp((s) => s.locked);
@@ -187,6 +190,22 @@ export function App() {
 
   useGlobalShortcuts();
 
+  // Per-account appearance: load once, then follow the OS theme if asked to.
+  useEffect(() => {
+    void refreshAppearance();
+    let mq: MediaQueryList | null = null;
+    try {
+      mq = window.matchMedia('(prefers-color-scheme: light)');
+    } catch {
+      mq = null;
+    }
+    const onChange = () => {
+      if (useApp.getState().appearance.theme === 'system') applyAppearance(useApp.getState().appearance);
+    };
+    mq?.addEventListener('change', onChange);
+    return () => mq?.removeEventListener('change', onChange);
+  }, []);
+
   if (locked) {
     return (
       <>
@@ -208,7 +227,12 @@ export function App() {
 
   return (
     <>
-      <BackgroundFX theme={theme} mood={moodForView(view)} />
+      <BackgroundFX
+        theme={theme}
+        mood={appearance.backdrop === 'off' ? 'aurora' : (appearance.backdrop as BgMood)}
+        enabled={appearance.backdrop !== 'off'}
+        scene3d={appearance.scene3d}
+      />
       <div className={cx('app-shell', sidebarCollapsed && 'is-collapsed', view === 'chat' && 'view-chat', view === 'chat' && liveOpen && 'live-open')}>
         <Sidebar />
         <div className="app-main">
@@ -239,7 +263,7 @@ export function App() {
         <AboutModal />
         <Toasts />
         <ConfirmHost />
-        {view !== 'chat' && view !== 'pilot' && <MascotWidget />}
+        {view !== 'chat' && view !== 'pilot' && appearance.character3d && <MascotWidget />}
       </div>
     </>
   );

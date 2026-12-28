@@ -1,5 +1,11 @@
 import { createApp } from './app';
 
+// A single failed background query must not take the whole studio down.
+process.on('unhandledRejection', (reason) => {
+  // eslint-disable-next-line no-console
+  console.error('[server] unhandled rejection:', reason instanceof Error ? reason.message : reason);
+});
+
 async function main(): Promise<void> {
   const services = await createApp();
   const { config, app, runner, db } = services;

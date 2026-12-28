@@ -197,6 +197,8 @@ export const api = {
 
   // ---- Settings -----------------------------------------------------------
   getSettings: () => request<SettingsPublic>('/api/settings'),
+  getAppearance: () => request<any>('/api/appearance'),
+  saveAppearance: (body: any) => request<any>('/api/appearance', { method: 'PUT', body: JSON.stringify(body) }),
   patchSettings: (body: Partial<{
     userName: string;
     language: 'en' | 'ar';

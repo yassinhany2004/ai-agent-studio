@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import './sukoon/sukoon-vendored.css';
+import './sukoon/sukoon.css';
 import '@fontsource-variable/space-grotesk/index.css';
 import '@fontsource-variable/manrope/index.css';
 import '@fontsource-variable/cairo/index.css';
@@ -12,6 +12,7 @@ import './styles/features.css';
 import './styles/premium.css';
 import './styles/background.css';
 import './styles/system.css';
+import './styles/sukoon-theme.css';
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');

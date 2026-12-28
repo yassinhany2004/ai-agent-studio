@@ -18,12 +18,12 @@ export interface Appearance {
 }
 
 export const ACCENT_CHOICES: Array<{ id: string; hex: string; en: string; ar: string }> = [
-  { id: 'violet', hex: '#8b74ff', en: 'Violet', ar: 'بنفسجي' },
-  { id: 'cyan', hex: '#22d3ee', en: 'Cyan', ar: 'سماوي' },
-  { id: 'emerald', hex: '#10b981', en: 'Emerald', ar: 'زمردي' },
-  { id: 'amber', hex: '#f59e0b', en: 'Amber', ar: 'عنبري' },
-  { id: 'rose', hex: '#f43f5e', en: 'Rose', ar: 'وردي' },
-  { id: 'blue', hex: '#3b82f6', en: 'Blue', ar: 'أزرق' },
+  { id: 'sage', hex: '#82d8bc', en: 'Sage', ar: 'مريمية' },
+  { id: 'olive', hex: '#8fbf8a', en: 'Olive', ar: 'زيتوني' },
+  { id: 'gold', hex: '#d9b26e', en: 'Gold seed', ar: 'بذرة ذهبية' },
+  { id: 'clay', hex: '#c98d6b', en: 'Clay', ar: 'طيني' },
+  { id: 'stone', hex: '#a3b4aa', en: 'Stone', ar: 'حجري' },
+  { id: 'ocean', hex: '#87cfe8', en: 'Ocean', ar: 'محيطي' },
 ];
 
 export const BACKDROP_CHOICES: Array<{ id: BackdropId; en: string; ar: string }> = [
@@ -35,10 +35,10 @@ export const BACKDROP_CHOICES: Array<{ id: BackdropId; en: string; ar: string }>
 ];
 
 export const DEFAULT_APPEARANCE: Appearance = {
-  accent: '#8b74ff',
+  accent: '#82d8bc',
   theme: 'dark',
-  backdrop: 'aurora',
-  scene3d: true,
+  backdrop: 'off',
+  scene3d: false,
   density: 'comfortable',
 };
 

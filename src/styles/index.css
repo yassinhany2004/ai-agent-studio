@@ -3576,13 +3576,10 @@ code {
   .modal-foot {
     padding: 10px 14px 14px;
   }
+  /* The top bar already carries the Live toggle on phones; a floating copy
+     just sits on top of the composer, so it stays hidden. */
   .mobile-live-fab {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    position: absolute;
-    inset-inline-end: 14px;
-    bottom: 112px;
+    display: none;
     z-index: 8;
     height: 32px;
     padding: 0 11px;

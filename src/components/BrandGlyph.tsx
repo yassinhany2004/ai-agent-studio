@@ -1,6 +1,18 @@
 import { useId, type SVGProps } from 'react';
 
-export type GlyphName = 'mark' | 'ring' | 'disc' | 'puzzle' | 'spark';
+export type GlyphName =
+  | 'mark'
+  | 'ring'
+  | 'disc'
+  | 'puzzle'
+  | 'spark'
+  | 'robot'
+  | 'code'
+  | 'search'
+  | 'teach'
+  | 'pen'
+  | 'chart'
+  | 'tools';
 
 interface BrandGlyphProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name?: GlyphName;
@@ -86,6 +98,88 @@ export function BrandGlyph({ name = 'mark', size = 24, className, ...rest }: Bra
     );
   }
 
+  if (name === 'robot') {
+    return (
+      <svg {...common}>
+        {defs}
+        <rect x="4.2" y="7.4" width="15.6" height="12.2" rx="4.2" stroke={`url(#${gradient})`} strokeWidth="1.6" />
+        <path d="M12 3.6v3.6" stroke={`url(#${gradient})`} strokeWidth="1.6" strokeLinecap="round" />
+        <circle cx="12" cy="3.1" r="1.15" fill="#22d3ee" />
+        <circle cx="9" cy="12.6" r="1.45" fill={`url(#${gradient})`} />
+        <circle cx="15" cy="12.6" r="1.45" fill={`url(#${gradient})`} />
+        <path d="M9.6 16.4c.7.7 1.5 1 2.4 1s1.7-.3 2.4-1" stroke="#22d3ee" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M4.4 12.4H2.6M21.4 12.4h-1.8" stroke={`url(#${gradient})`} strokeWidth="1.4" strokeLinecap="round" opacity="0.8" />
+      </svg>
+    );
+  }
+
+  if (name === 'code') {
+    return (
+      <svg {...common}>
+        {defs}
+        <rect x="3.2" y="4.4" width="17.6" height="15.2" rx="3.6" stroke={`url(#${gradient})`} strokeWidth="1.5" opacity="0.75" />
+        <path d="M9.6 9.2 6.6 12l3 2.8M14.4 9.2l3 2.8-3 2.8" stroke={`url(#${gradient})`} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M12.6 8.4 11.4 15.6" stroke="#22d3ee" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (name === 'search') {
+    return (
+      <svg {...common}>
+        {defs}
+        <circle cx="10.8" cy="10.8" r="6.2" stroke={`url(#${gradient})`} strokeWidth="1.7" />
+        <path d="M15.4 15.4 20.2 20.2" stroke={`url(#${gradient})`} strokeWidth="1.9" strokeLinecap="round" />
+        <path d="M8.4 10.8h4.8M10.8 8.4v4.8" stroke="#22d3ee" strokeWidth="1.3" strokeLinecap="round" opacity="0.85" />
+      </svg>
+    );
+  }
+
+  if (name === 'teach') {
+    return (
+      <svg {...common}>
+        {defs}
+        <path d="M3.2 8.6 12 4.4l8.8 4.2L12 12.8 3.2 8.6Z" stroke={`url(#${gradient})`} strokeWidth="1.6" strokeLinejoin="round" />
+        <path d="M7.4 10.9v4.2c0 1.6 2.1 2.8 4.6 2.8s4.6-1.2 4.6-2.8v-4.2" stroke={`url(#${gradient})`} strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
+        <path d="M20.8 8.6v5.2" stroke="#22d3ee" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (name === 'pen') {
+    return (
+      <svg {...common}>
+        {defs}
+        <path d="M5 19.2l1-4.2L15.4 5.6a2.3 2.3 0 0 1 3.2 3.2L9.2 18.2 5 19.2Z" stroke={`url(#${gradient})`} strokeWidth="1.6" strokeLinejoin="round" />
+        <path d="M14.4 6.8 17.2 9.6" stroke="#22d3ee" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M4.6 21.2h5.2" stroke={`url(#${gradient})`} strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+      </svg>
+    );
+  }
+
+  if (name === 'chart') {
+    return (
+      <svg {...common}>
+        {defs}
+        <path d="M4 19.6h16" stroke={`url(#${gradient})`} strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
+        <rect x="5.4" y="12.4" width="3.4" height="6.2" rx="1.2" stroke={`url(#${gradient})`} strokeWidth="1.5" />
+        <rect x="10.4" y="8.6" width="3.4" height="10" rx="1.2" stroke={`url(#${gradient})`} strokeWidth="1.5" opacity="0.85" />
+        <rect x="15.4" y="5" width="3.4" height="13.6" rx="1.2" fill={`url(#${gradient})`} opacity="0.9" />
+      </svg>
+    );
+  }
+
+  if (name === 'tools') {
+    return (
+      <svg {...common}>
+        {defs}
+        <path d="M14.6 4.6a4.2 4.2 0 0 1 5.4 5.4l-2.6-2.6-2.8 2.8-2.6-2.6 2.6-3Z" stroke={`url(#${gradient})`} strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M12.4 7.8 4.6 15.6a2.1 2.1 0 1 0 3 3l7.8-7.8" stroke={`url(#${gradient})`} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="6.1" cy="17.1" r="1" fill="#22d3ee" />
+      </svg>
+    );
+  }
+
   return (
     <svg {...common}>
       {defs}
@@ -97,4 +191,40 @@ export function BrandGlyph({ name = 'mark', size = 24, className, ...rest }: Bra
       <circle cx="18.6" cy="18.4" r="1.5" fill="#22d3ee" />
     </svg>
   );
+}
+
+/** Persona avatars are stored as emoji; render the drawn equivalent instead. */
+const AVATAR_GLYPHS: Record<string, GlyphName> = {
+  '🤖': 'robot',
+  '👨‍💻': 'code',
+  '👩‍💻': 'code',
+  '💻': 'code',
+  '🔍': 'search',
+  '👩‍🏫': 'teach',
+  '👨‍🏫': 'teach',
+  '🎓': 'teach',
+  '✍️': 'pen',
+  '✍': 'pen',
+  '📝': 'pen',
+  '📊': 'chart',
+  '📈': 'chart',
+  '🛠️': 'tools',
+  '🛠': 'tools',
+  '🧰': 'tools',
+  '⚙️': 'tools',
+  '✨': 'spark',
+  '⭐': 'spark',
+  '🧩': 'puzzle',
+  '⭕': 'ring',
+  '🔴': 'disc',
+};
+
+export function glyphForAvatar(avatar: string | null | undefined): GlyphName {
+  const key = String(avatar || '').trim();
+  return AVATAR_GLYPHS[key] || 'mark';
+}
+
+/** True when the stored avatar is one of the emoji this set draws itself. */
+export function isDrawnAvatar(avatar: string | null | undefined): boolean {
+  return !!AVATAR_GLYPHS[String(avatar || '').trim()];
 }

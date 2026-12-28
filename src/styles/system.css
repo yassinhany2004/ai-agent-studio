@@ -247,3 +247,36 @@ textarea.input {
     transition: none;
   }
 }
+
+/* ---- phone shell -------------------------------------------------------
+   Phone-only rules: safe areas, no rubber-band on the shell, and tap targets
+   a thumb can actually hit. Nothing here changes the desktop layout. */
+@media (max-width: 720px) {
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  .topbar {
+    padding-top: max(6px, env(safe-area-inset-top));
+  }
+
+  .composer-wrap {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .sidebar,
+  .drawer {
+    padding-left: max(0px, env(safe-area-inset-left));
+  }
+
+  .btn,
+  .mode-btn,
+  .icon-btn {
+    min-height: 44px;
+  }
+
+  .btn-xs {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}

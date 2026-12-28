@@ -29,7 +29,7 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
-import { BrandGlyph } from '../components/BrandGlyph';
+import { BrandGlyph, glyphForAvatar } from '../components/BrandGlyph';
 import { useApp, useActiveSession, selectActiveSession } from '../store';
 import type { I18nKey } from '../i18n';
 import { ApprovalCard } from '../components/ApprovalCard';
@@ -373,7 +373,7 @@ function PersonaMenu() {
         aria-expanded={open}
       >
         <span className="persona-avatar">
-          {current?.avatar ? current.avatar : <BrandGlyph name="mark" size={16} />}
+          <BrandGlyph name={glyphForAvatar(current?.avatar)} size={16} />
         </span>
         <span className="control-label">{current?.name || t('chat.persona')}</span>
         <ChevronDown size={14} />
@@ -390,7 +390,7 @@ function PersonaMenu() {
               className={cx('menu-item persona-item', p.id === personaId && 'selected')}
               onClick={() => void choose(p)}
             >
-              <span className="persona-avatar sm">{p.avatar}</span>
+              <span className="persona-avatar sm"><BrandGlyph name={glyphForAvatar(p.avatar)} size={14} /></span>
               <span className="persona-item-text">
                 <strong>{p.name}</strong>
                 <small>{p.description}</small>
@@ -529,7 +529,7 @@ function ChatEmptyState() {
         <div className="hero-mascot">
           <div className="hero-mascot-glow" />
           <AiMascot3D size={222} interactive />
-          <span className="hero-mascot-bubble">{lang === 'ar' ? 'جاهز نبدأ؟ ✨' : 'Ready when you are ✨'}</span>
+          <span className="hero-mascot-bubble">{lang === 'ar' ? 'جاهز نبدأ؟' : 'Ready when you are'}</span>
         </div>
         <div className="hero-copy">
           <div className="hero-kicker">

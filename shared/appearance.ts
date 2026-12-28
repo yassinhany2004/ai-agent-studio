@@ -15,7 +15,6 @@ export interface Appearance {
   scene3d: boolean;
   density: Density;
   /** The 3D character widget. */
-  character3d: boolean;
 }
 
 export const ACCENT_CHOICES: Array<{ id: string; hex: string; en: string; ar: string }> = [
@@ -41,7 +40,6 @@ export const DEFAULT_APPEARANCE: Appearance = {
   backdrop: 'aurora',
   scene3d: true,
   density: 'comfortable',
-  character3d: true,
 };
 
 const THEMES: ThemeMode[] = ['light', 'dark', 'system'];
@@ -58,7 +56,6 @@ export function normalizeAppearance(raw: any): Appearance {
     backdrop: BACKDROPS.includes(src.backdrop) ? src.backdrop : DEFAULT_APPEARANCE.backdrop,
     scene3d: typeof src.scene3d === 'boolean' ? src.scene3d : DEFAULT_APPEARANCE.scene3d,
     density: DENSITIES.includes(src.density) ? src.density : DEFAULT_APPEARANCE.density,
-    character3d: typeof src.character3d === 'boolean' ? src.character3d : DEFAULT_APPEARANCE.character3d,
   };
 }
 

@@ -322,17 +322,17 @@ export const POSTGRES_SCHEMA = `
     name TEXT NOT NULL DEFAULT '',
     password_hash TEXT NOT NULL,
     is_owner INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS invites (
     code TEXT PRIMARY KEY,
     note TEXT NOT NULL DEFAULT '',
     created_by TEXT,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER,
+    created_at BIGINT NOT NULL,
+    expires_at BIGINT,
     used_by TEXT,
-    used_at INTEGER
+    used_at BIGINT
   );
 
   CREATE TABLE IF NOT EXISTS user_settings (
@@ -344,9 +344,9 @@ export const POSTGRES_SCHEMA = `
   CREATE TABLE IF NOT EXISTS auth_sessions (
     token_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    last_seen INTEGER NOT NULL
+    created_at BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    last_seen BIGINT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 `;

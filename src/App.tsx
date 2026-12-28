@@ -93,32 +93,57 @@ function Splash({ error, onRetry }: { error?: string | null; onRetry?: () => voi
   return (
     <div className="splash">
       <div className="splash-card">
+        <span className="splash-eyebrow">
+          <span className={cx('splash-eyebrow-dot', error ? 'is-offline' : '')} />
+          {ar ? 'مساحة عمل محلية' : 'Local-first workspace'}
+        </span>
         <div className="splash-mascot-wrap">
-          <AiMascot3D size={172} interactive={false} />
+          <AiMascot3D size={168} interactive={false} />
         </div>
         <h1>{t('appName')}</h1>
         {error ? (
           <>
+            <p className="splash-tagline">
+              {ar
+                ? 'الواجهة اتحمّلت، بس الخادم المحلي مش شغّال.'
+                : 'The interface loaded, but the local server is not running.'}
+            </p>
             <div className="splash-error" role="alert">
-              <AlertCircle size={18} />
-              <span>{ar ? 'تعذّر الاتصال بالخادم المحلي.' : 'Could not reach the local server.'}</span>
+              <span className="splash-error-icon">
+                <AlertCircle size={17} />
+              </span>
+              <span className="splash-error-copy">
+                <strong>{ar ? 'تعذّر الاتصال بالخادم المحلي' : 'Local server unreachable'}</strong>
+                <span>
+                  {ar
+                    ? 'شغّل الخادم بالأمر npm run dev ثم اضغط إعادة المحاولة.'
+                    : 'Start it with npm run dev, then retry. This app keeps your data on your own machine.'}
+                </span>
+              </span>
             </div>
             <pre className="splash-detail" dir="ltr">
               {error}
             </pre>
-            <button type="button" className="btn btn-primary" onClick={onRetry}>
-              <RefreshCw size={15} /> {t('common.retry')}
-            </button>
+            <div className="splash-actions">
+              <button type="button" className="btn btn-primary" onClick={onRetry}>
+                <RefreshCw size={15} /> {t('common.retry')}
+              </button>
+            </div>
           </>
         ) : (
           <>
-            <p>{t('appTagline')}</p>
+            <p className="splash-tagline">{t('appTagline')}</p>
             <div className="splash-loader">
-              <Loader2 size={18} className="spin" /> {t('common.loading')}
+              <Loader2 size={16} className="spin" /> {t('common.loading')}
             </div>
           </>
         )}
         <BrandCredit className="splash-credit" />
+        <footer className="splash-footer">
+          <span>© 2026 Yassin Hany</span>
+          <span className="splash-footer-sep">·</span>
+          <span>All rights reserved</span>
+        </footer>
       </div>
     </div>
   );

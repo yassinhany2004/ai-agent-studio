@@ -8,6 +8,7 @@ import '@fontsource-variable/cairo/index.css';
 import './styles/index.css';
 import './styles/redesign.css';
 import './styles/features.css';
+import './styles/premium.css';
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');
@@ -23,7 +24,7 @@ createRoot(rootEl).render(
 // Progressive Web App: register the app-shell service worker in production builds only.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
       /* PWA installability is optional; the app works without it. */
     });
   });

@@ -4,10 +4,10 @@ import type { AboutInfo } from '../shared/types';
 export const BRAND_FALLBACK: AboutInfo = {
   appName: 'AI Agent Studio',
   version: '1.0.0',
-  developer: 'MODARK',
+  developer: 'Yassin Hany',
   developerUrl: '',
   year: 2026,
-  copyright: '© 2026 MODARK. All rights reserved.',
+  copyright: '© 2026 Yassin Hany. All rights reserved.',
   license: 'Proprietary — original code and design. Third-party components keep their own licenses.',
   description:
     'Local-first, mobile-first AI agent studio with multi-provider chat, progressive skills, token optimization, Live Screen, an AI Game Arena, Screen Pilot and an Application Reverse-Engineering Lab.',

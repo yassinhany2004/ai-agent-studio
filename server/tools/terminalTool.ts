@@ -1,0 +1,74 @@
+/**
+ * terminal_run: the chat agent's hands.
+ *
+ * Runs a command in the same PTY the Terminal view uses, in the same
+ * per-account workspace, and returns the streamed output as the tool result so
+ * it renders as an inline step in the conversation. Approval is handled by the
+ * runner (this tool always asks), so a flagged command stops in the chat itself.
+ */
+import type { AgentTool } from './types';
+import type { TerminalService } from '../terminal/service';
+
+const ANSI = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[()][A-Za-z0-9]/g;
+const MAX_OUTPUT = 7000;
+
+function stripAnsi(text: string): string {
+  return text.replace(ANSI, '').replace(/\r/g, '');
+}
+
+export function createTerminalTool(terminal: TerminalService): AgentTool {
+  return {
+    name: 'terminal_run',
+    description:
+      'Run a shell command in this agent’s terminal (the same shell the Terminal view shows, inside the agent workspace) and return its output. Use it for real work: inspecting files, running tests, git, build tools and the coding harnesses (codex, opencode). Commands that can destroy, publish or write outside the workspace require the user’s approval first.',
+    parameters: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', description: 'The shell command to run.' },
+        timeout_seconds: { type: 'number', description: 'How long to wait for output to settle, in seconds. Default 20, max 120.' },
+      },
+      required: ['command'],
+    },
+    kind: 'shell',
+    modes: ['build'],
+    preview: async (args: Record<string, any>) => ({
+      title: 'Run in terminal',
+      summary: String(args.command ?? '').slice(0, 300),
+      details: String(args.command ?? ''),
+      kind: 'shell' as const,
+      alwaysAsk: true,
+    }),
+    execute: async (args: Record<string, any>, ctx) => {
+      const command = String(args.command ?? '').trim();
+      if (!command) return { output: 'No command was given.' };
+      const timeoutMs = Math.min(120, Math.max(5, Number(args.timeout_seconds) || 20)) * 1000;
+      const info = terminal.open(ctx.ownerId ?? null, ctx.sessionId);
+      let captured = '';
+      const unsubscribe = terminal.subscribe(info.key, (chunk) => {
+        captured += chunk.data;
+      });
+      try {
+        terminal.write(info.key, `${command}\n`);
+        const deadline = Date.now() + timeoutMs;
+        let lastLength = -1;
+        let quietSince = Date.now();
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 250));
+          if (captured.length !== lastLength) {
+            lastLength = captured.length;
+            quietSince = Date.now();
+          } else if (Date.now() - quietSince > 900) {
+            break;
+          }
+        }
+        const text = stripAnsi(captured).trim();
+        return {
+          output: text ? text.slice(-MAX_OUTPUT) : '(the command produced no output)',
+          data: { cwd: info.cwd },
+        };
+      } finally {
+        unsubscribe();
+      }
+    },
+  };
+}

@@ -1,4 +1,4 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -20,6 +20,13 @@ function CodeBlock({ codeElement }: { codeElement: React.ReactElement<any> | nul
   const className: string = (codeElement?.props?.className as string) || '';
   const language = /language-([\w+#.-]+)/.exec(className)?.[1] || '';
   const raw = extractText(codeElement?.props?.children);
+  const preRef = useRef<HTMLPreElement | null>(null);
+  // Code grows while a reply streams in; keep the box pinned to the start of the
+  // line so the beginning of a long command is never scrolled out of view.
+  useEffect(() => {
+    const el = preRef.current;
+    if (el) el.scrollLeft = 0;
+  }, [raw]);
   const onCopy = async () => {
     const ok = await copyText(raw);
     if (ok) {
@@ -36,7 +43,7 @@ function CodeBlock({ codeElement }: { codeElement: React.ReactElement<any> | nul
           <span>{copied ? t('common.copied') : t('common.copy')}</span>
         </button>
       </div>
-      <pre className="code-pre">
+      <pre className="code-pre" ref={preRef} dir="ltr">
         <code className={className}>{codeElement?.props?.children}</code>
       </pre>
     </div>

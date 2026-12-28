@@ -62,6 +62,8 @@ interface ActiveRun {
   options: RunOptions;
 }
 
+import type { McpService } from '../mcp/service';
+
 export interface AgentRunnerDeps {
   db: StudioDB;
   bus: EventBus;
@@ -70,6 +72,7 @@ export interface AgentRunnerDeps {
   tools: ToolRegistry;
   vault: Vault;
   config: AppConfig;
+  mcp?: McpService;
 }
 
 const MAX_TOOL_ROUNDS = 12;
@@ -350,7 +353,8 @@ export class AgentRunner {
 
         const allowToolsBase = !!model.tool_calling && session.mode !== 'chat';
         const allowToolsThisRound = allowToolsBase && round < MAX_TOOL_ROUNDS;
-        const modeTools = allowToolsThisRound ? this.deps.tools.forMode(session.mode) : [];
+        const mcpTools = allowToolsThisRound && this.deps.mcp ? await this.deps.mcp.toolsForOwner(session.ownerId ?? null) : [];
+        const modeTools = allowToolsThisRound ? [...this.deps.tools.forMode(session.mode), ...mcpTools] : [];
         const toolSchemas: ToolDefinition[] = allowToolsThisRound ? this.deps.tools.schemas(modeTools) : [];
 
         const buildCtx = async (sess: SessionPublic) =>
@@ -882,7 +886,11 @@ export class AgentRunner {
     const safeArgs = sanitizeArgsForEvent(args);
 
     // 2. Resolve tool availability.
-    const tool = tools.byName.get(call.name);
+    let tool = tools.byName.get(call.name);
+    if (!tool && this.deps.mcp && call.name.startsWith('mcp__')) {
+      // MCP tools are attached per owner at run time, so resolve them here too.
+      tool = (await this.deps.mcp.toolsForOwner(session.ownerId ?? null)).find((t) => t.name === call.name);
+    }
     if (!tool) {
       const available = tools.forMode(session.mode).map((t) => t.name).join(', ') || '(none)';
       try {

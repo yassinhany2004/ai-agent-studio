@@ -15,6 +15,7 @@ import { Toasts, ConfirmHost } from './components/Toasts';
 import { LockScreen } from './components/LockScreen';
 import { AboutModal, BrandCredit } from './components/BrandCredit';
 import { ChatPage } from './pages/ChatPage';
+import { TerminalPage } from './pages/TerminalPage';
 import { ReLabPage } from './pages/ReLabPage';
 import { SkillsPage } from './pages/SkillsPage';
 import { PersonasPage } from './pages/PersonasPage';
@@ -28,6 +29,7 @@ import { applyAppearance } from './lib/appearance';
 /** Which atmosphere each view lives in. */
 function moodForView(view: View): BgMood {
   if (view === 're') return 'nebula';
+  if (view === 'terminal') return 'grid';
   if (view === 'games' || view === 'pilot') return 'ember';
   if (view === 'settings' || view === 'usage') return 'grid';
   return 'aurora';
@@ -190,6 +192,17 @@ export function App() {
 
   useGlobalShortcuts();
 
+  // A tab resized down to phone width must not inherit an open Live panel:
+  // below the breakpoint the panel is a full-screen overlay.
+  useEffect(() => {
+    const onResize = () => {
+      const state = useApp.getState();
+      if (window.innerWidth < 1100 && state.liveOpen) state.setLiveOpen(false);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   // Per-account appearance: load once, then follow the OS theme if asked to.
   useEffect(() => {
     void refreshAppearance();
@@ -240,6 +253,7 @@ export function App() {
           <div className="app-content">
             <main className="app-view" key={view}>
               {view === 'chat' && <ChatPage />}
+              {view === 'terminal' && <TerminalPage />}
               {view === 're' && <ReLabPage />}
               {view === 'skills' && <SkillsPage />}
               {view === 'personas' && <PersonasPage />}

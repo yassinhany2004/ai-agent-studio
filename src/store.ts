@@ -306,10 +306,9 @@ export const useApp = create<AppState>()((set, get) => {
     sessionSettingsOpen: false,
     sidebarOpen: false,
     sidebarCollapsed: false,
-    // Closed by default everywhere. Open, the panel takes a third of the window
-    // and squeezes the conversation; it is there when a run needs watching and
-    // one click away the rest of the time.
-    liveOpen: false,
+    // Closed by default on phones and small tablets: the panel is a full-width
+    // overlay there, and opening into it would hide the conversation.
+    liveOpen: typeof window !== 'undefined' ? window.innerWidth >= 1100 : true,
     rightTab: 'live',
     liveFilter: 'all',
     confirmReq: null,

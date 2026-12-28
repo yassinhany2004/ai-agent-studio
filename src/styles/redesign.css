@@ -1104,8 +1104,40 @@ h3,
   border-bottom-color: var(--border);
 }
 
+/* Code fences in a message. The renderer here emits a bare <pre>, so it has to
+   carry its own box and its own scroll: without this it inherited RTL, opened
+   scrolled to the right and its 2549px of command text was clipped by the
+   message bubble at 272px. */
 .markdown-body pre {
-  background: transparent;
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  margin: 0.6em 0;
+  padding: 10px 12px;
+  border: 1px solid var(--code-border, var(--border));
+  border-radius: 10px;
+  background: var(--code-bg, rgba(0, 0, 0, 0.35));
+  font-size: 12px;
+  line-height: 1.6;
+  -webkit-overflow-scrolling: touch;
+}
+
+.markdown-body pre code {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.markdown-body {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .markdown-body code:not(pre code) {

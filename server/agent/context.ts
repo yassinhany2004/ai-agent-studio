@@ -153,10 +153,22 @@ function appendTextAttachments(content: string, attachments: Attachment[]): stri
 export function buildChatMessages(
   stored: StoredMessage[],
   compactedCount: number,
-  opts: { recentImageTurns?: number } = {},
+  opts: { recentImageTurns?: number; windowMessages?: number; toolResultChars?: number; toolArgChars?: number } = {},
 ): { messages: ChatMessage[]; omittedImages: number } {
   const recentImageTurns = opts.recentImageTurns ?? 2;
-  const active = stored.slice(Math.max(0, compactedCount));
+  // Token budget: the whole history used to be resent on every turn, and in a
+  // tool-heavy session 87% of that is tool noise (measured: 13.2k of 25.6k
+  // tokens were tool results, 9.1k were tool-call arguments). Keep a window of
+  // recent turns verbatim, and shrink older tool traffic to a stub.
+  const windowMessages = Math.max(6, opts.windowMessages ?? 16);
+  const toolResultChars = Math.max(200, opts.toolResultChars ?? 500);
+  const toolArgChars = Math.max(80, opts.toolArgChars ?? 160);
+  let startIdx = Math.max(Math.max(0, compactedCount), stored.length - windowMessages);
+  // Never start the window on a tool result: providers reject a tool message
+  // whose tool_calls parent was dropped, so walk forward to the next safe start.
+  while (startIdx < stored.length - 1 && stored[startIdx].role === 'tool') startIdx++;
+  const active = stored.slice(startIdx);
+  const olderCutoff = Math.max(0, active.length - 6);
   const imageUserIdx: number[] = [];
   active.forEach((m, i) => {
     if (m.role === 'user' && (m.attachments || []).some((a) => a.type === 'image')) imageUserIdx.push(i);
@@ -187,10 +199,25 @@ export function buildChatMessages(
       messages.push(msg);
     } else if (m.role === 'assistant') {
       const msg: ChatMessage = { role: 'assistant', content: m.content || '' };
-      if (m.toolCalls?.length) msg.toolCalls = m.toolCalls;
+      if (m.toolCalls?.length) {
+        msg.toolCalls = i < olderCutoff
+          ? m.toolCalls.map((tc) => ({
+              ...tc,
+              // Old calls keep their name and a short hint, not the whole payload
+              // (a single write_file used to cost ~1k tokens on every later turn).
+              arguments: tc.arguments && tc.arguments.length > toolArgChars
+                ? `${tc.arguments.slice(0, toolArgChars)}… [trimmed ${tc.arguments.length - toolArgChars} chars]`
+                : tc.arguments,
+            }))
+          : m.toolCalls;
+      }
       messages.push(msg);
     } else if (m.role === 'tool') {
-      messages.push({ role: 'tool', content: m.content || '', toolCallId: m.toolCallId, name: m.name });
+      const raw = m.content || '';
+      const content = i < olderCutoff && raw.length > toolResultChars
+        ? `${raw.slice(0, toolResultChars)}\n… [${raw.length - toolResultChars} more characters trimmed from this older tool result]`
+        : raw;
+      messages.push({ role: 'tool', content, toolCallId: m.toolCallId, name: m.name });
     }
   });
   return { messages, omittedImages };

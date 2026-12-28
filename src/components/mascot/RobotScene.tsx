@@ -1,3 +1,4 @@
+import { BrandGlyph } from '../BrandGlyph';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { MascotSceneProps } from './HoloScene';
@@ -205,7 +206,7 @@ export default function RobotScene({ size = 220, interactive = true, className =
   if (failed) {
     return (
       <div className={`robot-scene is-fallback ${className}`.trim()} style={{ width: size, height: size }} aria-hidden="true">
-        <span className="robot-scene-fallback">🤖</span>
+        <BrandGlyph name="mark" size={Math.round(size * 0.46)} className="robot-scene-glyph" />
       </div>
     );
   }

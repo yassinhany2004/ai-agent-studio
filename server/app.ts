@@ -200,7 +200,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });
 
   // Defaults / seeds -----------------------------------------------------------
-  if (!await db.getSetting('language')) await db.setSetting('language', 'en');
+  if (!await db.getSetting('language')) await db.setSetting('language', 'ar');
   if (!await db.getSetting('user_name')) await db.setSetting('user_name', 'User');
   if (!await db.getSetting('cache_enabled')) await db.setSetting('cache_enabled', 'true');
   await seedPersonas(db);

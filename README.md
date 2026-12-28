@@ -20,6 +20,33 @@ DATABASE_URL=postgresql://user:pass@host/db?sslmode=require
 Optional: `AI_AGENT_STUDIO_DB_SCHEMA` keeps the tables in their own Postgres schema.
 Uploaded files, session workspaces and skill folders still live on the local disk either way.
 
+### Hosted agent browser (optional)
+
+The agent screen runs at a hosted browser service, not in this container: a headless
+Chromium here measured 431 MB idle against a 512 MB instance, so it does not fit.
+Set a provider key and the Screen tab turns on; leave it unset and the feature reports
+`not_configured` and stays out of the way.
+
+```
+SCREEN_BROWSER_PROVIDER=steel          # steel (default) or browserbase
+STEEL_API_KEY=...                      # Steel, project-scoped key
+BROWSERBASE_API_KEY=...                # only for the browserbase provider
+BROWSERBASE_PROJECT_ID=...             # only for the browserbase provider
+SCREEN_MAX_SESSION_MINUTES=12          # our own cap, below the plan's session limit
+SCREEN_MAX_CONCURRENT=3                # sessions open at once
+SCREEN_IDLE_GRACE_SECONDS=60           # keep a session this long after the last viewer leaves
+```
+
+Sessions are created on demand when someone opens an agent's screen, closed when the last
+viewer leaves or the cap is reached, and released at the provider. The share link is
+read-only: it subscribes to frames and never accepts input.
+
+### OpenAI-compatible providers from env
+
+`COARENA_API_KEY`, once set, is usable as an OpenAI-compatible provider at
+`https://coarena.ai/api/v1`; inside the terminal the Codex harness can use it through
+`OPENAI_BASE_URL` and `OPENAI_API_KEY`.
+
 ## Highlights
 
 ### Reverse-Engineering Lab (first-class feature)

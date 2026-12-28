@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import './sukoon/sukoon-vendored.css';
 import '@fontsource-variable/space-grotesk/index.css';
 import '@fontsource-variable/manrope/index.css';
 import '@fontsource-variable/cairo/index.css';

@@ -214,7 +214,7 @@ export function AgentsPage() {
 
       <div style={{ ...row, marginBottom: 14 }}>
         <span style={chip}>
-          {agents.length} {L('agents', 'وكيل')}
+          {agents.length} {agents.length === 1 ? L('agent', 'وكيل') : L('agents', 'وكلاء')}
         </span>
         <span style={chip}>
           {runningCount} {L('running now', 'قيد التشغيل الآن')}

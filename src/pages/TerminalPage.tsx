@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Plug, RotateCcw, ShieldAlert, SquareTerminal, X } from 'lucide-react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 import { useApp } from '../store';
 import { cx } from '../lib/format';
 
 /**
  * Terminal panel.
  *
- * A real PTY on the server, streamed over SSE. Commands typed here go through
- * the server's approval gate; anything it flags needs an explicit approval
- * before it reaches the shell. The panel re-attaches to a running session after
- * a reload because the server keeps the output buffer.
+ * A real PTY on the server rendered by xterm.js, so full-screen TUIs (OpenCode's
+ * provider picker, Codex's prompts) repaint in place instead of stacking frames.
+ * Keystrokes go straight to the PTY; commands typed into the box below go
+ * through the server's approval gate first.
  */
 
 const ANSI = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[()][A-Za-z0-9]/g;
 
-function stripAnsi(text: string): string {
-  return text.replace(ANSI, '').replace(/\r(?!\n)/g, '\n');
-}
+const KEYLESS = ['Anthropic (Claude Pro/Max)', 'OpenAI (ChatGPT Plus/Pro)', 'GitHub Copilot'];
 
 export function TerminalPage() {
   const lang = useApp((s) => s.lang);
@@ -26,67 +27,117 @@ export function TerminalPage() {
   const pushToast = useApp((s) => s.pushToast);
 
   const sessionId = activeSessionId || 'terminal-default';
-  const [output, setOutput] = useState('');
+  const hostRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const mirrorRef = useRef('');
   const [connected, setConnected] = useState(false);
   const [cwd, setCwd] = useState('');
   const [command, setCommand] = useState('');
   const [pending, setPending] = useState<{ command: string; reason?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [harness, setHarness] = useState<'codex' | 'opencode'>('codex');
-  const outRef = useRef<HTMLPreElement>(null);
+  const [mirror, setMirror] = useState('');
 
-  // What the harness prints when it wants a device code: a URL and a short code.
   const deviceAuth = useMemo(() => {
-    const tail = stripAnsi(output).slice(-4000);
+    const tail = mirror.slice(-4000);
     const url = /(https?:\/\/[^\s"'<>]+)/g.exec(tail)?.[1] || '';
     const code = /\b([A-Z0-9]{4,6}-[A-Z0-9]{4,8})\b/.exec(tail)?.[1] || '';
     return { url, code };
-  }, [output]);
+  }, [mirror]);
 
+  // xterm instance, PTY stream and keystrokes
   useEffect(() => {
-    let alive = true;
-    const open = async () => {
+    const host = hostRef.current;
+    if (!host) return;
+    const term = new Terminal({
+      convertEol: false,
+      cursorBlink: true,
+      fontSize: 12.5,
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      scrollback: 5000,
+      theme: { background: '#05070f', foreground: '#d7e2f7', cursor: '#8b74ff', selectionBackground: '#2a2f4a' },
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(host);
+    termRef.current = term;
+    const doFit = () => {
       try {
-        const res = await fetch('/api/terminal/open', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId }),
-        });
-        if (!res.ok) throw new Error(`open failed: ${res.status}`);
-        const info = await res.json();
-        if (alive) setCwd(info.cwd || '');
+        fit.fit();
       } catch {
-        if (alive) pushToast('error', L('Could not open a terminal', 'تعذّر فتح الطرفية'));
+        /* the host may be hidden for a frame */
       }
     };
-    void open();
+    doFit();
+    term.writeln(`\x1b[38;5;99mstudio\x1b[0m ${L('connecting to the shell…', 'جارٍ الاتصال بالصدفة…')}`);
+
+    const resize = () => {
+      doFit();
+      void fetch('/api/terminal/resize', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, cols: term.cols, rows: term.rows }),
+      }).catch(() => undefined);
+    };
+    window.addEventListener('resize', resize);
+    const observer = new ResizeObserver(() => resize());
+    observer.observe(host);
+
+    const dataDisposable = term.onData((data) => {
+      void fetch('/api/terminal/input', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, data }),
+      }).catch(() => undefined);
+    });
+
+    void fetch('/api/terminal/open', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((info) => {
+        setCwd(info.cwd || '');
+        setTimeout(resize, 250);
+      })
+      .catch(() => pushToast('error', L('Could not open a terminal', 'تعذّر فتح الطرفية')));
 
     const source = new EventSource(`/api/terminal/stream?sessionId=${encodeURIComponent(sessionId)}`);
     source.addEventListener('ready', () => setConnected(true));
     source.addEventListener('backlog', (event) => {
       const payload = JSON.parse((event as MessageEvent).data);
-      setOutput(stripAnsi(String(payload.data || '')));
+      const data = String(payload.data || '');
+      term.reset();
+      term.write(data);
+      mirrorRef.current = data.replace(ANSI, '');
+      setMirror(mirrorRef.current);
     });
     source.addEventListener('chunk', (event) => {
       const payload = JSON.parse((event as MessageEvent).data);
-      setOutput((prev) => (prev + stripAnsi(String(payload.data || ''))).slice(-120000));
+      const data = String(payload.data || '');
+      term.write(data);
+      mirrorRef.current = (mirrorRef.current + data.replace(ANSI, '')).slice(-20000);
+      setMirror(mirrorRef.current);
     });
     source.addEventListener('exit', () => {
       setConnected(false);
       source.close();
     });
     source.onerror = () => setConnected(false);
+
     return () => {
-      alive = false;
+      window.removeEventListener('resize', resize);
+      observer.disconnect();
+      dataDisposable.dispose();
       source.close();
+      term.dispose();
+      termRef.current = null;
     };
   }, [sessionId]);
-
-  useEffect(() => {
-    const el = outRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [output]);
 
   const run = useCallback(
     async (text: string, approved = false) => {
@@ -117,8 +168,19 @@ export function TerminalPage() {
     void run(text);
   };
 
-  const signInCommand = harness === 'codex' ? 'codex login --device-auth' : 'opencode auth login';
-  const startSignIn = () => void run(signInCommand);
+  const startSignIn = () => {
+    const cmd = harness === 'codex' ? 'codex login --device-auth' : 'opencode auth login';
+    // TUI harnesses draw nothing until they see a keypress.
+    void run(`${cmd}`);
+    setTimeout(() => {
+      void fetch('/api/terminal/input', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, data: '\r' }),
+      }).catch(() => undefined);
+    }, 1200);
+  };
 
   return (
     <div className="terminal-page">
@@ -129,8 +191,8 @@ export function TerminalPage() {
             <h1>{L('Terminal', 'الطرفية')}</h1>
             <p className="hint">
               {L(
-                'A real shell in this agent’s workspace. Commands that can destroy or publish ask first.',
-                'صدفة حقيقية داخل مساحة عمل هذا الوكيل. الأوامر التي قد تُتلف أو تنشر تطلب موافقة أولًا.',
+                'A real shell in this agent’s workspace. Commands that can destroy, publish or write outside it ask first.',
+                'صدفة حقيقية داخل مساحة عمل هذا الوكيل. الأوامر التي قد تُتلف أو تنشر أو تكتب خارجها تطلب موافقة أولًا.',
               )}
             </p>
           </div>
@@ -159,7 +221,6 @@ export function TerminalPage() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ sessionId }),
               });
-              setOutput('');
               window.location.reload();
             }}
             title={L('Restart the shell', 'إعادة تشغيل الصدفة')}
@@ -168,6 +229,19 @@ export function TerminalPage() {
           </button>
         </div>
       </header>
+
+      {harness === 'opencode' && (
+        <div className="terminal-keyless">
+          <strong>{L('Sign in without buying a key:', 'الدخول بدون شراء مفتاح:')}</strong>
+          <span>{KEYLESS.join(' · ')}</span>
+          <small>
+            {L(
+              'In the picker, those three use your existing account. OpenCode, OpenRouter, Vercel and the rest below them ask for an API key.',
+              'في القائمة، هذه الثلاثة تستخدم حسابك الحالي. OpenCode وOpenRouter وVercel وما بعدها تطلب مفتاح API.',
+            )}
+          </small>
+        </div>
+      )}
 
       {deviceAuth.code && (
         <div className="device-code" role="status">
@@ -183,9 +257,7 @@ export function TerminalPage() {
         </div>
       )}
 
-      <pre className="terminal-out" ref={outRef} dir="ltr">
-        {output || L('Starting the shell…', 'جارٍ تشغيل الصدفة…')}
-      </pre>
+      <div className="terminal-host" ref={hostRef} />
 
       {pending && (
         <div className="terminal-approval" role="alert">
@@ -215,7 +287,7 @@ export function TerminalPage() {
           onKeyDown={(e) => {
             if (e.key === 'Enter') submit();
           }}
-          placeholder={L('Type a command and press Enter', 'اكتب أمرًا واضغط Enter')}
+          placeholder={L('Type a command and press Enter (or type in the terminal above)', 'اكتب أمرًا واضغط Enter (أو اكتب في الطرفية أعلاه)')}
           spellCheck={false}
         />
         <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !command.trim()}>

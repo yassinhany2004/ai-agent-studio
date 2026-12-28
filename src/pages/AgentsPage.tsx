@@ -30,8 +30,8 @@ interface StepRow { seq: number; kind: string; title: string; detail: string; cr
 const card: React.CSSProperties = {
   background: 'var(--surface-1)',
   border: '1px solid var(--border)',
-  borderRadius: 14,
-  padding: 14,
+  borderRadius: 12,
+  padding: 10,
 };
 const dim: React.CSSProperties = { color: 'var(--text-dim)' };
 const row: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 };
@@ -172,7 +172,7 @@ export function AgentsPage() {
   const runningCount = Object.values(runs).flat().filter((r) => r.status === 'running').length;
 
   return (
-    <div style={{ maxWidth: 880, margin: '0 auto', padding: '20px 16px 90px' }}>
+    <div style={{ maxWidth: 1240, margin: '0 auto', padding: '10px 14px 60px' }}>
       <div style={{ ...row, justifyContent: 'space-between', marginBottom: 6 }}>
         <h1 style={{ fontSize: 24, fontWeight: 600, margin: 0 }}>{L('Agents', 'الوكلاء')}</h1>
         <button className="btn btn-outline btn-sm" onClick={() => void load()}>
@@ -229,7 +229,7 @@ export function AgentsPage() {
         </div>
       )}
 
-      <div style={{ display: 'grid', gap: 10 }}>
+      <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))' }}>
         {agents.map((a) => (
           <div key={a.id} style={card}>
             <div style={row}>

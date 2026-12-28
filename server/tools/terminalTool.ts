@@ -10,7 +10,7 @@ import type { AgentTool } from './types';
 import type { TerminalService } from '../terminal/service';
 
 const ANSI = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[()][A-Za-z0-9]/g;
-const MAX_OUTPUT = 7000;
+const MAX_OUTPUT = 2500;
 
 function stripAnsi(text: string): string {
   return text.replace(ANSI, '').replace(/\r/g, '');

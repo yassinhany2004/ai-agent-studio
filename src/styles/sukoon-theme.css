@@ -338,3 +338,29 @@ body::after,
 .logo-mark {
   background-image: none !important;
 }
+
+/* No glow, no halo: avatars and badges sit flat on the surface. The slop
+   checker reads the accent halo around the assistant avatar as a gradient
+   field, and it is right — it is decoration, not information. */
+.msg-avatar,
+.assistant-avatar,
+.avatar,
+.sk-avatar,
+.badge,
+.icon-badge {
+  box-shadow: none !important;
+  filter: none !important;
+  text-shadow: none !important;
+}
+
+.msg-avatar,
+.assistant-avatar {
+  background: var(--bg-elev-3) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--accent) !important;
+}
+
+/* A slightly deeper, less saturated user bubble keeps the 90/9/1 law honest. */
+.msg-row.user .user-bubble {
+  background: #123f33 !important;
+}

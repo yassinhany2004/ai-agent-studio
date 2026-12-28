@@ -43,8 +43,26 @@ function CodeBlock({ codeElement }: { codeElement: React.ReactElement<any> | nul
   );
 }
 
+/**
+ * Last line of defence: a model that leaks its tool-call protocol must never
+ * paint markup into a message, whatever the server did with it.
+ */
+const LEAK_MARKUP = /<\|\s*(DSML|tool_calls?|function|invoke|parameter)\s*\|?[^>]*>|<function\s*=[^>]*>|<\/function>/gi;
+
+function stripLeakMarkup(content: string): string {
+  if (!content || !LEAK_MARKUP.test(content)) return content;
+  return content
+    .replace(/<\|\s*DSML\s*\|\s*calls\s*>([\s\S]*?)(<\/\|\s*DSML\s*\|\s*calls\s*>|$)/gi, '')
+    .replace(/<\|\s*tool_calls?\s*\|>([\s\S]*?)(<\|\s*\/\s*tool_calls?\s*\|>|$)/gi, '')
+    .replace(/<function\s*=[^>]*>([\s\S]*?)(<\/function>|$)/gi, '')
+    .replace(LEAK_MARKUP, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export const Markdown = memo(function Markdown({ content }: { content: string }) {
   const t = useT();
+  const safeContent = stripLeakMarkup(content);
   return (
     <div className="markdown-body" dir="auto">
       <ReactMarkdown
@@ -88,7 +106,7 @@ export const Markdown = memo(function Markdown({ content }: { content: string })
           },
         }}
       >
-        {content || ''}
+        {safeContent || ''}
       </ReactMarkdown>
     </div>
   );

@@ -186,7 +186,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const terminalCreds = new TerminalCredentials(db, vault);
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
-  const tools = createToolRegistry({ skills, analyzer });
+  const tools = createToolRegistry({ skills, analyzer, terminal });
   const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp });
   const games = new GameService({ db, providers });
   const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });

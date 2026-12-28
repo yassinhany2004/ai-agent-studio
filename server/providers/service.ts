@@ -92,8 +92,8 @@ export class ProviderService {
     };
   }
 
-  async listProviders(): Promise<ProviderPublic[]> {
-    return (await this.db.listProviderRows()).map(toProviderPublic);
+  async listProviders(ownerId?: string | null): Promise<ProviderPublic[]> {
+    return (await this.db.listProviderRows(ownerId)).map(toProviderPublic);
   }
 
   async getProvider(id: string): Promise<ProviderPublic> {
@@ -102,7 +102,7 @@ export class ProviderService {
     return toProviderPublic(row);
   }
 
-  async createProvider(input: ProviderInput): Promise<ProviderPublic> {
+  async createProvider(input: ProviderInput & { ownerId?: string | null }): Promise<ProviderPublic> {
     const clean = this.validate(input);
     if (!clean.apiKey && clean.protocol !== 'openai') {
       throw badRequest('API key is required for this protocol.', 'API_KEY_REQUIRED', 'مفتاح API مطلوب لهذا البروتوكول.');

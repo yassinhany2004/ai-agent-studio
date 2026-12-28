@@ -1,22 +1,23 @@
 import { useEffect, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useApp } from '../store';
 import { AiMascot3D } from './AiMascot3D';
+import { BrandGlyph } from './BrandGlyph';
 
 const QUIPS: Record<'en' | 'ar', string[]> = {
   en: [
-    'Hi! I’m Robo, your studio buddy 🤖',
+    'Hi! I’m Robo, your studio buddy',
     'Click me — I do a little happy hop!',
-    'I promise I won’t break the layout again 😅',
+    'I promise I won’t break the layout again',
     'Try /web-design-engineer for a polished page.',
-    '3D, animated, and 100% powered by local magic ✨',
+    '3D, animated, and 100% powered by local magic',
   ],
   ar: [
-    'أهلاً! أنا روبو، صاحبك في الاستوديو 🤖',
+    'أهلاً! أنا روبو، صاحبك في الاستوديو',
     'دوس عليّا — هعمل نطة فرح!',
-    'أوعدك مش هخرّب الديزاين تاني 😅',
+    'أوعدك مش هخرّب الديزاين تاني',
     'جرّب /web-design-engineer لو عايز صفحة تجنّن.',
-    'ثلاثي الأبعاد ومتحرّك، وبسحر محلي ١٠٠٪ ✨',
+    'ثلاثي الأبعاد ومتحرّك، وبسحر محلي ١٠٠٪',
   ],
 };
 
@@ -62,7 +63,7 @@ export function MascotWidget() {
         title={lang === 'ar' ? 'روبو' : 'Robo'}
       >
         <span className="mascot-launcher-orb">
-          <Sparkles size={17} />
+          <BrandGlyph name="spark" size={17} />
         </span>
         <span className="mascot-launcher-label">Robo</span>
       </button>

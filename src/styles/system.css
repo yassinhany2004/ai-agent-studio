@@ -1,0 +1,249 @@
+/**
+ * The studio's design system layer.
+ *
+ * Everything below is tokens plus a small set of surface rules. It loads last,
+ * so it sets the baseline for every screen instead of patching individual
+ * components: one depth model, one radius scale, one type scale, one accent.
+ */
+
+:root {
+  --sys-radius-xs: 8px;
+  --sys-radius-sm: 11px;
+  --sys-radius-md: 15px;
+  --sys-radius-lg: 21px;
+  --sys-radius-xl: 28px;
+
+  --sys-space-1: 4px;
+  --sys-space-2: 8px;
+  --sys-space-3: 12px;
+  --sys-space-4: 18px;
+  --sys-space-5: 26px;
+  --sys-space-6: 38px;
+
+  --sys-shadow-1: 0 1px 2px rgba(3, 5, 14, 0.45), 0 10px 26px -16px rgba(5, 9, 28, 0.85);
+  --sys-shadow-2: 0 2px 8px rgba(3, 5, 14, 0.5), 0 28px 64px -32px rgba(6, 10, 34, 0.95);
+  --sys-shadow-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent), 0 18px 48px -26px color-mix(in srgb, var(--accent) 70%, transparent);
+
+  --sys-ease: cubic-bezier(0.22, 0.68, 0.24, 1);
+  --sys-font-display: 'Space Grotesk Variable', 'Cairo Variable', system-ui, sans-serif;
+  --sys-font-body: 'Manrope Variable', 'Cairo Variable', system-ui, sans-serif;
+}
+
+[data-theme='dark'] {
+  --bg: #070a14;
+  --surface-1: #0a0f1e;
+  --surface-2: #0e1527;
+  --surface-3: #131c31;
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.17);
+  --text: #eef1f9;
+  --text-dim: #97a1ba;
+}
+
+[data-theme='light'] {
+  --bg: #f5f7fc;
+  --surface-1: #ffffff;
+  --surface-2: #f7f9ff;
+  --surface-3: #eef2fb;
+  --border: rgba(16, 24, 48, 0.1);
+  --border-strong: rgba(16, 24, 48, 0.2);
+  --text: #101728;
+  --text-dim: #5a6684;
+}
+
+/* ---- shell ------------------------------------------------------------- */
+
+body {
+  font-family: var(--sys-font-body);
+  letter-spacing: -0.005em;
+}
+
+h1,
+h2,
+h3,
+.topbar-chat-title,
+.topbar-view-title,
+.hero-title,
+.settings-card h3 {
+  font-family: var(--sys-font-display);
+  letter-spacing: -0.018em;
+}
+
+[dir='rtl'] h1,
+[dir='rtl'] h2,
+[dir='rtl'] h3,
+[dir='rtl'] .topbar-chat-title,
+[dir='rtl'] .hero-title {
+  font-family: 'Cairo Variable', var(--sys-font-display);
+  letter-spacing: 0;
+}
+
+/* ---- top bar ----------------------------------------------------------- */
+
+.topbar {
+  height: 62px;
+  padding-inline: clamp(10px, 1.6vw, 20px);
+  gap: 10px;
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.topbar-chat-title {
+  font-size: 15.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(46vw, 520px);
+}
+
+.topbar-view-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.topbar-actions .icon-btn,
+.topbar-toggle {
+  border-radius: var(--sys-radius-sm);
+  border: 1px solid transparent;
+  transition: background 0.16s var(--sys-ease), border-color 0.16s var(--sys-ease), transform 0.16s var(--sys-ease);
+}
+
+.topbar-actions .icon-btn:hover,
+.topbar-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+/* ---- surfaces ---------------------------------------------------------- */
+
+.card,
+.settings-card,
+.mcp-item,
+.preset-card,
+.session-card {
+  border-radius: var(--sys-radius-lg);
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 96%, transparent), var(--surface-1));
+  box-shadow: var(--sys-shadow-1);
+}
+
+.settings-card {
+  padding: clamp(14px, 1.8vw, 22px);
+}
+
+.btn,
+.icon-btn {
+  border-radius: var(--sys-radius-sm);
+}
+
+.input,
+.select,
+textarea.input {
+  border-radius: var(--sys-radius-sm);
+}
+
+.input:focus-visible,
+.select:focus-visible,
+.composer-input:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* ---- composer ---------------------------------------------------------- */
+
+.composer-wrap {
+  padding-bottom: clamp(10px, 2vw, 20px);
+}
+
+.composer {
+  border-radius: var(--sys-radius-lg);
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 97%, transparent), color-mix(in srgb, var(--surface-1) 99%, transparent));
+  box-shadow: var(--sys-shadow-2);
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 46%, transparent);
+  box-shadow: var(--sys-shadow-2), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* ---- chat hero --------------------------------------------------------- */
+
+.hero-title {
+  font-size: clamp(26px, 3.4vw, 40px);
+  line-height: 1.08;
+  letter-spacing: -0.028em;
+}
+
+.hero-stage {
+  gap: clamp(10px, 1.6vw, 18px);
+}
+
+/* ---- status pill ------------------------------------------------------- */
+
+.status-pill {
+  border-radius: 999px;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+}
+
+/* ---- phone layout ------------------------------------------------------ */
+
+@media (max-width: 720px) {
+  .topbar {
+    height: 56px;
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .topbar .status-pill {
+    display: none;
+  }
+  .topbar-chat-title {
+    max-width: none;
+    font-size: 15px;
+  }
+  .topbar-actions {
+    gap: 4px;
+  }
+  .topbar-actions .icon-btn,
+  .topbar-toggle {
+    padding: 7px;
+  }
+  .composer {
+    border-radius: var(--sys-radius-md);
+  }
+  .settings-card,
+  .card {
+    border-radius: var(--sys-radius-md);
+  }
+  .hero-title {
+    font-size: 24px;
+  }
+}
+
+/* Motion stays out of the way for people who ask for that. */
+@media (prefers-reduced-motion: reduce) {
+  .topbar-actions .icon-btn,
+  .topbar-toggle {
+    transition: none;
+  }
+}

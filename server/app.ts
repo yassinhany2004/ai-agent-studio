@@ -261,6 +261,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get('/api/accounts', ah(async (req, res) => {
     await auth.listUsers(req, res);
   }));
+  app.delete('/api/accounts/:id', ah(async (req, res) => {
+    await auth.removeUser(req, res);
+  }));
 
   // ---------------------------------------------------------------------------
   // Helpers

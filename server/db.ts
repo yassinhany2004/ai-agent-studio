@@ -479,7 +479,7 @@ export class StudioDB {
     const rows = (ownerId
       ? await this.sql
           .prepare(
-            `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id AND (s.owner_id = ? OR ? IS NULL)) AS session_count
+            `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id AND (s.owner_id = ? OR ?::text IS NULL)) AS session_count
              FROM projects p WHERE p.owner_id = ? OR p.owner_id IS NULL ORDER BY p.is_default DESC, p.created_at ASC`,
           )
           .all(ownerId, ownerId, ownerId)
@@ -516,16 +516,29 @@ export class StudioDB {
     return { id: r.id, name: r.name, isDefault: !!r.is_default, createdAt: r.created_at, updatedAt: r.updated_at };
   }
 
-  async updateProject(id: string, name: string): Promise<ProjectPublic | null> {
-    await this.sql.prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?').run(name, Date.now(), id);
-    return await this.getProject(id);
+  async updateProject(id: string, name: string, ownerId?: string | null): Promise<ProjectPublic | null> {
+    if (ownerId) {
+      const current = await this.getProject(id, ownerId);
+      if (!current) return null;
+      await this.sql
+        .prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ? AND (owner_id = ? OR owner_id IS NULL)')
+        .run(name, Date.now(), id, ownerId);
+    } else {
+      await this.sql.prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?').run(name, Date.now(), id);
+    }
+    return await this.getProject(id, ownerId);
   }
 
-  async deleteProject(id: string): Promise<boolean> {
-    const project = await this.getProject(id);
+  async deleteProject(id: string, ownerId?: string | null): Promise<boolean> {
+    const project = await this.getProject(id, ownerId);
     if (!project || project.isDefault) return false;
-    await this.sql.prepare('DELETE FROM sessions WHERE project_id = ?').run(id);
-    await this.sql.prepare('DELETE FROM projects WHERE id = ?').run(id);
+    if (ownerId) {
+      await this.sql.prepare('DELETE FROM sessions WHERE project_id = ? AND (owner_id = ? OR owner_id IS NULL)').run(id, ownerId);
+      await this.sql.prepare('DELETE FROM projects WHERE id = ? AND (owner_id = ? OR owner_id IS NULL)').run(id, ownerId);
+    } else {
+      await this.sql.prepare('DELETE FROM sessions WHERE project_id = ?').run(id);
+      await this.sql.prepare('DELETE FROM projects WHERE id = ?').run(id);
+    }
     return true;
   }
 
@@ -619,7 +632,7 @@ export class StudioDB {
         .prepare(
           `SELECT DISTINCT s.* FROM sessions s
            LEFT JOIN messages m ON m.session_id = s.id
-           WHERE (s.title LIKE ? OR m.content LIKE ?) AND (? IS NULL OR s.owner_id = ? OR s.owner_id IS NULL)
+           WHERE (s.title LIKE ? OR m.content LIKE ?) AND (?::text IS NULL OR s.owner_id = ? OR s.owner_id IS NULL)
            ORDER BY s.updated_at DESC LIMIT 300`,
         )
         .all(like, like, ownerId || null, ownerId || null) as unknown as SessionRow[];

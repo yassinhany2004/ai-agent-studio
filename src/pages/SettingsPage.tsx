@@ -31,6 +31,7 @@ import {
   XCircle,
   Zap,
   UserPlus,
+  LogOut,
 } from 'lucide-react';
 import { api, apiErrorText } from '../api';
 import { useApp } from '../store';
@@ -63,6 +64,8 @@ function GeneralTab() {
   const setTheme = useApp((s) => s.setTheme);
   const setShortcutsOpen = useApp((s) => s.setShortcutsOpen);
   const pushToast = useApp((s) => s.pushToast);
+  const auth = useApp((s) => s.auth);
+  const logout = useApp((s) => s.logout);
 
   const [userName, setUserName] = useState(settings?.userName || '');
   const [savingName, setSavingName] = useState(false);
@@ -187,6 +190,26 @@ function GeneralTab() {
         <button type="button" className="btn btn-outline btn-sm" onClick={() => setShortcutsOpen(true)}>
           <Keyboard size={15} /> {t('settings.general.shortcuts')}
         </button>
+      </section>
+
+      <section className="card settings-card">
+        <h2 className="settings-card-title">
+          <LogOut size={17} /> {t('settings.account.title')}
+        </h2>
+        <div className="row-inline" style={{ gap: 8, flexWrap: 'wrap' }}>
+          {auth.user ? (
+            <>
+              <strong>{auth.user.email}</strong>
+              {auth.user.isOwner && <span className="pill-soft">{t('settings.accounts.admin')}</span>}
+            </>
+          ) : (
+            <span className="pill-warn">{t('settings.account.legacy')}</span>
+          )}
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => void logout()}>
+            <LogOut size={14} /> {t('settings.account.signOut')}
+          </button>
+        </div>
+        <small className="hint">{t('settings.account.hint')}</small>
       </section>
     </div>
   );
@@ -774,6 +797,28 @@ function AccountsSection() {
   const [days, setDays] = useState('7');
 
   const isAdmin = !!auth.user?.isOwner;
+  const confirm = useApp((s) => s.confirm);
+
+  const removeAccount = async (u: AuthUser) => {
+    const ok = await confirm({
+      title: t('common.confirmDeleteTitle'),
+      message: t('settings.accounts.confirmRemove', { email: u.email }),
+      confirmLabel: t('settings.accounts.remove'),
+      cancelLabel: t('common.cancel'),
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api.removeAccount(u.id);
+      pushToast('success', t('settings.accounts.removed'));
+      await refresh();
+    } catch (err) {
+      pushToast('error', apiErrorText(err, lang));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const refresh = async () => {
     if (!isAdmin) return;
@@ -882,6 +927,11 @@ function AccountsSection() {
             <strong>{u.name || u.email}</strong>
             <span className="muted">{u.email}</span>
             {u.isOwner && <span className="pill-soft">{t('settings.accounts.admin')}</span>}
+            {!u.isOwner && (
+              <button type="button" className="btn btn-ghost btn-sm danger-text" onClick={() => void removeAccount(u)} disabled={busy}>
+                <Trash2 size={14} /> {t('settings.accounts.remove')}
+              </button>
+            )}
           </li>
         ))}
       </ul>

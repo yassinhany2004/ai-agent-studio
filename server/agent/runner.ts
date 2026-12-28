@@ -481,12 +481,14 @@ export class AgentRunner {
 
         let result: ChatResult;
         try {
-          result = await this.callStreaming(run, provider.id, model.model_id, request, {
-            system: context.system,
-            messages: context.messages,
-            tools: toolSchemas,
-            model,
-          });
+          result = await this.callWithRateLimitRetry(run, () =>
+            this.callStreaming(run, provider.id, model.model_id, request, {
+              system: context.system,
+              messages: context.messages,
+              tools: toolSchemas,
+              model,
+            }),
+          );
         } catch (err) {
           if ((err instanceof ProviderError && err.code === 'ABORTED') || run.controller.signal.aborted) {
             status = run.stopReason === 'budget' ? 'budget' : 'stopped';
@@ -673,6 +675,38 @@ export class AgentRunner {
         estimated,
       }),
     };
+  }
+
+  /**
+   * Provider rate limits are temporary: retry with backoff and keep the chat in a
+   * calm "retrying in Ns" state instead of showing the user a red error wall.
+   * A real error only surfaces once the retries are exhausted.
+   */
+  private async callWithRateLimitRetry<T>(run: ActiveRun, fn: () => Promise<T>): Promise<T> {
+    const maxAttempts = 4;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        const info = this.providerErrorInfo(err);
+        const signal = run.controller.signal;
+        if (info.code !== 'RATE_LIMIT' || attempt >= maxAttempts || signal.aborted) throw err;
+        const hinted = /(?:try again in|retry after)\s*(\d+)\s*s/i.exec(String((err as any)?.message || ''));
+        const base = hinted ? Number(hinted[1]) * 1000 : Math.min(30_000, 2_000 * 2 ** (attempt - 1));
+        const waitMs = Math.max(1_000, Math.min(45_000, base));
+        await this.emit(run, 'status', { state: 'retrying', label: String(Math.ceil(waitMs / 1000)), attempt });
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, waitMs);
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          if (signal.aborted) onAbort();
+          else signal.addEventListener('abort', onAbort, { once: true });
+        });
+        if (signal.aborted) throw err;
+      }
+    }
   }
 
   private async callStreaming(

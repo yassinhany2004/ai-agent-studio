@@ -564,11 +564,13 @@ export function writeExampleFiles(projectDir: string): void {
  * own setting so it lands once and never overwrites edits made in the UI.
  */
 export async function seedOwnerPersona(db: StudioDB): Promise<void> {
-  if (await db.getSetting('seed_personas_v4') === 'done') return;
+  if (await db.getSetting('seed_personas_v5') === 'done') return;
   for (const p of ZEUS_PERSONAS) {
     // Built in but editable: the first insert creates it, later deploys refresh
     // the text so a wording change actually reaches the app.
     if (await db.getPersonaRow(p.id)) {
+      // An edit made in the UI wins over the shipped text, permanently.
+      if (await db.getSetting(`persona_user_edited:${p.id}`)) continue;
       await db.updatePersona(p.id, {
         name: p.name,
         avatar: p.avatar,
@@ -596,5 +598,5 @@ export async function seedOwnerPersona(db: StudioDB): Promise<void> {
       });
     }
   }
-  await db.setSetting('seed_personas_v4', 'done');
+  await db.setSetting('seed_personas_v5', 'done');
 }

@@ -2595,6 +2595,16 @@ code {
   word-break: break-word;
 }
 
+/* Tool arguments are LTR JSON. Inside an RTL thread a scroll container opens
+   scrolled to its right edge, so the payload loses its left side; pin the
+   direction, the scroll origin and the alignment. */
+.tool-args {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
 .tool-output.is-error {
   color: var(--danger);
   border-color: rgba(251, 113, 133, 0.3);

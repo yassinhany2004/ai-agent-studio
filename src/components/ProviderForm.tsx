@@ -5,6 +5,7 @@ import { api, apiErrorText } from '../api';
 import { useApp } from '../store';
 import { cx } from '../lib/format';
 import { PROTOCOL_DEFAULT_BASE, PROTOCOL_LABELS, type Protocol, type ProviderPublic, type TestConnectionResult } from '../../shared/types';
+import { PROVIDER_PRESETS, type ProviderPreset } from '../../shared/providers';
 
 export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic; onClose: () => void }) {
   const t = useApp((s) => s.t);
@@ -14,6 +15,10 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
   const refreshModels = useApp((s) => s.refreshModels);
 
   const editing = !!provider;
+  const [presetId, setPresetId] = useState<string>(() => {
+    const match = PROVIDER_PRESETS.find((p) => p.protocol === (provider?.protocol || 'openai') && p.baseUrl && p.baseUrl === provider?.baseUrl);
+    return match ? match.id : 'custom';
+  });
   const [name, setName] = useState(provider?.name || '');
   const [protocol, setProtocol] = useState<Protocol>(provider?.protocol || 'openai');
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl || PROTOCOL_DEFAULT_BASE.openai);
@@ -24,6 +29,15 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const applyPreset = (preset: ProviderPreset) => {
+    setPresetId(preset.id);
+    setProtocol(preset.protocol);
+    if (!name.trim() || PROVIDER_PRESETS.some((p) => p.name === name.trim())) setName(preset.name);
+    setBaseUrl(preset.baseUrl || PROTOCOL_DEFAULT_BASE[preset.protocol]);
+    setTestResult(null);
+    setError(null);
+  };
 
   const onProtocolChange = (next: Protocol) => {
     setProtocol(next);
@@ -124,6 +138,27 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
         </>
       }
     >
+      {!editing && (
+        <div className="preset-block">
+          <div className="preset-label">{t('settings.providers.choosePreset')}</div>
+          <div className="preset-grid">
+            {PROVIDER_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className={cx('preset-card', presetId === preset.id && 'active')}
+                onClick={() => applyPreset(preset)}
+                title={lang === 'ar' ? preset.blurb.ar : preset.blurb.en}
+              >
+                <strong>{lang === 'ar' ? preset.nameAr : preset.name}</strong>
+                <small>{PROTOCOL_LABELS[preset.protocol]}</small>
+              </button>
+            ))}
+          </div>
+          <small className="hint">{t('settings.providers.presetHint')}</small>
+        </div>
+      )}
+
       <div className="form-grid">
         <label className="field">
           <span>{t('settings.providers.name')}</span>

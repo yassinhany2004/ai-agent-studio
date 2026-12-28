@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { useApp, type View } from './store';
 import { Sidebar } from './components/Sidebar';
@@ -12,15 +12,18 @@ import { Toasts, ConfirmHost } from './components/Toasts';
 import { LockScreen } from './components/LockScreen';
 import { AboutModal, BrandCredit } from './components/BrandCredit';
 import { ChatPage } from './pages/ChatPage';
-import { TerminalPage } from './pages/TerminalPage';
-import { AgentsPage } from './pages/AgentsPage';
-import { ReLabPage } from './pages/ReLabPage';
-import { SkillsPage } from './pages/SkillsPage';
-import { PersonasPage } from './pages/PersonasPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { UsagePage } from './pages/UsagePage';
-import { GamesPage } from './pages/GamesPage';
-import { ScreenPilotPage } from './pages/ScreenPilotPage';
+/* The chat is the first screen, so it ships eagerly. Every other view is split
+   into its own chunk: a phone should not download and parse the terminal, the
+   games and the RE lab before it can show a conversation. */
+const TerminalPage = lazy(() => import('./pages/TerminalPage').then((m) => ({ default: m.TerminalPage })));
+const AgentsPage = lazy(() => import('./pages/AgentsPage').then((m) => ({ default: m.AgentsPage })));
+const ReLabPage = lazy(() => import('./pages/ReLabPage').then((m) => ({ default: m.ReLabPage })));
+const SkillsPage = lazy(() => import('./pages/SkillsPage').then((m) => ({ default: m.SkillsPage })));
+const PersonasPage = lazy(() => import('./pages/PersonasPage').then((m) => ({ default: m.PersonasPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const UsagePage = lazy(() => import('./pages/UsagePage').then((m) => ({ default: m.UsagePage })));
+const GamesPage = lazy(() => import('./pages/GamesPage').then((m) => ({ default: m.GamesPage })));
+const ScreenPilotPage = lazy(() => import('./pages/ScreenPilotPage').then((m) => ({ default: m.ScreenPilotPage })));
 import { cx } from './lib/format';
 import { applyAppearance } from './lib/appearance';
 
@@ -232,15 +235,17 @@ export function App() {
           <div className="app-content">
             <main className="app-view" key={view}>
               {view === 'chat' && <ChatPage />}
-              {view === 'agents' && <AgentsPage />}
-              {view === 'terminal' && <TerminalPage />}
-              {view === 're' && <ReLabPage />}
-              {view === 'skills' && <SkillsPage />}
-              {view === 'personas' && <PersonasPage />}
-              {view === 'games' && <GamesPage />}
-              {view === 'pilot' && <ScreenPilotPage />}
-              {view === 'usage' && <UsagePage />}
-              {view === 'settings' && <SettingsPage />}
+              <Suspense fallback={<div className="view-loading" role="status" aria-live="polite">…</div>}>
+                {view === 'agents' && <AgentsPage />}
+                {view === 'terminal' && <TerminalPage />}
+                {view === 're' && <ReLabPage />}
+                {view === 'skills' && <SkillsPage />}
+                {view === 'personas' && <PersonasPage />}
+                {view === 'games' && <GamesPage />}
+                {view === 'pilot' && <ScreenPilotPage />}
+                {view === 'usage' && <UsagePage />}
+                {view === 'settings' && <SettingsPage />}
+              </Suspense>
             </main>
             {view === 'chat' && liveOpen && (
               <>

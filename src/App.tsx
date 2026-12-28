@@ -277,7 +277,7 @@ export function App() {
         <AboutModal />
         <Toasts />
         <ConfirmHost />
-        {view !== 'chat' && view !== 'pilot' && appearance.character3d && <MascotWidget />}
+        {view !== 'chat' && view !== 'pilot' && view !== 'terminal' && appearance.character3d && <MascotWidget />}
       </div>
     </>
   );

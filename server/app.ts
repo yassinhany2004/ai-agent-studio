@@ -759,6 +759,54 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   );
 
   app.get(
+    '/api/agents/:id/projects',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      res.json(await agents.projects(owner, req.params.id));
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/projects',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.joinProject(owner, req.params.id, String(req.body?.projectId ?? ''), String(req.body?.branch ?? ''));
+      res.status(201).json({ ok: true });
+    }),
+  );
+
+  app.delete(
+    '/api/agents/:id/projects/:projectId',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.leaveProject(owner, req.params.id, req.params.projectId);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/projects/:projectId/lock',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      res.json(await agents.lock(owner, req.params.id, req.params.projectId, String(req.body?.path ?? '')));
+    }),
+  );
+
+  app.delete(
+    '/api/agents/:id/projects/:projectId/lock',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.unlock(owner, req.params.id, req.params.projectId);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.get(
     '/api/agents/:id/runs',
     ah(async (req, res) => {
       const owner = termOwner(req);

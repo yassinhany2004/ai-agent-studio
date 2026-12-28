@@ -176,6 +176,7 @@ export const api = {
     request<{ invite: InvitePublic }>('/api/invites', { method: 'POST', body: JSON.stringify(body) }),
   revokeInvite: (code: string) => request<{ ok: boolean }>(`/api/invites/${encodeURIComponent(code)}`, { method: 'DELETE' }),
   listAccounts: () => request<{ users: Array<AuthUser & { createdAt: number }> }>('/api/accounts'),
+  removeAccount: (id: string) => request<{ ok: boolean }>(`/api/accounts/${enc(id)}`, { method: 'DELETE' }),
   logout: () => request<{ ok: boolean; status: AuthStatus }>('/api/auth/logout', { method: 'POST' }),
 
   // ---- Game Arena ---------------------------------------------------------

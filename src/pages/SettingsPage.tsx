@@ -1031,16 +1031,6 @@ function AppearanceTab() {
             {L('The three.js scene behind the interface. Falls back to the flat backdrop when WebGL is unavailable.', 'مشهد three.js خلف الواجهة. يعود للخلفية المسطحة عند غياب WebGL.')}
           </small>
         </label>
-
-        <label className="appearance-field toggle-row">
-          <span className="appearance-label">{L('3D character', 'الشخصية ثلاثية الأبعاد')}</span>
-          <input
-            type="checkbox"
-            checked={appearance.character3d}
-            onChange={(e) => void setAppearance({ character3d: e.target.checked })}
-          />
-          <small className="hint">{L('Show the companion character on pages other than chat.', 'إظهار الشخصية في الصفحات غير المحادثة.')}</small>
-        </label>
       </div>
     </section>
   );

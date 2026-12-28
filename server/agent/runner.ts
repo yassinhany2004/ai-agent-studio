@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { AppConfig } from '../config';
+import { extractLeakedToolCalls, stripTitleArtifacts } from './leakedToolCalls';
 import { MODEL_OUTPUT_CAP } from '../config';
 import type { ModelRow, ProviderRow, StudioDB } from '../db';
 import type { EventBus } from '../events';
@@ -118,7 +119,7 @@ export function sanitizeArgsForEvent(args: Record<string, any>, maxString = 2500
 }
 
 function cleanGeneratedTitle(raw: string): string {
-  let t = String(raw || '')
+  let t = stripTitleArtifacts(String(raw || ''))
     .split('\n')
     .map((l) => l.trim())
     .find((l) => l.length > 0) || '';
@@ -757,8 +758,21 @@ export class AgentRunner {
         arguments: c.arguments || '{}',
       }))
       .filter((c) => !!c.name);
+    // Some models leak their tool-call protocol into the visible text. Parse it
+    // here so the user gets a real tool card instead of markup in the bubble.
+    const leaked = extractLeakedToolCalls(text);
+    const finalText = leaked.text;
+    if (leaked.calls.length) {
+      for (const call of leaked.calls) {
+        toolCalls.push({
+          id: `call_leak_${crypto.randomUUID().slice(0, 8)}`,
+          name: call.name,
+          arguments: call.arguments,
+        });
+      }
+    }
     const raw: ChatResult = {
-      text,
+      text: finalText,
       toolCalls,
       usage: computeUsage({ promptTokens: 0, completionTokens: 0, estimated: true }),
       finishReason,

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { MemoryStick, ShieldCheck } from 'lucide-react';
 import { Modal } from './Modal';
+import { BrandGlyph, glyphForAvatar } from './BrandGlyph';
 import { useApp, useActiveSession } from '../store';
 import { DEFAULT_TOKEN_BUDGET } from '../../shared/constants';
 import { formatTokens } from '../lib/format';
@@ -121,7 +122,7 @@ export function SessionSettingsModal() {
           <select className="select" value={personaId} onChange={(e) => setPersonaId(e.target.value)} disabled={running}>
             {personas.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.avatar} {p.name}
+                <BrandGlyph name={glyphForAvatar(p.avatar)} size={14} /> {p.name}
               </option>
             ))}
           </select>

@@ -1,5 +1,5 @@
 import { openSqlDriver, type SqlDialect, type SqlDriver } from './sql';
-import { POSTGRES_SCHEMA, SQLITE_SCHEMA } from './schema';
+import { MCP_SCHEMA, POSTGRES_SCHEMA, SQLITE_SCHEMA } from './schema';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -290,6 +290,7 @@ export class StudioDB {
 
   async migrate(): Promise<void> {
     await this.sql.exec(this.dialect === 'postgres' ? POSTGRES_SCHEMA : SQLITE_SCHEMA);
+    await this.sql.exec(MCP_SCHEMA);
     await this.ensureOwnershipColumns();
     await this.ensureBigIntTimestamps();
     const now = Date.now();

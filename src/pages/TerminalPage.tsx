@@ -32,6 +32,7 @@ export function TerminalPage() {
   const [command, setCommand] = useState('');
   const [pending, setPending] = useState<{ command: string; reason?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [harness, setHarness] = useState<'codex' | 'opencode'>('codex');
   const outRef = useRef<HTMLPreElement>(null);
 
   // What the harness prints when it wants a device code: a URL and a short code.
@@ -116,7 +117,8 @@ export function TerminalPage() {
     void run(text);
   };
 
-  const startCodexLogin = () => void run('codex login --device-auth');
+  const signInCommand = harness === 'codex' ? 'codex login --device-auth' : 'opencode auth login';
+  const startSignIn = () => void run(signInCommand);
 
   return (
     <div className="terminal-page">
@@ -135,8 +137,17 @@ export function TerminalPage() {
         </div>
         <div className="terminal-head-actions">
           <span className={cx('terminal-status', connected ? 'ok' : 'off')}>{connected ? L('connected', 'متصل') : L('offline', 'غير متصل')}</span>
-          <button type="button" className="btn btn-outline btn-sm" onClick={startCodexLogin} disabled={!connected || busy}>
-            <Plug size={14} /> {L('Codex sign-in', 'تسجيل دخول Codex')}
+          <select
+            className="select terminal-harness"
+            value={harness}
+            onChange={(e) => setHarness(e.target.value as 'codex' | 'opencode')}
+            aria-label={L('Harness', 'الأداة')}
+          >
+            <option value="codex">Codex CLI</option>
+            <option value="opencode">OpenCode</option>
+          </select>
+          <button type="button" className="btn btn-outline btn-sm" onClick={startSignIn} disabled={!connected || busy}>
+            <Plug size={14} /> {L('Sign in', 'تسجيل الدخول')}
           </button>
           <button
             type="button"
@@ -161,7 +172,7 @@ export function TerminalPage() {
       {deviceAuth.code && (
         <div className="device-code" role="status">
           <div>
-            <span className="device-code-label">{L('Codex device code', 'رمز جهاز Codex')}</span>
+            <span className="device-code-label">{harness === 'codex' ? L('Codex device code', 'رمز جهاز Codex') : L('OpenCode sign-in code', 'رمز دخول OpenCode')}</span>
             <strong className="device-code-value">{deviceAuth.code}</strong>
           </div>
           {deviceAuth.url && (

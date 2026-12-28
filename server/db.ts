@@ -291,6 +291,7 @@ export class StudioDB {
   async migrate(): Promise<void> {
     await this.sql.exec(this.dialect === 'postgres' ? POSTGRES_SCHEMA : SQLITE_SCHEMA);
     await this.ensureOwnershipColumns();
+    await this.ensureBigIntTimestamps();
     const now = Date.now();
     const existing = await this.sql.prepare('SELECT id FROM projects WHERE id = ?').get(DEFAULT_PROJECT_ID);
     if (!existing) {
@@ -1129,6 +1130,28 @@ export class StudioDB {
       hits: Number(row?.hits || 0),
       enabled: (await this.getSetting('cache_enabled')) !== 'false',
     };
+  }
+
+  /** Epoch-millisecond columns must be BIGINT on Postgres. */
+  private async ensureBigIntTimestamps(): Promise<void> {
+    if (this.dialect !== 'postgres') return;
+    const targets: Array<[string, string]> = [
+      ['users', 'created_at'],
+      ['users', 'updated_at'],
+      ['invites', 'created_at'],
+      ['invites', 'expires_at'],
+      ['invites', 'used_at'],
+      ['auth_sessions', 'created_at'],
+      ['auth_sessions', 'expires_at'],
+      ['auth_sessions', 'last_seen'],
+    ];
+    for (const [table, column] of targets) {
+      try {
+        await this.sql.exec(`ALTER TABLE ${table} ALTER COLUMN ${column} TYPE BIGINT`);
+      } catch {
+        /* table not created yet, or already BIGINT */
+      }
+    }
   }
 
   /** Adds owner_id to stores created before accounts existed. */

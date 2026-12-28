@@ -9,6 +9,7 @@ import { StudioDB, DEFAULT_PROJECT_ID, type ModelRow } from './db';
 import { Vault, maskSecret } from './crypto';
 import { EventBus } from './events';
 import { ProviderService } from './providers/service';
+import { McpService } from './mcp/service';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
 import { createToolRegistry } from './tools';
@@ -176,10 +177,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const vault = new Vault(config.dataDir, config.masterKey);
   const bus = new EventBus(db);
   const providers = new ProviderService(db, vault);
+  const mcp = new McpService(db);
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
   const tools = createToolRegistry({ skills, analyzer });
-  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config });
+  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp });
   const games = new GameService({ db, providers });
   const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });
 
@@ -636,6 +638,69 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         allowActions: body.allowActions !== false,
       };
       const result = await planScreenPilot({ db, providers }, payload, (pref) => games.pickModel(pref));
+      res.json(result);
+    }),
+  );
+
+  // ---- MCP servers -------------------------------------------------------
+  app.get('/api/mcp/servers', async (req, res) => {
+    res.json(await mcp.list(ownerFilter(req)));
+  });
+
+  app.post(
+    '/api/mcp/servers',
+    ah(async (req, res) => {
+      const body = req.body || {};
+      const server = await mcp.create({
+        name: String(body.name ?? ''),
+        transport: body.transport === 'stdio' ? 'stdio' : 'http',
+        url: typeof body.url === 'string' ? body.url : '',
+        command: typeof body.command === 'string' ? body.command : '',
+        args: Array.isArray(body.args) ? body.args.map((a: any) => String(a)) : [],
+        env: body.env && typeof body.env === 'object' ? body.env : {},
+        ownerId: req.auth?.userId ?? null,
+      });
+      res.status(201).json(server);
+    }),
+  );
+
+  app.patch(
+    '/api/mcp/servers/:id',
+    ah(async (req, res) => {
+      const body = req.body || {};
+      res.json(
+        await mcp.update(req.params.id, {
+          name: body.name,
+          url: body.url,
+          command: body.command,
+          enabled: body.enabled,
+          args: Array.isArray(body.args) ? body.args.map((a: any) => String(a)) : undefined,
+          env: body.env && typeof body.env === 'object' ? body.env : undefined,
+        }),
+      );
+    }),
+  );
+
+  app.delete(
+    '/api/mcp/servers/:id',
+    ah(async (req, res) => {
+      await mcp.remove(req.params.id);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/mcp/servers/:id/sync',
+    ah(async (req, res) => {
+      res.json(await mcp.sync(req.params.id));
+    }),
+  );
+
+  app.post(
+    '/api/mcp/servers/:id/call',
+    ah(async (req, res) => {
+      const body = req.body || {};
+      const result = await mcp.callTool(req.params.id, String(body.tool ?? ''), body.arguments && typeof body.arguments === 'object' ? body.arguments : {});
       res.json(result);
     }),
   );

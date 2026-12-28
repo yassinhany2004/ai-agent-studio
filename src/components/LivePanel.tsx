@@ -26,6 +26,7 @@ import {
   Sparkles,
   SquareTerminal,
   Wrench,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useApp, useActiveSession } from '../store';
@@ -438,6 +439,7 @@ export function LivePanel() {
   const liveConnected = useApp((s) => s.liveConnected);
   const rightTab = useApp((s) => s.rightTab);
   const setRightTab = useApp((s) => s.setRightTab);
+  const setLiveOpen = useApp((s) => s.setLiveOpen);
   const startReplay = useApp((s) => s.startReplay);
   const replaySetIndex = useApp((s) => s.replaySetIndex);
   const replaySetPlaying = useApp((s) => s.replaySetPlaying);
@@ -504,6 +506,15 @@ export function LivePanel() {
         </button>
         <button type="button" role="tab" aria-selected={rightTab === 'files'} className={cx('right-tab', rightTab === 'files' && 'active')} onClick={() => setRightTab('files')}>
           <FolderOpen size={15} /> {t('live.tab.files')}
+        </button>
+        <button
+          type="button"
+          className="right-close-mobile"
+          onClick={() => setLiveOpen(false)}
+          aria-label={t('common.close')}
+          title={t('common.close')}
+        >
+          <X size={16} />
         </button>
       </div>
 

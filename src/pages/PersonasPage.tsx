@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { api, apiErrorText } from '../api';
+import { BrandGlyph } from '../components/BrandGlyph';
 import { useApp } from '../store';
 import { cx } from '../lib/format';
 import type { Language, PermissionLevel, PersonaInput, PersonaPublic, ToolKind, ToolPermissions } from '../../shared/types';
@@ -347,7 +348,7 @@ function PersonaCard({
     <div className="persona-card">
       <div className="persona-card-top">
         <div className="persona-avatar-lg" aria-hidden>
-          {persona.avatar || '🤖'}
+          {persona.avatar ? persona.avatar : <BrandGlyph name="mark" size={30} />}
         </div>
         <div className="persona-card-title">
           <h3>{persona.name}</h3>

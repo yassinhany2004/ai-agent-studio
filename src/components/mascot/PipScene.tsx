@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { createStage } from './stage';
+import { BrandGlyph } from '../BrandGlyph';
 
 export interface MascotSceneProps {
   size?: number;
@@ -322,7 +323,7 @@ export default function PipScene({ size = 220, interactive = true, className = '
       role="img"
       aria-label="Friendly expressive AI companion mascot"
     >
-      {failed && <span className="mascot3d-emoji">🤖</span>}
+      {failed && <BrandGlyph name="mark" size={Math.round(size * 0.46)} className="mascot3d-glyph" />}
     </div>
   );
 }

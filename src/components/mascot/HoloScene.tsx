@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { createStage } from './stage';
+import { BrandGlyph } from '../BrandGlyph';
 
 export interface MascotSceneProps {
   size?: number;
@@ -274,7 +275,7 @@ export default function HoloScene({ size = 220, interactive = true, className = 
       role="img"
       aria-label="Holographic AI assistant mascot"
     >
-      {failed && <span className="mascot3d-emoji">🛰️</span>}
+      {failed && <BrandGlyph name="spark" size={Math.round(size * 0.46)} className="mascot3d-glyph" />}
     </div>
   );
 }

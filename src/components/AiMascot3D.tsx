@@ -1,4 +1,5 @@
 import { Component, Suspense, lazy, type ComponentType, type ReactNode } from 'react';
+import { BrandGlyph } from './BrandGlyph';
 import type { MascotSceneProps } from './mascot/HoloScene';
 
 export type MascotVariant = 'pip' | 'holo' | 'classic';
@@ -26,7 +27,7 @@ function EmojiFallback({ size, className }: { size: number; className: string })
       role="img"
       aria-label="Friendly AI robot mascot"
     >
-      <span className="mascot3d-emoji">🤖</span>
+      <BrandGlyph name="mark" size={Math.round(size * 0.46)} className="mascot3d-glyph" />
     </div>
   );
 }

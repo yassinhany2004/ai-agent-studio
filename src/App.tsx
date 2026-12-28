@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { useApp, type View } from './store';
-import { BackgroundFX } from './components/BackgroundFX';
+import { BackgroundFX, type BgMood } from './components/BackgroundFX';
 import { AiMascot3D } from './components/AiMascot3D';
 import { MascotWidget } from './components/MascotWidget';
 import { Sidebar } from './components/Sidebar';
@@ -23,6 +23,14 @@ import { UsagePage } from './pages/UsagePage';
 import { GamesPage } from './pages/GamesPage';
 import { ScreenPilotPage } from './pages/ScreenPilotPage';
 import { cx } from './lib/format';
+
+/** Which atmosphere each view lives in. */
+function moodForView(view: View): BgMood {
+  if (view === 're') return 'nebula';
+  if (view === 'games' || view === 'pilot') return 'ember';
+  if (view === 'settings' || view === 'usage') return 'grid';
+  return 'aurora';
+}
 
 const VIEW_ORDER: View[] = ['chat', 're', 'skills', 'personas', 'games', 'pilot', 'usage', 'settings'];
 
@@ -182,7 +190,7 @@ export function App() {
   if (locked) {
     return (
       <>
-        <BackgroundFX theme={theme} />
+        <BackgroundFX theme={theme} mood="aurora" />
         <LockScreen />
         <Toasts />
       </>
@@ -192,7 +200,7 @@ export function App() {
   if (!booted || (bootError && !useApp.getState().settings)) {
     return (
       <>
-        <BackgroundFX theme={theme} />
+        <BackgroundFX theme={theme} mood={booted ? 'grid' : 'aurora'} />
         <Splash error={booted ? bootError : null} onRetry={() => void boot()} />
       </>
     );
@@ -200,7 +208,7 @@ export function App() {
 
   return (
     <>
-      <BackgroundFX theme={theme} />
+      <BackgroundFX theme={theme} mood={moodForView(view)} />
       <div className={cx('app-shell', sidebarCollapsed && 'is-collapsed', view === 'chat' && 'view-chat', view === 'chat' && liveOpen && 'live-open')}>
         <Sidebar />
         <div className="app-main">

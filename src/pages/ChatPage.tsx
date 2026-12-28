@@ -29,6 +29,7 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
+import { BrandGlyph } from '../components/BrandGlyph';
 import { useApp, useActiveSession, selectActiveSession } from '../store';
 import type { I18nKey } from '../i18n';
 import { ApprovalCard } from '../components/ApprovalCard';
@@ -371,7 +372,9 @@ function PersonaMenu() {
         title={disabled ? t('chat.activeRun') : t('chat.personaMenu')}
         aria-expanded={open}
       >
-        <span className="persona-avatar">{current?.avatar || '🤖'}</span>
+        <span className="persona-avatar">
+          {current?.avatar ? current.avatar : <BrandGlyph name="mark" size={16} />}
+        </span>
         <span className="control-label">{current?.name || t('chat.persona')}</span>
         <ChevronDown size={14} />
       </button>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BrandGlyph, type GlyphName } from '../components/BrandGlyph';
 import {
   ArrowDown,
   ArrowLeft,
@@ -53,6 +54,13 @@ const FALLBACK_CATALOG: GameCatalogEntry[] = [
     emoji: '🧩',
   },
 ];
+
+/** Brand glyph per game id — the catalogue's emoji field stays the server contract. */
+const GLYPH_BY_GAME: Record<string, GlyphName> = {
+  tictactoe: 'ring',
+  connect4: 'disc',
+  '2048': 'puzzle',
+};
 
 const MODE_KEYS: Record<GameMode, I18nKey> = {
   'human-vs-ai': 'games.mode.vsAi',
@@ -310,7 +318,7 @@ export function GamesPage() {
                 onClick={() => chooseType(item.id)}
                 disabled={starting}
               >
-                <span className="game-type-emoji">{item.emoji}</span>
+                <BrandGlyph name={GLYPH_BY_GAME[item.id] ?? 'spark'} size={26} className="game-type-glyph" />
                 <span className="game-type-copy">
                   <strong>{lang === 'ar' ? item.nameAr : item.nameEn}</strong>
                   <small>{lang === 'ar' ? item.taglineAr : item.taglineEn}</small>

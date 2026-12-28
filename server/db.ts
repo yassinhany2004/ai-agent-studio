@@ -656,6 +656,16 @@ export class StudioDB {
     const row = (ownerId
       ? await this.sql.prepare('SELECT * FROM sessions WHERE id = ? AND (owner_id = ? OR owner_id IS NULL)').get(id, ownerId)
       : await this.sql.prepare('SELECT * FROM sessions WHERE id = ?').get(id)) as unknown as SessionRow;
+    // The workspace lives on an ephemeral disk: every redeploy wipes it, while the
+    // session row survives in Postgres. Recreate it on read so a restart can never
+    // surface as ENOENT to the user.
+    if (row?.workspace_dir) {
+      try {
+        fs.mkdirSync(row.workspace_dir, { recursive: true });
+      } catch {
+        /* read-only or removed mount: consumers report their own error */
+      }
+    }
     return row || null;
   }
 

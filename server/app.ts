@@ -2434,6 +2434,28 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'API endpoint not found.' } });
   });
 
+  // Android verifies the Trusted Web Activity against this exact path, without
+  // credentials and without following a redirect. express.static ignores
+  // dot-directories by default, so it is served explicitly here.
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.send(
+      JSON.stringify([
+        {
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: 'com.aiagentstudio.twa',
+            sha256_cert_fingerprints: [
+              '06:09:0B:34:73:A1:D9:45:66:14:21:30:1D:2E:C2:B6:EC:45:74:2F:CE:6D:DA:46:D2:28:93:4C:ED:55:8D:91',
+            ],
+          },
+        },
+      ]),
+    );
+  });
+
   if (fs.existsSync(config.distDir)) {
     app.use(
       express.static(config.distDir, {

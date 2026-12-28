@@ -236,3 +236,69 @@ pre,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ---- Sukoon shell: hairlines instead of shadows, one hue world ----------- */
+.sidebar,
+.topbar,
+.live-panel,
+.app-shell {
+  background-image: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+.sidebar {
+  background: var(--bg-elev) !important;
+  border-inline-end: 1px solid var(--border);
+}
+
+.topbar {
+  background: var(--bg) !important;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-item.active,
+.nav-item.active {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  border-radius: var(--radius-sm);
+}
+
+.card,
+.panel,
+.live-card,
+.stat-card {
+  background: var(--bg-elev) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: none !important;
+}
+
+/* Sukoon type scale: 20 title, 15 body, 12.5 caption. */
+.topbar-title,
+.session-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+body {
+  font-size: 15px;
+  line-height: 1.65;
+  letter-spacing: 0;
+}
+
+.msg-body,
+.assistant-bubble,
+.user-bubble {
+  letter-spacing: 0;
+  line-height: 1.75;
+}
+
+/* Locked rhythm: 4/8/12/16/24/32/48, page padding 20. */
+.thread,
+.chat-thread,
+.messages {
+  padding-inline: 20px;
+  gap: 16px;
+}

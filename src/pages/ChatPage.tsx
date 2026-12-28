@@ -685,7 +685,9 @@ export function ChatPage() {
           ? t('chat.compacting')
           : live.status.state === 'streaming'
             ? t('chat.streaming')
-            : t('chat.thinking')
+            : live.status.state === 'retrying'
+              ? t('chat.retrying', { s: String(live.status.label || '') })
+              : t('chat.thinking')
     : '';
 
   const usage = activeSession?.usage;

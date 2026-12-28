@@ -19,6 +19,7 @@ import {
   Trash2,
   Upload,
   UsersRound,
+  SquareTerminal,
   X,
 } from 'lucide-react';
 import { api, apiErrorText } from '../api';
@@ -30,6 +31,7 @@ import type { SessionPublic } from '../../shared/types';
 import { SidebarSignature, SidebarSignatureMini } from './BrandCredit';
 
 const NAV_ITEMS: Array<{ view: View; icon: typeof ScanSearch; key: I18nKey; badge?: string }> = [
+  { view: 'terminal', icon: SquareTerminal, key: 'nav.terminal', badge: 'CLI' },
   { view: 're', icon: ScanSearch, key: 'nav.re', badge: 'APK' },
   { view: 'skills', icon: Puzzle, key: 'nav.skills' },
   { view: 'personas', icon: UsersRound, key: 'nav.personas' },

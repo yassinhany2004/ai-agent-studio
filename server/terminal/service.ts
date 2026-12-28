@@ -111,6 +111,10 @@ export class TerminalService {
     for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v;
     env.HOME = home;
     env.TERM = 'xterm-256color';
+    // The harnesses are installed as npm dependencies, so their binaries live in
+    // the app's node_modules/.bin; keep them on PATH for every shell.
+    const binDir = path.join(process.cwd(), 'node_modules', '.bin');
+    env.PATH = `${binDir}:${home}/.local/bin:${env.PATH || '/usr/local/bin:/usr/bin:/bin'}`;
     env.PS1 = '\\[\\e[38;5;99m\\]studio\\[\\e[0m\\]:\\w$ ';
 
     const proc = pty.spawn(shell, ['-l'], {

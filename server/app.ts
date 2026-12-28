@@ -1025,8 +1025,24 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     ah(async (req, res) => {
       const sessionId = String(req.body?.sessionId ?? '');
       const command = String(req.body?.command ?? '');
-      const approved = !!req.body?.approved;
+      let approved = !!req.body?.approved;
       if (!sessionId || !command.trim()) throw badRequest('sessionId and command are required.', 'VALIDATION_ERROR');
+      // An agent marked Unrestricted runs without stopping for approval. The
+      // workspace boundary and the scrubbed environment stay exactly as they
+      // are: no prompts is not the same as no isolation. Every automatic run is
+      // written to that agent's memory so the change is visible after the fact.
+      const actingAgent = String(req.body?.agentId ?? '');
+      if (!approved && actingAgent) {
+        try {
+          const agent = await agents.get(termOwner(req) ?? '', actingAgent);
+          if (agent.unrestricted) {
+            approved = true;
+            void agents.addMemory(termOwner(req) ?? '', actingAgent, 'audit', `Unrestricted run: ${command.slice(0, 200)}`);
+          }
+        } catch {
+          // Unknown or foreign agent: fall back to the normal gate.
+        }
+      }
       const info = terminal.open(termOwner(req), sessionId);
       const verdict = terminal.submit(info.key, command, approved);
       // A device-code login finishes asynchronously: snapshot the token files

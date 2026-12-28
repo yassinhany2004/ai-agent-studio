@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api, ApiError, apiErrorText } from './api';
+import { LOCAL_PROVIDER_ID, runLocalCompletion, type LocalTurn } from './lib/localModel';
 import { applyLangToDocument, applyThemeToDocument, detectInitialTheme, type Theme } from './lib/dom';
 import type { Lang } from './i18n';
 import { makeT } from './i18n';
@@ -298,7 +299,9 @@ export const useApp = create<AppState>()((set, get) => {
     sessionSettingsOpen: false,
     sidebarOpen: false,
     sidebarCollapsed: false,
-    liveOpen: true,
+    // Closed by default on phones and small tablets: the panel is a full-width
+    // overlay there, and opening into it would hide the conversation.
+    liveOpen: typeof window !== 'undefined' ? window.innerWidth >= 1100 : true,
     rightTab: 'live',
     liveFilter: 'all',
     confirmReq: null,

@@ -271,8 +271,13 @@ export const api = {
   ) => request<SessionPublic>(`/api/sessions/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteSession: (id: string) => request<{ ok: boolean }>(`/api/sessions/${enc(id)}`, { method: 'DELETE' }),
   getMessages: (id: string) => request<StoredMessage[]>(`/api/sessions/${enc(id)}/messages`),
-  sendMessage: (id: string, body: { content: string; attachments?: Attachment[]; language?: 'en' | 'ar' }) =>
-    request<{ ok: boolean; runId: string; message: StoredMessage }>(`/api/sessions/${enc(id)}/messages`, {
+  sendMessage: (id: string, body: { content: string; attachments?: Attachment[]; language?: 'en' | 'ar'; local?: boolean }) =>
+    request<{ ok: boolean; runId?: string; local?: boolean; message: StoredMessage }>(`/api/sessions/${enc(id)}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  localReply: (id: string, body: { content: string; model?: string }) =>
+    request<{ ok: boolean; message: StoredMessage }>(`/api/sessions/${enc(id)}/local-reply`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),

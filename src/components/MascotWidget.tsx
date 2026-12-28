@@ -86,6 +86,7 @@ export function MascotWidget() {
       <div className="mascot-widget-stage">
         <div className="mascot-widget-glow" />
         <AiMascot3D
+          variant="robot"
           size={112}
           interactive
           onPoke={() => setIndex((i) => i + 1)}

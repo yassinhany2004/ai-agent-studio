@@ -2,7 +2,7 @@ import { Component, Suspense, lazy, type ComponentType, type ReactNode } from 'r
 import { BrandGlyph } from './BrandGlyph';
 import type { MascotSceneProps } from './mascot/HoloScene';
 
-export type MascotVariant = 'pip' | 'holo' | 'classic';
+export type MascotVariant = 'pip' | 'holo' | 'classic' | 'robot';
 
 export interface AiMascot3DProps extends MascotSceneProps {
   /** Which character direction to render. */
@@ -17,6 +17,8 @@ const scenes: Record<MascotVariant, () => Promise<{ default: ComponentType<Masco
   pip: () => import('./mascot/PipScene'),
   holo: () => import('./mascot/HoloScene'),
   classic: () => import('./AiMascot3DScene') as unknown as Promise<{ default: ComponentType<MascotSceneProps> }>,
+  // A real GLB character (CC0) rather than a primitive build.
+  robot: () => import('./mascot/RobotScene') as unknown as Promise<{ default: ComponentType<MascotSceneProps> }>,
 };
 
 function EmojiFallback({ size, className }: { size: number; className: string }) {

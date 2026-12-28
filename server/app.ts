@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import AdmZip from 'adm-zip';
@@ -674,6 +675,40 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const next = normalizeAppearance(req.body);
       await db.setUserSetting(userId, 'appearance', JSON.stringify(next));
       res.json(next);
+    }),
+  );
+
+  // ---- Terminal harness health ------------------------------------------
+  // Answers the one question the terminal work depends on: can this instance
+  // build and spawn a real PTY?
+  app.get(
+    '/api/terminal/health',
+    ah(async (_req, res) => {
+      const out: Record<string, any> = { node: process.version, platform: process.platform, arch: process.arch };
+      try {
+        const require = createRequire(import.meta.url);
+        const pty = require('node-pty');
+        const proc = pty.spawn('/bin/sh', ['-lc', 'echo PTY_OK; tty'], { cols: 80, rows: 24 });
+        let data = '';
+        proc.onData((d: string) => {
+          data += d;
+        });
+        const exited = await new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => resolve(false), 5000);
+          proc.onExit(() => {
+            clearTimeout(timer);
+            resolve(true);
+          });
+        });
+        try {
+          proc.kill();
+        } catch {
+          /* already gone */
+        }
+        res.json({ ...out, pty: true, spawned: exited, output: data.trim().slice(0, 160) });
+      } catch (err) {
+        res.json({ ...out, pty: false, error: (err as Error).message });
+      }
     }),
   );
 

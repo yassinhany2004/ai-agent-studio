@@ -786,7 +786,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     ah(async (req, res) => {
       const name = String(req.body?.name ?? '').trim().slice(0, 80);
       if (!name) throw badRequest('Project name is required.', 'VALIDATION_ERROR');
-      const updated = await db.updateProject(req.params.id, name);
+      const updated = await db.updateProject(req.params.id, name, ownerFilter(req));
       if (!updated) throw notFound('Project not found.', 'PROJECT_NOT_FOUND');
       res.json(updated);
     }),
@@ -795,13 +795,14 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.delete(
     '/api/projects/:id',
     ah(async (req, res) => {
-      const project = await db.getProject(req.params.id);
+      const owner = ownerFilter(req);
+      const project = await db.getProject(req.params.id, owner);
       if (!project) throw notFound('Project not found.', 'PROJECT_NOT_FOUND');
       if (project.isDefault) throw badRequest('The default project cannot be deleted.', 'DEFAULT_PROJECT');
-      for (const s of await db.listSessions()) {
+      for (const s of await db.listSessions(undefined, owner)) {
         if (s.projectId === project.id) runner.stop(s.id);
       }
-      await db.deleteProject(project.id);
+      await db.deleteProject(project.id, owner);
       res.json({ ok: true });
     }),
   );

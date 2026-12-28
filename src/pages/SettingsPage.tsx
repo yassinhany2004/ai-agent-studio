@@ -96,6 +96,21 @@ function GeneralTab() {
     };
   }, []);
 
+  const [savingAutonomy, setSavingAutonomy] = useState(false);
+
+  const setAutonomy = async (next: boolean) => {
+    setSavingAutonomy(true);
+    try {
+      await api.patchSettings({ autoApproveTools: next });
+      await refreshSettings();
+      pushToast('success', t('settings.opt.saved'));
+    } catch (err) {
+      pushToast('error', apiErrorText(err, lang));
+    } finally {
+      setSavingAutonomy(false);
+    }
+  };
+
   const saveName = async () => {
     const clean = userName.trim() || 'User';
     setSavingName(true);
@@ -178,6 +193,24 @@ function GeneralTab() {
                 </div>
               ))}
             </div>
+          </div>
+          <div className="field">
+            <span>
+              <ShieldCheck size={14} /> {t('settings.auto.title')}
+            </span>
+            <div className="row-inline">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={!!settings?.autoApproveTools}
+                  disabled={savingAutonomy}
+                  onChange={(e) => void setAutonomy(e.target.checked)}
+                />
+                <span>{settings?.autoApproveTools ? t('settings.auto.on') : t('settings.auto.off')}</span>
+              </label>
+              <span className={cx('pill-soft', settings?.autoApproveTools && 'pill-warn')}>{settings?.autoApproveTools ? t('settings.auto.badgeOn') : t('settings.auto.badgeOff')}</span>
+            </div>
+            <small className="hint">{t('settings.auto.hint')}</small>
           </div>
         </div>
       </section>
@@ -657,25 +690,6 @@ function OptimizationTab() {
             </div>
             <small className="hint">{t('settings.opt.utilityHint')}</small>
           </label>
-
-          <div className="field">
-            <span>
-              <ShieldCheck size={14} /> {t('settings.auto.title')}
-            </span>
-            <div className="row-inline">
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={!!settings?.autoApproveTools}
-                  disabled={busy === 'autonomy'}
-                  onChange={(e) => void patch('autonomy', { autoApproveTools: e.target.checked }, t('settings.opt.saved'))}
-                />
-                <span>{settings?.autoApproveTools ? t('settings.auto.on') : t('settings.auto.off')}</span>
-              </label>
-              <span className={cx('pill-soft', settings?.autoApproveTools && 'pill-warn')}>{settings?.autoApproveTools ? t('settings.auto.badgeOn') : t('settings.auto.badgeOff')}</span>
-            </div>
-            <small className="hint">{t('settings.auto.hint')}</small>
-          </div>
 
           <div className="field">
             <span>{t('settings.opt.cache')}</span>

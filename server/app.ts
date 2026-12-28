@@ -13,6 +13,7 @@ import { ProviderService } from './providers/service';
 import { McpService } from './mcp/service';
 import { TerminalService } from './terminal/service';
 import { TerminalCredentials } from './terminal/credentials';
+import { AgentService } from './agents/service';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -184,6 +185,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const mcp = new McpService(db);
   const terminal = new TerminalService(config.dataDir);
   const terminalCreds = new TerminalCredentials(db, vault);
+  const agents = new AgentService(db, config.dataDir);
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
   const tools = createToolRegistry({ skills, analyzer, terminal });
@@ -679,6 +681,98 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const next = normalizeAppearance(req.body);
       await db.setUserSetting(userId, 'appearance', JSON.stringify(next));
       res.json(next);
+    }),
+  );
+
+  // ---- Agents -------------------------------------------------------------
+  app.get(
+    '/api/agents',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      res.json(await agents.list(owner));
+    }),
+  );
+
+  app.post(
+    '/api/agents',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const body = req.body || {};
+      res.status(201).json(
+        await agents.create({
+          ownerId: owner,
+          name: String(body.name ?? ''),
+          glyph: typeof body.glyph === 'string' ? body.glyph : undefined,
+          harness: body.harness,
+          personaId: typeof body.personaId === 'string' ? body.personaId : null,
+        }),
+      );
+    }),
+  );
+
+  app.patch(
+    '/api/agents/:id',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const body = req.body || {};
+      res.json(
+        await agents.update(owner, req.params.id, {
+          name: body.name,
+          glyph: body.glyph,
+          harness: body.harness,
+          unrestricted: body.unrestricted,
+        }),
+      );
+    }),
+  );
+
+  app.delete(
+    '/api/agents/:id',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.remove(owner, req.params.id);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.get(
+    '/api/agents/:id/memory',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      res.json(await agents.memory(owner, req.params.id));
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/memory',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      await agents.addMemory(owner, req.params.id, String(req.body?.kind ?? 'note'), String(req.body?.content ?? ''));
+      res.status(201).json({ ok: true });
+    }),
+  );
+
+  app.get(
+    '/api/agents/:id/runs',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      res.json(await agents.runs(owner, req.params.id));
+    }),
+  );
+
+  app.get(
+    '/api/agents/:id/runs/:runId/steps',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      res.json(await agents.steps(owner, req.params.id, req.params.runId));
     }),
   );
 

@@ -46,7 +46,7 @@ function CodeBlock({ codeElement }: { codeElement: React.ReactElement<any> | nul
 export const Markdown = memo(function Markdown({ content }: { content: string }) {
   const t = useT();
   return (
-    <div className="markdown-body">
+    <div className="markdown-body" dir="auto">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}

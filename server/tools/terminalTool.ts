@@ -53,6 +53,15 @@ export function createTerminalTool(terminal: TerminalService): AgentTool {
         let lastLength = -1;
         let quietSince = Date.now();
         while (Date.now() < deadline) {
+          // Stopping the run must stop the command, not wait out its timeout.
+          if (ctx.signal?.aborted) {
+            try {
+              terminal.write(info.key, '\x03');
+            } catch {
+              /* the shell may already be gone */
+            }
+            return { output: '(stopped by the user)', data: { cwd: info.cwd, stopped: true } };
+          }
           await new Promise((r) => setTimeout(r, 250));
           if (captured.length !== lastLength) {
             lastLength = captured.length;

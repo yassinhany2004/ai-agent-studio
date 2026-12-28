@@ -30,9 +30,11 @@ import {
   Trash2,
   XCircle,
   Zap,
+  UserPlus,
 } from 'lucide-react';
 import { api, apiErrorText } from '../api';
 import { useApp } from '../store';
+import type { AuthUser, InvitePublic } from '../../shared/types';
 import { ProviderForm } from '../components/ProviderForm';
 import { ModelEditModal } from '../components/ModelEditModal';
 import { cx, formatDateTime } from '../lib/format';
@@ -634,6 +636,25 @@ function OptimizationTab() {
           </label>
 
           <div className="field">
+            <span>
+              <ShieldCheck size={14} /> {t('settings.auto.title')}
+            </span>
+            <div className="row-inline">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={!!settings?.autoApproveTools}
+                  disabled={busy === 'autonomy'}
+                  onChange={(e) => void patch('autonomy', { autoApproveTools: e.target.checked }, t('settings.opt.saved'))}
+                />
+                <span>{settings?.autoApproveTools ? t('settings.auto.on') : t('settings.auto.off')}</span>
+              </label>
+              <span className={cx('pill-soft', settings?.autoApproveTools && 'pill-warn')}>{settings?.autoApproveTools ? t('settings.auto.badgeOn') : t('settings.auto.badgeOff')}</span>
+            </div>
+            <small className="hint">{t('settings.auto.hint')}</small>
+          </div>
+
+          <div className="field">
             <span>{t('settings.opt.cache')}</span>
             <div className="row-inline">
               <label className="check-row">
@@ -732,8 +753,138 @@ export function SettingsPage() {
       </div>
 
       {tab === 'general' && <GeneralTab />}
+      {tab === 'general' && <AccountsSection />}
       {tab === 'providers' && <ProvidersTab />}
       {tab === 'optimization' && <OptimizationTab />}
     </div>
+  );
+}
+
+
+/** Admin-only: invites and the account list. */
+function AccountsSection() {
+  const t = useApp((s) => s.t);
+  const auth = useApp((s) => s.auth);
+  const pushToast = useApp((s) => s.pushToast);
+  const lang = useApp((s) => s.lang);
+  const [invites, setInvites] = useState<InvitePublic[]>([]);
+  const [accounts, setAccounts] = useState<Array<AuthUser & { createdAt: number }>>([]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [days, setDays] = useState('7');
+
+  const isAdmin = !!auth.user?.isOwner;
+
+  const refresh = async () => {
+    if (!isAdmin) return;
+    try {
+      const [inv, acc] = await Promise.all([api.listInvites(), api.listAccounts()]);
+      setInvites(inv.invites);
+      setAccounts(acc.users);
+    } catch (err) {
+      pushToast('error', apiErrorText(err, lang));
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
+
+  if (!isAdmin) return null;
+
+  const create = async () => {
+    setBusy(true);
+    try {
+      const hours = Number(days) > 0 ? Number(days) * 24 : undefined;
+      const res = await api.createInvite({ note: note.trim() || undefined, expiresInHours: hours });
+      setNote('');
+      await refresh();
+      await navigator.clipboard?.writeText(res.invite.code).catch(() => undefined);
+      pushToast('success', t('settings.accounts.created', { code: res.invite.code }));
+    } catch (err) {
+      pushToast('error', apiErrorText(err, lang));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async (code: string) => {
+    try {
+      await api.revokeInvite(code);
+      await refresh();
+      pushToast('success', t('settings.accounts.revoked'));
+    } catch (err) {
+      pushToast('error', apiErrorText(err, lang));
+    }
+  };
+
+  return (
+    <section className="card" style={{ marginTop: 18 }}>
+      <div className="card-head">
+        <h2>
+          <UserPlus size={16} /> {t('settings.accounts.title')}
+        </h2>
+      </div>
+      <p className="hint">{t('settings.accounts.hint')}</p>
+
+      <div className="row-inline" style={{ marginTop: 12, gap: 8, flexWrap: 'wrap' }}>
+        <input className="input" placeholder={t('settings.accounts.note')} value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} />
+        <select className="input" value={days} onChange={(e) => setDays(e.target.value)}>
+          <option value="1">{t('settings.accounts.day1')}</option>
+          <option value="7">{t('settings.accounts.day7')}</option>
+          <option value="30">{t('settings.accounts.day30')}</option>
+          <option value="0">{t('settings.accounts.never')}</option>
+        </select>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => void create()} disabled={busy}>
+          {busy ? <Loader2 size={14} className="spin" /> : <Plus size={14} />} {t('settings.accounts.create')}
+        </button>
+      </div>
+
+      <div className="table-wrap" style={{ marginTop: 14 }}>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('settings.accounts.code')}</th>
+              <th>{t('settings.accounts.noteCol')}</th>
+              <th>{t('settings.accounts.status')}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {invites.map((inv) => (
+              <tr key={inv.code}>
+                <td><code>{inv.code}</code></td>
+                <td>{inv.note || '—'}</td>
+                <td>{t(`settings.accounts.state.${inv.status}`)}</td>
+                <td>
+                  {inv.status === 'active' && (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => void revoke(inv.code)}>
+                      <Trash2 size={14} /> {t('settings.accounts.revoke')}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {!invites.length && (
+              <tr>
+                <td colSpan={4} className="muted">{t('settings.accounts.empty')}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style={{ marginTop: 18 }}>{t('settings.accounts.people')}</h3>
+      <ul className="list-plain">
+        {accounts.map((u) => (
+          <li key={u.id} className="row-inline" style={{ gap: 8 }}>
+            <strong>{u.name || u.email}</strong>
+            <span className="muted">{u.email}</span>
+            {u.isOwner && <span className="pill-soft">{t('settings.accounts.admin')}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

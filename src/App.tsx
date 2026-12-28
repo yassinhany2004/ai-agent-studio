@@ -16,6 +16,7 @@ import { LockScreen } from './components/LockScreen';
 import { AboutModal, BrandCredit } from './components/BrandCredit';
 import { ChatPage } from './pages/ChatPage';
 import { TerminalPage } from './pages/TerminalPage';
+import { AgentsPage } from './pages/AgentsPage';
 import { ReLabPage } from './pages/ReLabPage';
 import { SkillsPage } from './pages/SkillsPage';
 import { PersonasPage } from './pages/PersonasPage';
@@ -253,6 +254,7 @@ export function App() {
           <div className="app-content">
             <main className="app-view" key={view}>
               {view === 'chat' && <ChatPage />}
+              {view === 'agents' && <AgentsPage />}
               {view === 'terminal' && <TerminalPage />}
               {view === 're' && <ReLabPage />}
               {view === 'skills' && <SkillsPage />}
@@ -277,7 +279,7 @@ export function App() {
         <AboutModal />
         <Toasts />
         <ConfirmHost />
-        {view !== 'chat' && view !== 'pilot' && view !== 'terminal' && appearance.character3d && <MascotWidget />}
+        {view !== 'chat' && view !== 'pilot' && view !== 'terminal' && view !== 'agents' && appearance.character3d && <MascotWidget />}
       </div>
     </>
   );

@@ -1180,6 +1180,21 @@ export class StudioDB {
     return (await this.sql.prepare('SELECT * FROM users ORDER BY created_at ASC').all()) as unknown as UserRow[];
   }
 
+  /** Deletes an account together with every row it owns. */
+  async deleteUser(id: string): Promise<boolean> {
+    const user = await this.getUserById(id);
+    if (!user) return false;
+    await this.sql.prepare('DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE owner_id = ?)').run(id);
+    await this.sql.prepare('DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE owner_id = ?)').run(id);
+    await this.sql.prepare('DELETE FROM sessions WHERE owner_id = ?').run(id);
+    await this.sql.prepare('DELETE FROM projects WHERE owner_id = ?').run(id);
+    await this.sql.prepare('DELETE FROM providers WHERE owner_id = ?').run(id);
+    await this.sql.prepare('DELETE FROM user_settings WHERE user_id = ?').run(id);
+    await this.sql.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(id);
+    await this.sql.prepare('DELETE FROM users WHERE id = ?').run(id);
+    return true;
+  }
+
   /** Hands every pre-accounts row to the first real account. */
   async claimUnownedData(userId: string): Promise<void> {
     for (const table of ['projects', 'sessions', 'providers']) {

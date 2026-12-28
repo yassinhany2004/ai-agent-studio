@@ -104,6 +104,8 @@ export interface AppState {
   // Lifecycle & preferences
   boot: () => Promise<void>;
   unlock: (code: string) => Promise<boolean>;
+  loginAccount: (email: string, password: string) => Promise<boolean>;
+  signupAccount: (input: { email: string; password: string; name?: string; inviteCode?: string }) => Promise<boolean>;
   logout: () => Promise<void>;
   setAboutOpen: (open: boolean) => void;
   setLang: (lang: Lang) => Promise<void>;
@@ -397,7 +399,45 @@ export const useApp = create<AppState>()((set, get) => {
     unlock: async (code) => {
       set({ authBusy: true });
       try {
-        const res = await api.login(code);
+        const res = await api.login({ code });
+        const authenticated = !!res.status.authenticated;
+        set({ authBusy: false, locked: !authenticated, auth: res.status });
+        if (authenticated) {
+          set({ booted: false, bootError: null });
+          await get().boot();
+          return true;
+        }
+        return false;
+      } catch (err) {
+        set({ authBusy: false });
+        get().pushToast('error', apiErrorText(err, get().lang));
+        return false;
+      }
+    },
+
+    loginAccount: async (email, password) => {
+      set({ authBusy: true });
+      try {
+        const res = await api.login({ email, password });
+        const authenticated = !!res.status.authenticated;
+        set({ authBusy: false, locked: !authenticated, auth: res.status });
+        if (authenticated) {
+          set({ booted: false, bootError: null });
+          await get().boot();
+          return true;
+        }
+        return false;
+      } catch (err) {
+        set({ authBusy: false });
+        get().pushToast('error', apiErrorText(err, get().lang));
+        return false;
+      }
+    },
+
+    signupAccount: async (input) => {
+      set({ authBusy: true });
+      try {
+        const res = await api.signup(input);
         const authenticated = !!res.status.authenticated;
         set({ authBusy: false, locked: !authenticated, auth: res.status });
         if (authenticated) {

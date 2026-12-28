@@ -1,4 +1,6 @@
 import type {
+  AuthUser,
+  InvitePublic,
   AboutInfo,
   AgentMode,
   Attachment,
@@ -165,8 +167,15 @@ export const api = {
   // ---- Branding, access gate & metadata -----------------------------------
   getAbout: () => request<AboutInfo>('/api/about'),
   getAuthStatus: () => request<AuthStatus>('/api/auth/status'),
-  login: (code: string) =>
-    request<{ ok: boolean; status: AuthStatus }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ code }) }),
+  login: (body: { code?: string; email?: string; password?: string }) =>
+    request<{ ok: boolean; status: AuthStatus; user?: AuthUser }>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+  signup: (body: { email: string; password: string; name?: string; inviteCode?: string }) =>
+    request<{ ok: boolean; status: AuthStatus; user?: AuthUser }>('/api/auth/signup', { method: 'POST', body: JSON.stringify(body) }),
+  listInvites: () => request<{ invites: InvitePublic[] }>('/api/invites'),
+  createInvite: (body: { note?: string; expiresInHours?: number }) =>
+    request<{ invite: InvitePublic }>('/api/invites', { method: 'POST', body: JSON.stringify(body) }),
+  revokeInvite: (code: string) => request<{ ok: boolean }>(`/api/invites/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+  listAccounts: () => request<{ users: Array<AuthUser & { createdAt: number }> }>('/api/accounts'),
   logout: () => request<{ ok: boolean; status: AuthStatus }>('/api/auth/logout', { method: 'POST' }),
 
   // ---- Game Arena ---------------------------------------------------------
@@ -194,6 +203,7 @@ export const api = {
     utilityModelId: string | null;
     webSearchApiKey: string;
     cacheEnabled: boolean;
+    autoApproveTools: boolean;
   }>) => request<SettingsPublic>('/api/settings', { method: 'PATCH', body: JSON.stringify(body) }),
   clearCache: () => request<{ ok: boolean; cacheEntries: number }>('/api/settings/cache/clear', { method: 'POST' }),
 

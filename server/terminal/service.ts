@@ -115,6 +115,20 @@ export class TerminalService {
     // the app's node_modules/.bin; keep them on PATH for every shell.
     const binDir = path.join(process.cwd(), 'node_modules', '.bin');
     env.PATH = `${binDir}:${home}/.local/bin:${env.PATH || '/usr/local/bin:/usr/bin:/bin'}`;
+    // A login shell re-reads the profile and would drop PATH again, so write the
+    // profile this HOME will read and put the harness binaries there too.
+    const profile = [
+      '# Written by AI Agent Studio for this workspace shell.',
+      `export PATH="${binDir}:${home}/.local/bin:$PATH"`,
+      '[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"',
+      '',
+    ].join('\n');
+    try {
+      fs.writeFileSync(path.join(home, '.bash_profile'), profile, { mode: 0o644 });
+      fs.writeFileSync(path.join(home, '.profile'), profile, { mode: 0o644 });
+    } catch {
+      /* the env above still carries PATH for non-login shells */
+    }
     env.PS1 = '\\[\\e[38;5;99m\\]studio\\[\\e[0m\\]:\\w$ ';
 
     const proc = pty.spawn(shell, ['-l'], {

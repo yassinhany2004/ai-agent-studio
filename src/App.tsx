@@ -2,8 +2,6 @@ import { useEffect } from 'react';
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { useApp, type View } from './store';
 import { BackgroundFX, type BgMood } from './components/BackgroundFX';
-import { AiMascot3D } from './components/AiMascot3D';
-import { MascotWidget } from './components/MascotWidget';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { BottomNav } from './components/BottomNav';
@@ -109,9 +107,6 @@ function Splash({ error, onRetry }: { error?: string | null; onRetry?: () => voi
           <span className={cx('splash-eyebrow-dot', error ? 'is-offline' : '')} />
           {ar ? 'مساحة عمل محلية' : 'Local-first workspace'}
         </span>
-        <div className="splash-mascot-wrap">
-          <AiMascot3D size={168} interactive={false} mood={error ? 'idle' : 'waiting'} />
-        </div>
         <h1>{t('appName')}</h1>
         {error ? (
           <>
@@ -279,7 +274,6 @@ export function App() {
         <AboutModal />
         <Toasts />
         <ConfirmHost />
-        {view !== 'chat' && view !== 'pilot' && view !== 'terminal' && view !== 'agents' && appearance.character3d && <MascotWidget />}
       </div>
     </>
   );

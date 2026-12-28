@@ -43,5 +43,5 @@ export function applyAppearance(input?: Appearance | null): void {
   root.style.setProperty('--accent-2', mix(a.accent, 255, 0.35));
   root.style.setProperty('--accent-soft', `rgba(${hexToRgb(a.accent).join(', ')}, 0.18)`);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#070912' : '#eef2ff');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#0c130f' : '#f6f1e7');
 }

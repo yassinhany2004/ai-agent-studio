@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bot, Cpu, FolderGit2, Plus, RefreshCw, Trash2, Zap } from 'lucide-react';
+import { Bot, Plus, RefreshCw, Trash2, Zap } from 'lucide-react';
 import { useApp } from '../store';
-import { cx } from '../lib/format';
 
 /**
  * Agents.
  *
  * Each agent is a named worker with its own workspace directory, its own harness
  * (Codex or OpenCode), its own Postgres memory and its own run/step history.
- * This page is the roster plus the board line: who exists, what they are running
- * on right now, and what they have already done.
+ * This page is the roster plus the board line: who exists, what each is running
+ * on, and what it has already done.
  */
 
 interface AgentRow {
@@ -27,7 +26,21 @@ interface MemoryRow { id: string; kind: string; content: string; createdAt: numb
 interface RunRow { id: string; status: string; title: string; startedAt: number; endedAt: number | null }
 interface StepRow { seq: number; kind: string; title: string; detail: string; createdAt: number }
 
-const GLYPHS = ['bot', 'hammer', 'spark', 'search', 'shield', 'wrench'];
+const card: React.CSSProperties = {
+  background: 'var(--surface-1)',
+  border: '1px solid var(--border)',
+  borderRadius: 14,
+  padding: 14,
+};
+const dim: React.CSSProperties = { color: 'var(--text-dim)' };
+const row: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 };
+const chip: React.CSSProperties = {
+  border: '1px solid var(--border)',
+  borderRadius: 999,
+  padding: '2px 9px',
+  fontSize: 11,
+  ...dim,
+};
 
 async function jget<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -148,7 +161,6 @@ export function AgentsPage() {
       const res = await jsend(`/api/agents/${id}/memory`, 'POST', { kind: 'note', content });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setNote('');
-      setMemory((m) => ({ ...m, [id]: undefined as unknown as MemoryRow[] }));
       const rows = await jget<MemoryRow[]>(`/api/agents/${id}/memory`);
       setMemory((m) => ({ ...m, [id]: rows }));
     } catch (e) {
@@ -156,199 +168,197 @@ export function AgentsPage() {
     }
   };
 
-  const running = agents.length ? runs : {};
+  const runningCount = Object.values(runs).flat().filter((r) => r.status === 'running').length;
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 sm:px-6">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">{L('Agents', 'الوكلاء')}</h1>
-          <p className="mt-1 text-sm text-muted">
-            {L(
-              'Each agent has its own workspace, harness and memory. Runs and steps are kept per agent.',
-              'كل وكيل له مساحة عمل وأداة تشغيل وذاكرة خاصة. تُحفظ التشغيلات والخطوات لكل وكيل على حدة.',
-            )}
-          </p>
-        </div>
-        <button
-          onClick={() => void load()}
-          className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm hover:bg-surface-2"
-        >
-          <RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} />
+    <div style={{ maxWidth: 880, margin: '0 auto', padding: '20px 16px 90px' }}>
+      <div style={{ ...row, justifyContent: 'space-between', marginBottom: 6 }}>
+        <h1 style={{ fontSize: 24, fontWeight: 600, margin: 0 }}>{L('Agents', 'الوكلاء')}</h1>
+        <button className="btn btn-outline btn-sm" onClick={() => void load()}>
+          <RefreshCw size={14} className={loading ? 'spin' : undefined} />
           {L('Refresh', 'تحديث')}
         </button>
-      </header>
+      </div>
+      <p className="hint" style={{ marginTop: 0, marginBottom: 16 }}>
+        {L(
+          'Each agent has its own workspace, harness and memory. Runs and steps are kept per agent.',
+          'كل وكيل له مساحة عمل وأداة تشغيل وذاكرة خاصة. تُحفظ التشغيلات والخطوات لكل وكيل على حدة.',
+        )}
+      </p>
 
-      <div className="mb-6 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface-1 p-3">
+      <div style={{ ...card, ...row, marginBottom: 14 }}>
         <input
+          className="input"
+          style={{ flex: '1 1 180px', minWidth: 0 }}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') void create();
           }}
           placeholder={L('Agent name', 'اسم الوكيل')}
-          className="min-w-0 flex-1 rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm outline-none focus:border-accent"
         />
         <select
+          className="input"
+          style={{ flex: '0 0 auto' }}
           value={harness}
           onChange={(e) => setHarness(e.target.value as 'codex' | 'opencode')}
-          className="rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm outline-none"
         >
           <option value="codex">Codex</option>
           <option value="opencode">OpenCode</option>
         </select>
-        <button
-          onClick={() => void create()}
-          disabled={busy || !name.trim()}
-          className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
-        >
-          <Plus className="h-4 w-4" />
+        <button className="btn btn-primary btn-sm" onClick={() => void create()} disabled={busy || !name.trim()}>
+          <Plus size={14} />
           {L('Create agent', 'إنشاء وكيل')}
         </button>
       </div>
 
-      <div className="mb-4 flex flex-wrap gap-2 text-xs text-muted">
-        <span className="rounded-full border border-line px-2.5 py-1">{agents.length} {L('agents', 'وكيل')}</span>
-        <span className="rounded-full border border-line px-2.5 py-1">
-          {Object.values(running).flat().filter((r) => r.status === 'running').length} {L('running now', 'قيد التشغيل الآن')}
+      <div style={{ ...row, marginBottom: 14 }}>
+        <span style={chip}>
+          {agents.length} {L('agents', 'وكيل')}
+        </span>
+        <span style={chip}>
+          {runningCount} {L('running now', 'قيد التشغيل الآن')}
         </span>
       </div>
 
-      {loading && !agents.length && <p className="text-sm text-muted">{L('Loading…', 'جارٍ التحميل…')}</p>}
+      {loading && !agents.length && <p className="hint">{L('Loading…', 'جارٍ التحميل…')}</p>}
       {!loading && !agents.length && (
-        <div className="rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted">
+        <div style={{ ...card, textAlign: 'center', ...dim }}>
           {L('No agents yet. Create one above.', 'لا يوجد وكلاء بعد. أنشئ واحداً بالأعلى.')}
         </div>
       )}
 
-      <ul className="space-y-3">
+      <div style={{ display: 'grid', gap: 10 }}>
         {agents.map((a) => (
-          <li key={a.id} className="rounded-2xl border border-line bg-surface-1">
-            <div className="flex flex-wrap items-center gap-3 p-4">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-accent-soft text-accent">
-                <Bot className="h-5 w-5" />
+          <div key={a.id} style={card}>
+            <div style={row}>
+              <span
+                style={{
+                  display: 'grid',
+                  placeItems: 'center',
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  background: 'var(--surface-2)',
+                  color: 'var(--accent)',
+                }}
+              >
+                <Bot size={18} />
               </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
+              <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+                <div style={row}>
                   <input
                     defaultValue={a.name}
                     onBlur={(e) => {
                       const v = e.target.value.trim();
                       if (v && v !== a.name) void patch(a.id, { name: v });
                     }}
-                    className="min-w-0 rounded-lg bg-transparent font-medium outline-none focus:bg-surface-2 focus:px-2"
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'var(--text)',
+                      fontSize: 15,
+                      fontWeight: 600,
+                      padding: 0,
+                      minWidth: 0,
+                      maxWidth: 200,
+                    }}
                   />
-                  <span className="rounded-full border border-line px-2 py-0.5 text-[11px] uppercase tracking-wide text-muted">
-                    {a.harness}
-                  </span>
+                  <span style={{ ...chip, textTransform: 'uppercase', letterSpacing: 0.4 }}>{a.harness}</span>
                   {a.unrestricted && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-600">
-                      <Zap className="h-3 w-3" /> {L('unrestricted', 'بلا قيود')}
+                    <span style={{ ...chip, color: '#f59e0b', borderColor: '#f59e0b' }}>
+                      <Zap size={10} style={{ verticalAlign: -1 }} /> {L('unrestricted', 'بلا قيود')}
                     </span>
                   )}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted">
-                  <span className="inline-flex items-center gap-1">
-                    <FolderGit2 className="h-3 w-3" /> {a.workspaceDir.split('/').slice(-2).join('/')}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Cpu className="h-3 w-3" /> {a.id}
-                  </span>
-                </div>
+                <div style={{ fontSize: 11, ...dim, marginTop: 3, wordBreak: 'break-all' }}>{a.id}</div>
               </div>
               <select
+                className="input"
+                style={{ flex: '0 0 auto', padding: '4px 8px', fontSize: 12 }}
                 value={a.harness}
                 onChange={(e) => void patch(a.id, { harness: e.target.value })}
-                className="rounded-lg border border-line bg-surface-2 px-2 py-1 text-xs"
               >
                 <option value="codex">Codex</option>
                 <option value="opencode">OpenCode</option>
               </select>
-              <button
-                onClick={() => void expand(a.id)}
-                className="rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-surface-2"
-              >
+              <button className="btn btn-ghost btn-xs" onClick={() => void expand(a.id)}>
                 {open === a.id ? L('Hide', 'إخفاء') : L('Open', 'فتح')}
               </button>
-              <button
-                onClick={() => void remove(a.id)}
-                className="rounded-lg border border-line p-1.5 text-muted hover:text-red-500"
-                aria-label={L('Delete agent', 'حذف الوكيل')}
-              >
-                <Trash2 className="h-4 w-4" />
+              <button className="btn btn-ghost btn-xs" onClick={() => void remove(a.id)} aria-label={L('Delete', 'حذف')}>
+                <Trash2 size={14} />
               </button>
             </div>
 
             {open === a.id && (
-              <div className="grid gap-4 border-t border-line p-4 sm:grid-cols-2">
+              <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', marginTop: 14 }}>
                 <section>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                  <h3 style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, ...dim, margin: '0 0 8px' }}>
                     {L('Memory', 'الذاكرة')}
                   </h3>
-                  <div className="flex gap-2">
+                  <div style={{ display: 'flex', gap: 6 }}>
                     <input
+                      className="input"
+                      style={{ flex: 1, minWidth: 0 }}
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') void addNote(a.id);
                       }}
                       placeholder={L('Add a note', 'أضف ملاحظة')}
-                      className="min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-xs outline-none"
                     />
-                    <button
-                      onClick={() => void addNote(a.id)}
-                      className="rounded-lg border border-line px-2 py-1.5 text-xs hover:bg-surface-2"
-                    >
+                    <button className="btn btn-outline btn-xs" onClick={() => void addNote(a.id)}>
                       {L('Add', 'إضافة')}
                     </button>
                   </div>
-                  <ul className="mt-2 space-y-1.5">
+                  <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', display: 'grid', gap: 6 }}>
                     {(memory[a.id] || []).map((m) => (
-                      <li key={m.id} className="rounded-lg bg-surface-2 px-2 py-1.5 text-xs">
-                        <span className="text-muted">{m.kind}</span> · {m.content}
+                      <li key={m.id} style={{ background: 'var(--surface-2)', borderRadius: 8, padding: '6px 8px', fontSize: 12 }}>
+                        <span style={dim}>{m.kind}</span> · {m.content}
                       </li>
                     ))}
-                    {!(memory[a.id] || []).length && (
-                      <li className="text-xs text-muted">{L('Nothing remembered yet.', 'لا يوجد شيء محفوظ بعد.')}</li>
-                    )}
+                    {!(memory[a.id] || []).length && <li className="hint">{L('Nothing remembered yet.', 'لا يوجد شيء محفوظ بعد.')}</li>}
                   </ul>
                 </section>
 
                 <section>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                  <h3 style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, ...dim, margin: '0 0 8px' }}>
                     {L('Runs', 'التشغيلات')}
                   </h3>
-                  <ul className="space-y-1.5">
+                  <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 6 }}>
                     {(runs[a.id] || []).map((r) => (
-                      <li key={r.id} className="rounded-lg bg-surface-2 px-2 py-1.5 text-xs">
-                        <button onClick={() => void openRun(a.id, r.id)} className="w-full text-start">
-                          <span className={cx('me-2 rounded px-1.5 py-0.5 text-[10px]', r.status === 'running' ? 'bg-accent-soft text-accent' : 'bg-surface-1 text-muted')}>
-                            {r.status}
-                          </span>
+                      <li key={r.id} style={{ background: 'var(--surface-2)', borderRadius: 8, padding: '6px 8px', fontSize: 12 }}>
+                        <button
+                          onClick={() => void openRun(a.id, r.id)}
+                          style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', textAlign: 'start', width: '100%' }}
+                        >
+                          <span style={{ ...chip, marginInlineEnd: 6, color: r.status === 'running' ? 'var(--accent)' : undefined }}>{r.status}</span>
                           {r.title}
                         </button>
                         {steps[r.id] && (
-                          <ol className="mt-1.5 space-y-1 border-s border-line ps-2">
+                          <ol style={{ margin: '6px 0 0', paddingInlineStart: 16 }}>
                             {steps[r.id].map((s) => (
-                              <li key={s.seq} className="text-[11px] text-muted">
-                                <span className="font-mono">{s.seq}</span> {s.title}
-                                {s.detail && <pre className="mt-1 max-h-32 overflow-auto rounded bg-surface-1 p-1.5 text-[10px]">{s.detail}</pre>}
+                              <li key={s.seq} style={{ fontSize: 11, ...dim }}>
+                                {s.title}
+                                {s.detail && (
+                                  <pre style={{ margin: '3px 0 0', maxHeight: 120, overflow: 'auto', background: 'var(--surface-1)', padding: 6, borderRadius: 6, fontSize: 10 }}>
+                                    {s.detail}
+                                  </pre>
+                                )}
                               </li>
                             ))}
                           </ol>
                         )}
                       </li>
                     ))}
-                    {!(runs[a.id] || []).length && (
-                      <li className="text-xs text-muted">{L('No runs yet.', 'لا توجد تشغيلات بعد.')}</li>
-                    )}
+                    {!(runs[a.id] || []).length && <li className="hint">{L('No runs yet.', 'لا توجد تشغيلات بعد.')}</li>}
                   </ul>
                 </section>
               </div>
             )}
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
     </div>
   );
 }

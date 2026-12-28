@@ -171,6 +171,7 @@ export interface PendingApproval {
 
 export interface SessionPublic {
   id: string;
+  ownerId?: string | null;
   projectId: string;
   title: string;
   mode: AgentMode;
@@ -308,6 +309,8 @@ export interface SettingsPublic {
   dataDir: string;
   version: string;
   reTools?: ReToolStatus[];
+  /** When true the agent runs tools without asking (per account). */
+  autoApproveTools: boolean;
 }
 
 export interface ReToolStatus {
@@ -505,9 +508,32 @@ export interface AboutInfo {
   credits: AboutCredit[];
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  isOwner: boolean;
+}
+
 export interface AuthStatus {
   required: boolean;
   authenticated: boolean;
+  /** 'setup' = no accounts yet, 'accounts' = real logins, 'access_code' = legacy gate */
+  mode?: 'setup' | 'accounts' | 'access_code';
+  hasUsers?: boolean;
+  canSignUp?: boolean;
+  accessCodeEnabled?: boolean;
+  user?: AuthUser | null;
+}
+
+export interface InvitePublic {
+  code: string;
+  note: string;
+  createdAt: number;
+  expiresAt: number | null;
+  usedBy: string | null;
+  usedAt: number | null;
+  status: 'active' | 'used' | 'expired';
 }
 
 // ---------------------------------------------------------------------------

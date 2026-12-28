@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#080b12" />
+    <title>AI Agent Studio - offline</title>
+    <style>
+      :root { color-scheme: dark; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid;
+        place-items: center;
+        padding: 24px calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+        background: #080b12;
+        color: #eef1f9;
+        font-family: 'Manrope', system-ui, -apple-system, sans-serif;
+      }
+      .card { max-width: 380px; text-align: center; }
+      h1 { font-size: 19px; font-weight: 650; margin: 0 0 8px; }
+      p { font-size: 14px; line-height: 1.5; color: #97a1ba; margin: 0 0 18px; }
+      button {
+        min-height: 44px;
+        padding: 0 20px;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.17);
+        background: #141b2d;
+        color: #eef1f9;
+        font: inherit;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>No connection</h1>
+      <p>The studio is unreachable right now. Your chats and settings are safe; reconnect and reload to continue.</p>
+      <button onclick="location.reload()">Try again</button>
+    </div>
+  </body>
+</html>

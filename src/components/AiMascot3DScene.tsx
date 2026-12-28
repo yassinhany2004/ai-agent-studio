@@ -47,7 +47,7 @@ export default function AiMascot3DScene({ size = 220, interactive = true, classN
     }
 
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
@@ -62,6 +62,48 @@ export default function AiMascot3DScene({ size = 220, interactive = true, classN
     const camera = new THREE.PerspectiveCamera(33, 1, 0.1, 40);
     camera.position.set(0, 0.25, 7.6);
     camera.lookAt(0, -0.02, 0);
+
+    // ------------------------------------------------------------------
+    // Studio environment — a tiny gradient cube used as a pre-filtered
+    // environment map. This is what gives the clearcoat shell and the visor
+    // real specular reflections (volume) instead of a flat gradient.
+    // ------------------------------------------------------------------
+    const envCanvas = document.createElement('canvas');
+    envCanvas.width = 256;
+    envCanvas.height = 128;
+    const envCtx = envCanvas.getContext('2d');
+    let envRT: THREE.WebGLRenderTarget | null = null;
+    if (envCtx) {
+      const grad = envCtx.createLinearGradient(0, 0, 0, envCanvas.height);
+      grad.addColorStop(0, '#8ea2ff');
+      grad.addColorStop(0.42, '#3b2a86');
+      grad.addColorStop(0.72, '#141a33');
+      grad.addColorStop(1, '#05070f');
+      envCtx.fillStyle = grad;
+      envCtx.fillRect(0, 0, envCanvas.width, envCanvas.height);
+      const glows: Array<[number, number, number, string]> = [
+        [56, 40, 58, 'rgba(139, 92, 246, 0.95)'],
+        [196, 52, 46, 'rgba(34, 211, 238, 0.85)'],
+        [128, 96, 40, 'rgba(244, 114, 182, 0.7)'],
+        [18, 78, 34, 'rgba(255, 255, 255, 0.55)'],
+      ];
+      for (const [x, y, r, color] of glows) {
+        const halo = envCtx.createRadialGradient(x, y, 0, x, y, r);
+        halo.addColorStop(0, color);
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        envCtx.fillStyle = halo;
+        envCtx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      const envTexture = new THREE.CanvasTexture(envCanvas);
+      envTexture.mapping = THREE.EquirectangularReflectionMapping;
+      envTexture.colorSpace = THREE.SRGBColorSpace;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      envRT = pmrem.fromEquirectangular(envTexture);
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.75;
+      envTexture.dispose();
+      pmrem.dispose();
+    }
 
     // ------------------------------------------------------------------
     // Lights — pearl key light with violet / cyan / pink rims.
@@ -367,7 +409,7 @@ export default function AiMascot3DScene({ size = 220, interactive = true, classN
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       // Keep the character comfortably framed at any aspect ratio.
-      camera.position.z = w < h ? 8.4 : 7.6;
+      camera.position.z = w < h ? 7.5 : 7.0;
       camera.updateProjectionMatrix();
     };
 
@@ -381,6 +423,8 @@ export default function AiMascot3DScene({ size = 220, interactive = true, classN
       const hop = excited ? Math.abs(Math.sin((pokeUntil - timeMs) * 0.0105)) * 0.32 : 0;
       root.position.y = bob + hop + 0.08;
       root.rotation.z = Math.sin(t * 0.8) * 0.022;
+      const breath = 1 + Math.sin(t * 1.15) * 0.014;
+      mascot.scale.set(breath, 1 / breath, breath);
       mascot.rotation.y = smoothX * 0.34 + Math.sin(t * 0.42) * 0.07 + (excited ? (pokeUntil - timeMs) * 0.0045 : 0);
       mascot.rotation.x = smoothY * 0.11 + Math.sin(t * 0.63) * 0.018;
       head.rotation.z = Math.sin(t * 0.9) * 0.026 + smoothX * -0.07;
@@ -479,6 +523,7 @@ export default function AiMascot3DScene({ size = 220, interactive = true, classN
       canvas.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('visibilitychange', onVisibility);
       disposeObject(scene);
+      envRT?.dispose();
       renderer.dispose();
       if (canvas.parentElement === container) container.removeChild(canvas);
     };

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mascot directions — AI Agent Studio</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background:
+          radial-gradient(60% 50% at 20% 0%, rgba(124, 92, 255, 0.22), transparent 70%),
+          radial-gradient(50% 45% at 90% 10%, rgba(34, 211, 238, 0.14), transparent 70%),
+          #080b12;
+        color: #e8ecf8;
+        font-family: 'Manrope', system-ui, sans-serif;
+      }
+
+      .mascot-compare {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 40px 28px 56px;
+      }
+
+      .mascot-compare header h1 {
+        margin: 0 0 6px;
+        font-family: 'Space Grotesk', system-ui, sans-serif;
+        font-size: clamp(1.6rem, 1.1rem + 1.4vw, 2.1rem);
+        letter-spacing: -0.03em;
+      }
+
+      .mascot-compare header p {
+        margin: 0 0 32px;
+        color: #a7b1cc;
+        font-size: 0.9375rem;
+      }
+
+      .mascot-compare-row {
+        display: grid;
+        grid-template-columns: 190px 1fr;
+        gap: 28px;
+        align-items: center;
+        padding: 22px 0;
+        border-top: 1px solid rgba(148, 163, 255, 0.14);
+      }
+
+      .mascot-compare-title h2 {
+        margin: 0;
+        font-family: 'Space Grotesk', system-ui, sans-serif;
+        font-size: 1.15rem;
+        letter-spacing: -0.02em;
+      }
+
+      .mascot-compare-title span {
+        color: #6f7b99;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+      }
+
+      .mascot-compare-cells {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+      }
+
+      .mascot-compare-cells figure {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .mascot-compare-stage {
+        display: grid;
+        place-items: center;
+        width: 100%;
+        aspect-ratio: 1 / 1;
+        max-height: 330px;
+        border-radius: 26px;
+        background:
+          radial-gradient(70% 60% at 50% 20%, rgba(124, 92, 255, 0.18), transparent 70%),
+          rgba(12, 17, 34, 0.72);
+        border: 1px solid rgba(148, 163, 255, 0.2);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 30px 80px -40px rgba(0, 0, 0, 0.9);
+        cursor: pointer;
+        overflow: hidden;
+      }
+
+      .mascot-compare-cells figcaption {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        font-size: 0.8125rem;
+      }
+
+      .mascot-compare-cells figcaption strong {
+        font-weight: 700;
+      }
+
+      .mascot-compare-cells figcaption span {
+        color: #6f7b99;
+        font-size: 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/mascot-compare.tsx"></script>
+  </body>
+</html>

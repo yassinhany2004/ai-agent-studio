@@ -98,7 +98,7 @@ function Splash({ error, onRetry }: { error?: string | null; onRetry?: () => voi
           {ar ? 'مساحة عمل محلية' : 'Local-first workspace'}
         </span>
         <div className="splash-mascot-wrap">
-          <AiMascot3D size={168} interactive={false} />
+          <AiMascot3D size={168} interactive={false} mood={error ? 'idle' : 'waiting'} />
         </div>
         <h1>{t('appName')}</h1>
         {error ? (

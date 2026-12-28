@@ -13,6 +13,12 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        compare: 'mascot-compare.html',
+      },
+    },
     sourcemap: false,
     chunkSizeWarningLimit: 1200,
   },

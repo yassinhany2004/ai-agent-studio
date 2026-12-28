@@ -1,11 +1,22 @@
-import { Component, Suspense, lazy, type ReactNode } from 'react';
-import type { AiMascot3DProps } from './AiMascot3DScene';
+import { Component, Suspense, lazy, type ComponentType, type ReactNode } from 'react';
+import type { MascotSceneProps } from './mascot/HoloScene';
 
-export type { AiMascot3DProps };
+export type MascotVariant = 'pip' | 'holo' | 'classic';
+
+export interface AiMascot3DProps extends MascotSceneProps {
+  /** Which character direction to render. */
+  variant?: MascotVariant;
+}
+
+export type { MascotSceneProps };
 
 // Three.js is heavy (~550 kB minified), so the scene is loaded on demand.
 // The tiny orb placeholder occupies the exact same box and keeps layout stable.
-const LazyScene = lazy(() => import('./AiMascot3DScene'));
+const scenes: Record<MascotVariant, () => Promise<{ default: ComponentType<MascotSceneProps> }>> = {
+  pip: () => import('./mascot/PipScene'),
+  holo: () => import('./mascot/HoloScene'),
+  classic: () => import('./AiMascot3DScene') as unknown as Promise<{ default: ComponentType<MascotSceneProps> }>,
+};
 
 function EmojiFallback({ size, className }: { size: number; className: string }) {
   return (
@@ -43,8 +54,8 @@ class MascotErrorBoundary extends Component<
   }
 }
 
-export function AiMascot3D(props: AiMascot3DProps) {
-  const { size = 220, className = '' } = props;
+export function AiMascot3D({ variant = 'pip', size = 220, className = '', ...rest }: AiMascot3DProps) {
+  const Scene = lazy(scenes[variant] ?? scenes.pip);
   return (
     <MascotErrorBoundary size={size} className={className}>
       <Suspense
@@ -58,7 +69,7 @@ export function AiMascot3D(props: AiMascot3DProps) {
           </div>
         }
       >
-        <LazyScene {...props} />
+        <Scene size={size} className={className} {...rest} />
       </Suspense>
     </MascotErrorBoundary>
   );

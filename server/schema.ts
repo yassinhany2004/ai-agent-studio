@@ -374,3 +374,14 @@ export const MCP_SCHEMA = `
     updated_at BIGINT NOT NULL
   );
 `;
+
+/** Encrypted harness credentials, one row per account and harness. */
+export const TERMINAL_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS terminal_credentials (
+    owner_id TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    blob TEXT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (owner_id, harness)
+  );
+`;

@@ -774,6 +774,19 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   );
 
   app.post(
+    '/api/terminal/resize',
+    ah(async (req, res) => {
+      const sessionId = String(req.body?.sessionId ?? '');
+      const cols = Number(req.body?.cols ?? 0);
+      const rows = Number(req.body?.rows ?? 0);
+      if (!sessionId) throw badRequest('sessionId is required.', 'VALIDATION_ERROR');
+      const info = terminal.open(termOwner(req), sessionId);
+      terminal.resize(info.key, cols, rows);
+      res.json({ ok: true, cols, rows });
+    }),
+  );
+
+  app.post(
     '/api/terminal/close',
     ah(async (req, res) => {
       const sessionId = String(req.body?.sessionId ?? '');

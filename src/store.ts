@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { api, ApiError, apiErrorText } from './api';
 import { LOCAL_PROVIDER_ID, runLocalCompletion, type LocalTurn } from './lib/localModel';
 import { applyLangToDocument, applyThemeToDocument, detectInitialTheme, type Theme } from './lib/dom';
+import { applyAppearance } from './lib/appearance';
+import { DEFAULT_APPEARANCE, normalizeAppearance, type Appearance } from '../shared/appearance';
 import type { Lang } from './i18n';
 import { makeT } from './i18n';
 import { applyLiveEvent, deriveLive, emptyLive, type LiveSnapshot } from './lib/live';
@@ -27,7 +29,7 @@ import { DEFAULT_PROJECT_ID } from '../shared/constants';
 import { BRAND_FALLBACK } from './brand';
 
 export type View = 'chat' | 're' | 'skills' | 'personas' | 'usage' | 'settings' | 'games' | 'pilot';
-export type SettingsTab = 'general' | 'providers' | 'optimization';
+export type SettingsTab = 'general' | 'appearance' | 'providers' | 'mcp' | 'optimization';
 export type ToastKind = 'info' | 'success' | 'error' | 'warning';
 
 export interface Toast {
@@ -50,6 +52,7 @@ export interface AppState {
   bootError: string | null;
   lang: Lang;
   theme: Theme;
+  appearance: Appearance;
   view: View;
   settingsTab: SettingsTab;
   about: AboutInfo;
@@ -113,6 +116,9 @@ export interface AppState {
   toggleLang: () => Promise<void>;
   setTheme: (theme: Theme) => void;
   toggleTheme: () => void;
+  refreshAppearance: () => Promise<void>;
+  setAppearance: (patch: Partial<Appearance>) => Promise<void>;
+  resetAppearance: () => Promise<void>;
   setView: (view: View) => void;
   openSettings: (tab?: SettingsTab) => void;
   setSettingsTab: (tab: SettingsTab) => void;
@@ -287,6 +293,7 @@ export const useApp = create<AppState>()((set, get) => {
     bootError: null,
     lang: initialLang,
     theme: initialTheme,
+    appearance: DEFAULT_APPEARANCE,
     view: 'chat',
     settingsTab: 'general',
     about: BRAND_FALLBACK,
@@ -502,6 +509,34 @@ export const useApp = create<AppState>()((set, get) => {
 
     toggleTheme: () => {
       get().setTheme(get().theme === 'dark' ? 'light' : 'dark');
+    },
+
+    refreshAppearance: async () => {
+      try {
+        const raw = await api.getAppearance();
+        const next = normalizeAppearance(raw);
+        applyAppearance(next);
+        set({ appearance: next });
+      } catch {
+        applyAppearance(get().appearance);
+      }
+    },
+
+    setAppearance: async (patch) => {
+      const next = normalizeAppearance({ ...get().appearance, ...patch });
+      applyAppearance(next);
+      set({ appearance: next });
+      try {
+        const saved = normalizeAppearance(await api.saveAppearance(next));
+        applyAppearance(saved);
+        set({ appearance: saved });
+      } catch {
+        /* keep the local preview; the next load restores the account value */
+      }
+    },
+
+    resetAppearance: async () => {
+      await get().setAppearance(DEFAULT_APPEARANCE);
     },
 
     setView: (view) => {

@@ -5,14 +5,15 @@
  *  - Hashed static assets under /assets/: cache-first.
  *  - Other same-origin GET static files: stale-while-revalidate.
  */
-const VERSION = 'aias-v2';
+const VERSION = 'aias-v3';
 // Everything is resolved against the registration scope so the app works from a
 // sub-path (GitHub Pages project sites) as well as from the domain root.
 const APP_SHELL = new URL('./', self.registration.scope).href;
 const API_PREFIX = new URL('api/', self.registration.scope).pathname;
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
-const SHELL_URLS = [APP_SHELL, new URL('manifest.webmanifest', APP_SHELL).href, new URL('icons/favicon.svg', APP_SHELL).href, new URL('icons/icon-192.png', APP_SHELL).href, new URL('icons/icon-512.png', APP_SHELL).href];
+const OFFLINE_URL = new URL('offline.html', APP_SHELL).href;
+const SHELL_URLS = [APP_SHELL, OFFLINE_URL, new URL('manifest.webmanifest', APP_SHELL).href, new URL('icons/favicon.svg', APP_SHELL).href, new URL('icons/icon-192.png', APP_SHELL).href, new URL('icons/icon-512.png', APP_SHELL).href];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -48,7 +49,12 @@ self.addEventListener('fetch', (event) => {
           caches.open(SHELL_CACHE).then((c) => c.put(APP_SHELL, copy)).catch(() => undefined);
           return res;
         })
-        .catch(() => caches.match(APP_SHELL).then((cached) => cached || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }))),
+        .catch(async () => {
+          const cached = await caches.match(APP_SHELL);
+          if (cached) return cached;
+          const offline = await caches.match(OFFLINE_URL);
+          return offline || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+        }),
     );
     return;
   }

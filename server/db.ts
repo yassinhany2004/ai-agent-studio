@@ -224,6 +224,35 @@ export interface StudioDbOptions {
   dropSchema?: boolean;
 }
 
+
+export interface UserRow {
+  id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+  is_owner: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface InviteRow {
+  code: string;
+  note: string;
+  created_by: string | null;
+  created_at: number;
+  expires_at: number | null;
+  used_by: string | null;
+  used_at: number | null;
+}
+
+export interface AuthSessionRow {
+  token_hash: string;
+  user_id: string;
+  created_at: number;
+  expires_at: number;
+  last_seen: number;
+}
+
 export class StudioDB {
   readonly sql: SqlDriver;
   readonly dataDir: string;
@@ -261,6 +290,7 @@ export class StudioDB {
 
   async migrate(): Promise<void> {
     await this.sql.exec(this.dialect === 'postgres' ? POSTGRES_SCHEMA : SQLITE_SCHEMA);
+    await this.ensureOwnershipColumns();
     const now = Date.now();
     const existing = await this.sql.prepare('SELECT id FROM projects WHERE id = ?').get(DEFAULT_PROJECT_ID);
     if (!existing) {
@@ -274,8 +304,11 @@ export class StudioDB {
   // Providers
   // -------------------------------------------------------------------------
 
-  async listProviderRows(): Promise<ProviderRow[]> {
-    return await this.sql.prepare('SELECT * FROM providers ORDER BY created_at ASC').all() as unknown as ProviderRow[];
+  async listProviderRows(ownerId?: string | null): Promise<ProviderRow[]> {
+    if (!ownerId) return (await this.sql.prepare('SELECT * FROM providers ORDER BY created_at ASC').all()) as unknown as ProviderRow[];
+    return (await this.sql
+      .prepare('SELECT * FROM providers WHERE owner_id = ? OR owner_id IS NULL ORDER BY created_at ASC')
+      .all(ownerId)) as unknown as ProviderRow[];
   }
 
   async getProviderRow(id: string): Promise<ProviderRow | null> {
@@ -283,6 +316,7 @@ export class StudioDB {
   }
 
   async createProvider(input: {
+    ownerId?: string | null;
     name: string;
     baseUrl: string;
     protocol: Protocol;
@@ -293,10 +327,10 @@ export class StudioDB {
     const id = uid('prv');
     await this.sql
       .prepare(
-        `INSERT INTO providers (id, name, base_url, protocol, api_key_enc, key_hint, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO providers (id, owner_id, name, base_url, protocol, api_key_enc, key_hint, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, input.name, input.baseUrl, input.protocol, input.apiKeyEnc, input.keyHint, now, now);
+      .run(id, input.ownerId || null, input.name, input.baseUrl, input.protocol, input.apiKeyEnc, input.keyHint, now, now);
     return (await this.getProviderRow(id))!;
   }
 
@@ -440,13 +474,20 @@ export class StudioDB {
   // Projects
   // -------------------------------------------------------------------------
 
-  async listProjects(): Promise<ProjectPublic[]> {
-    const rows = await this.sql
-      .prepare(
-        `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id) AS session_count
-         FROM projects p ORDER BY p.is_default DESC, p.created_at ASC`,
-      )
-      .all() as any[];
+  async listProjects(ownerId?: string | null): Promise<ProjectPublic[]> {
+    const rows = (ownerId
+      ? await this.sql
+          .prepare(
+            `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id AND (s.owner_id = ? OR ? IS NULL)) AS session_count
+             FROM projects p WHERE p.owner_id = ? OR p.owner_id IS NULL ORDER BY p.is_default DESC, p.created_at ASC`,
+          )
+          .all(ownerId, ownerId, ownerId)
+      : await this.sql
+          .prepare(
+            `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id) AS session_count
+             FROM projects p ORDER BY p.is_default DESC, p.created_at ASC`,
+          )
+          .all()) as any[];
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -457,15 +498,19 @@ export class StudioDB {
     }));
   }
 
-  async createProject(name: string): Promise<ProjectPublic> {
+  async createProject(name: string, ownerId?: string | null): Promise<ProjectPublic> {
     const now = Date.now();
     const id = uid('prj');
-    await this.sql.prepare('INSERT INTO projects (id, name, is_default, created_at, updated_at) VALUES (?, ?, 0, ?, ?)').run(id, name, now, now);
+    await this.sql
+      .prepare('INSERT INTO projects (id, owner_id, name, is_default, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)')
+      .run(id, ownerId || null, name, now, now);
     return { id, name, isDefault: false, sessionCount: 0, createdAt: now, updatedAt: now };
   }
 
-  async getProject(id: string): Promise<ProjectPublic | null> {
-    const r = await this.sql.prepare('SELECT * FROM projects WHERE id = ?').get(id) as any;
+  async getProject(id: string, ownerId?: string | null): Promise<ProjectPublic | null> {
+    const r = (ownerId
+      ? await this.sql.prepare('SELECT * FROM projects WHERE id = ? AND (owner_id = ? OR owner_id IS NULL)').get(id, ownerId)
+      : await this.sql.prepare('SELECT * FROM projects WHERE id = ?').get(id)) as any;
     if (!r) return null;
     return { id: r.id, name: r.name, isDefault: !!r.is_default, createdAt: r.created_at, updatedAt: r.updated_at };
   }
@@ -492,6 +537,7 @@ export class StudioDB {
     const count = await this.sql.prepare('SELECT COUNT(*) AS c FROM messages WHERE session_id = ?').get(row.id) as any;
     return {
       id: row.id,
+      ownerId: (row as any).owner_id || null,
       projectId: row.project_id,
       title: row.title || '',
       mode: row.mode,
@@ -512,6 +558,7 @@ export class StudioDB {
   }
 
   async createSession(input: {
+    ownerId?: string | null;
     projectId?: string;
     title?: string;
     mode?: AgentMode;
@@ -530,11 +577,12 @@ export class StudioDB {
     fs.mkdirSync(workspaceDir, { recursive: true });
     await this.sql
       .prepare(
-        `INSERT INTO sessions (id, project_id, title, mode, persona_id, provider_id, model_id, workspace_dir, token_budget, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sessions (id, owner_id, project_id, title, mode, persona_id, provider_id, model_id, workspace_dir, token_budget, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
+        input.ownerId || null,
         projectId,
         input.title || '',
         input.mode || 'build',
@@ -549,16 +597,19 @@ export class StudioDB {
     return (await this.getSession(id))!;
   }
 
-  async getSessionRow(id: string): Promise<SessionRow | null> {
-    return (await this.sql.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as unknown as SessionRow) || null;
+  async getSessionRow(id: string, ownerId?: string | null): Promise<SessionRow | null> {
+    const row = (ownerId
+      ? await this.sql.prepare('SELECT * FROM sessions WHERE id = ? AND (owner_id = ? OR owner_id IS NULL)').get(id, ownerId)
+      : await this.sql.prepare('SELECT * FROM sessions WHERE id = ?').get(id)) as unknown as SessionRow;
+    return row || null;
   }
 
-  async getSession(id: string): Promise<SessionPublic | null> {
-    const row = await this.getSessionRow(id);
+  async getSession(id: string, ownerId?: string | null): Promise<SessionPublic | null> {
+    const row = await this.getSessionRow(id, ownerId);
     return row ? await this.buildSessionPublic(row) : null;
   }
 
-  async listSessions(query?: string): Promise<SessionPublic[]> {
+  async listSessions(query?: string, ownerId?: string | null): Promise<SessionPublic[]> {
     const q = (query || '').trim();
     let rows: SessionRow[];
     if (q) {
@@ -567,12 +618,16 @@ export class StudioDB {
         .prepare(
           `SELECT DISTINCT s.* FROM sessions s
            LEFT JOIN messages m ON m.session_id = s.id
-           WHERE s.title LIKE ? OR m.content LIKE ?
+           WHERE (s.title LIKE ? OR m.content LIKE ?) AND (? IS NULL OR s.owner_id = ? OR s.owner_id IS NULL)
            ORDER BY s.updated_at DESC LIMIT 300`,
         )
-        .all(like, like) as unknown as SessionRow[];
+        .all(like, like, ownerId || null, ownerId || null) as unknown as SessionRow[];
     } else {
-      rows = await this.sql.prepare('SELECT * FROM sessions ORDER BY updated_at DESC LIMIT 300').all() as unknown as SessionRow[];
+      rows = (ownerId
+        ? await this.sql
+            .prepare('SELECT * FROM sessions WHERE owner_id = ? OR owner_id IS NULL ORDER BY updated_at DESC LIMIT 300')
+            .all(ownerId)
+        : await this.sql.prepare('SELECT * FROM sessions ORDER BY updated_at DESC LIMIT 300').all()) as unknown as SessionRow[];
     }
     return Promise.all(rows.map((r) => this.buildSessionPublic(r)));
   }
@@ -1074,6 +1129,127 @@ export class StudioDB {
       hits: Number(row?.hits || 0),
       enabled: (await this.getSetting('cache_enabled')) !== 'false',
     };
+  }
+
+  /** Adds owner_id to stores created before accounts existed. */
+  private async ensureOwnershipColumns(): Promise<void> {
+    const tables = ['projects', 'sessions', 'providers'];
+    for (const table of tables) {
+      if (this.dialect === 'postgres') {
+        await this.sql.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS owner_id TEXT`);
+        continue;
+      }
+      try {
+        await this.sql.exec(`ALTER TABLE ${table} ADD COLUMN owner_id TEXT`);
+      } catch {
+        /* column already present */
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Accounts
+  // -------------------------------------------------------------------------
+
+  async countUsers(): Promise<number> {
+    const row = await this.sql.prepare('SELECT COUNT(*) AS c FROM users').get();
+    return Number((row as any)?.c || 0);
+  }
+
+  async createUser(input: { email: string; name: string; passwordHash: string; isOwner?: boolean }): Promise<UserRow> {
+    const now = Date.now();
+    const id = uid('usr');
+    await this.sql
+      .prepare(
+        `INSERT INTO users (id, email, name, password_hash, is_owner, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, input.email.toLowerCase(), input.name, input.passwordHash, input.isOwner ? 1 : 0, now, now);
+    return (await this.getUserById(id))!;
+  }
+
+  async getUserById(id: string): Promise<UserRow | null> {
+    return ((await this.sql.prepare('SELECT * FROM users WHERE id = ?').get(id)) as UserRow) || null;
+  }
+
+  async getUserByEmail(email: string): Promise<UserRow | null> {
+    return ((await this.sql.prepare('SELECT * FROM users WHERE lower(email) = ?').get(String(email || '').trim().toLowerCase())) as UserRow) || null;
+  }
+
+  async listUsers(): Promise<UserRow[]> {
+    return (await this.sql.prepare('SELECT * FROM users ORDER BY created_at ASC').all()) as unknown as UserRow[];
+  }
+
+  /** Hands every pre-accounts row to the first real account. */
+  async claimUnownedData(userId: string): Promise<void> {
+    for (const table of ['projects', 'sessions', 'providers']) {
+      await this.sql.prepare(`UPDATE ${table} SET owner_id = ? WHERE owner_id IS NULL`).run(userId);
+    }
+  }
+
+  async createInvite(input: { code: string; note?: string; createdBy?: string | null; expiresAt?: number | null }): Promise<InviteRow> {
+    await this.sql
+      .prepare('INSERT INTO invites (code, note, created_by, created_at, expires_at, used_by, used_at) VALUES (?, ?, ?, ?, ?, NULL, NULL)')
+      .run(input.code, input.note || '', input.createdBy || null, Date.now(), input.expiresAt ?? null);
+    return (await this.getInvite(input.code))!;
+  }
+
+  async getInvite(code: string): Promise<InviteRow | null> {
+    return ((await this.sql.prepare('SELECT * FROM invites WHERE code = ?').get(String(code || '').trim().toUpperCase())) as InviteRow) || null;
+  }
+
+  async listInvites(): Promise<InviteRow[]> {
+    return (await this.sql.prepare('SELECT * FROM invites ORDER BY created_at DESC LIMIT 200').all()) as unknown as InviteRow[];
+  }
+
+  async markInviteUsed(code: string, userId: string): Promise<boolean> {
+    const result = await this.sql
+      .prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL')
+      .run(userId, Date.now(), String(code || '').trim().toUpperCase());
+    return Number(result.changes) > 0;
+  }
+
+  async deleteInvite(code: string): Promise<boolean> {
+    const result = await this.sql.prepare('DELETE FROM invites WHERE code = ?').run(String(code || '').trim().toUpperCase());
+    return Number(result.changes) > 0;
+  }
+
+  async getUserSetting(userId: string, key: string): Promise<string | null> {
+    const row = (await this.sql.prepare('SELECT value FROM user_settings WHERE user_id = ? AND key = ?').get(userId, key)) as any;
+    return row ? String(row.value) : null;
+  }
+
+  async setUserSetting(userId: string, key: string, value: string | null): Promise<void> {
+    if (value === null) {
+      await this.sql.prepare('DELETE FROM user_settings WHERE user_id = ? AND key = ?').run(userId, key);
+      return;
+    }
+    await this.sql
+      .prepare('INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value')
+      .run(userId, key, value);
+  }
+
+  async createAuthSession(input: { tokenHash: string; userId: string; expiresAt: number }): Promise<void> {
+    const now = Date.now();
+    await this.sql
+      .prepare('INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at, last_seen) VALUES (?, ?, ?, ?, ?)')
+      .run(input.tokenHash, input.userId, now, input.expiresAt, now);
+  }
+
+  async getAuthSession(tokenHash: string): Promise<AuthSessionRow | null> {
+    return ((await this.sql.prepare('SELECT * FROM auth_sessions WHERE token_hash = ?').get(tokenHash)) as AuthSessionRow) || null;
+  }
+
+  async touchAuthSession(tokenHash: string, now: number = Date.now()): Promise<void> {
+    await this.sql.prepare('UPDATE auth_sessions SET last_seen = ? WHERE token_hash = ?').run(now, tokenHash);
+  }
+
+  async deleteAuthSession(tokenHash: string): Promise<void> {
+    await this.sql.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
+  }
+
+  async deleteExpiredAuthSessions(now: number = Date.now()): Promise<void> {
+    await this.sql.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now);
   }
 }
 

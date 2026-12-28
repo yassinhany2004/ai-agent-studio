@@ -8,6 +8,7 @@
 export const SQLITE_SCHEMA = `
   CREATE TABLE IF NOT EXISTS providers (
     id TEXT PRIMARY KEY,
+    owner_id TEXT,
     name TEXT NOT NULL,
     base_url TEXT NOT NULL,
     protocol TEXT NOT NULL,
@@ -39,6 +40,7 @@ export const SQLITE_SCHEMA = `
   );
   CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
+    owner_id TEXT,
     name TEXT NOT NULL,
     is_default INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
@@ -46,6 +48,7 @@ export const SQLITE_SCHEMA = `
   );
   CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
+    owner_id TEXT,
     project_id TEXT NOT NULL DEFAULT 'prj_default',
     title TEXT NOT NULL DEFAULT '',
     mode TEXT NOT NULL DEFAULT 'build',
@@ -140,11 +143,45 @@ export const SQLITE_SCHEMA = `
     expires_at INTEGER NOT NULL,
     hits INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    is_owner INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS invites (
+    code TEXT PRIMARY KEY,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    used_by TEXT,
+    used_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS user_settings (
+    user_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+  );
+  CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 `;
 
 export const POSTGRES_SCHEMA = `
   CREATE TABLE IF NOT EXISTS providers (
     id TEXT PRIMARY KEY,
+    owner_id TEXT,
     name TEXT NOT NULL,
     base_url TEXT NOT NULL,
     protocol TEXT NOT NULL,
@@ -176,6 +213,7 @@ export const POSTGRES_SCHEMA = `
   );
   CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
+    owner_id TEXT,
     name TEXT NOT NULL,
     is_default INTEGER NOT NULL DEFAULT 0,
     created_at BIGINT NOT NULL,
@@ -183,6 +221,7 @@ export const POSTGRES_SCHEMA = `
   );
   CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
+    owner_id TEXT,
     project_id TEXT NOT NULL DEFAULT 'prj_default',
     title TEXT NOT NULL DEFAULT '',
     mode TEXT NOT NULL DEFAULT 'build',
@@ -277,4 +316,37 @@ export const POSTGRES_SCHEMA = `
     expires_at BIGINT NOT NULL,
     hits INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    is_owner INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS invites (
+    code TEXT PRIMARY KEY,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    used_by TEXT,
+    used_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS user_settings (
+    user_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+  );
+  CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 `;

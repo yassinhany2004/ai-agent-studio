@@ -20,7 +20,7 @@ import { assertPublicHttpUrl } from './tools/webTools';
 import { buildSessionExport, parseImportedMarkdown, renderSessionMarkdown } from './transfer';
 import { estimateMessageTokens } from '../shared/tokens';
 import { clampNumber } from '../shared/tokens';
-import { createAccessGate } from './auth';
+import { AuthService } from './accounts';
 import { GameService, planScreenPilot } from './games/service';
 import type {
   AboutInfo,
@@ -181,7 +181,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const tools = createToolRegistry({ skills, analyzer });
   const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config });
   const games = new GameService({ db, providers });
-  const gate = createAccessGate(config.accessCode);
+  const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });
 
   // Defaults / seeds -----------------------------------------------------------
   if (!await db.getSetting('language')) await db.setSetting('language', 'en');
@@ -233,14 +233,34 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.json(about);
   });
 
-  app.get('/api/auth/status', (req, res) => {
-    res.json(gate.status(req));
-  });
-  app.post('/api/auth/login', (req, res) => gate.login(req, res));
-  app.post('/api/auth/logout', (req, res) => gate.logout(req, res));
-  // Everything below /api (except the public routes above) requires the access
-  // cookie when AI_AGENT_STUDIO_ACCESS_CODE is configured.
-  app.use('/api', gate.middleware);
+  app.get('/api/auth/status', ah(async (req, res) => {
+    res.json(await auth.status(req));
+  }));
+  app.post('/api/auth/signup', ah(async (req, res) => {
+    await auth.signup(req, res);
+  }));
+  app.post('/api/auth/login', ah(async (req, res) => {
+    await auth.login(req, res);
+  }));
+  app.post('/api/auth/logout', ah(async (req, res) => {
+    await auth.logout(req, res);
+  }));
+  // Everything below /api (except the public routes above) needs a signed-in
+  // account, or the legacy access code while it is still configured.
+  app.use('/api', auth.middleware());
+
+  app.get('/api/invites', ah(async (req, res) => {
+    await auth.listInvites(req, res);
+  }));
+  app.post('/api/invites', ah(async (req, res) => {
+    await auth.createInvite(req, res);
+  }));
+  app.delete('/api/invites/:code', ah(async (req, res) => {
+    await auth.revokeInvite(req, res);
+  }));
+  app.get('/api/accounts', ah(async (req, res) => {
+    await auth.listUsers(req, res);
+  }));
 
   // ---------------------------------------------------------------------------
   // Helpers
@@ -254,9 +274,10 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     return list;
   }
 
-  async function getSettingsPublic(): Promise<SettingsPublic> {
-    const utilPid = await db.getSetting('utility_provider_id');
-    const utilMid = await db.getSetting('utility_model_id');
+  async function getSettingsPublic(req?: Request): Promise<SettingsPublic> {
+    const scope = settingsScope(req);
+    const utilPid = await scope.get('utility_provider_id');
+    const utilMid = await scope.get('utility_model_id');
     let utilityProviderId: string | null = null;
     let utilityModelId: string | null = null;
     if (utilPid === 'off') {
@@ -265,19 +286,20 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       utilityProviderId = utilPid;
       utilityModelId = utilMid;
     }
-    const enc = await db.getSetting('web_search_key_enc');
+    const enc = await scope.get('web_search_key_enc');
     const cache = await db.getCacheStats();
     // Tool detection launches JVM-based tools (jadx/apktool/keytool) and can
     // take several seconds; never block settings endpoints on it. Kick off
     // detection in the background and return whatever is cached so far.
     if (!reStatusCache) void getReToolsStatus().catch(() => {});
     return {
-      userName: await db.getSetting('user_name') || 'User',
-      language: await db.getSetting('language') === 'ar' ? 'ar' : 'en',
+      userName: (await scope.get('user_name')) || 'User',
+      language: (await scope.get('language')) === 'ar' ? 'ar' : 'en',
+      autoApproveTools: (await scope.get('auto_approve_tools')) === 'true',
       utilityProviderId,
       utilityModelId,
       hasWebSearchKey: !!enc,
-      webSearchKeyHint: await db.getSetting('web_search_key_hint') || '',
+      webSearchKeyHint: (await scope.get('web_search_key_hint')) || '',
       cacheEnabled: cache.enabled,
       cacheEntries: cache.entries,
       dataDir: config.dataDir,
@@ -286,8 +308,34 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     };
   }
 
-  async function getSessionOr404(id: string): Promise<SessionPublic> {
-    const session = await db.getSession(id);
+  function currentUserId(req: Request): string | null {
+    return req.auth?.userId || null;
+  }
+
+  /**
+   * Which owner's rows a request may see. The admin (first account) sees the
+   * whole workspace; every other account only ever sees its own rows, and that
+   * filter runs in SQL, not in the browser.
+   */
+  function ownerFilter(req: Request): string | null {
+    const auth = req.auth;
+    if (!auth) return null;
+    if (auth.user?.isOwner) return null;
+    return auth.userId;
+  }
+
+  /** Settings live per account; the legacy access-code mode keeps the global ones. */
+  function settingsScope(req?: Request) {
+    const userId = req ? currentUserId(req) : null;
+    return {
+      userId,
+      get: async (key: string) => (userId ? db.getUserSetting(userId, key) : db.getSetting(key)),
+      set: async (key: string, value: string | null) => (userId ? db.setUserSetting(userId, key, value) : db.setSetting(key, value)),
+    };
+  }
+
+  async function getSessionOr404(id: string, req?: Request): Promise<SessionPublic> {
+    const session = await db.getSession(id, req ? ownerFilter(req) : null);
     if (!session) throw notFound('Session not found.', 'SESSION_NOT_FOUND', 'الجلسة غير موجودة.');
     return session;
   }
@@ -590,7 +638,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   );
 
   app.get('/api/providers', async (_req, res) => {
-    res.json(await providers.listProviders());
+    res.json(await providers.listProviders(ownerFilter(_req)));
   });
 
   app.post(
@@ -718,7 +766,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // ---------------------------------------------------------------------------
 
   app.get('/api/projects', async (_req, res) => {
-    res.json(await db.listProjects());
+    res.json(await db.listProjects(ownerFilter(_req)));
   });
 
   app.post(
@@ -726,7 +774,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     ah(async (req, res) => {
       const name = String(req.body?.name ?? '').trim().slice(0, 80);
       if (!name) throw badRequest('Project name is required.', 'VALIDATION_ERROR', 'اسم المشروع مطلوب.');
-      res.status(201).json(await db.createProject(name));
+      res.status(201).json(await db.createProject(name, currentUserId(req)));
     }),
   );
 
@@ -762,7 +810,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get('/api/sessions', async (req, res) => {
     const query = typeof req.query.query === 'string' ? req.query.query : undefined;
     const projectId = typeof req.query.projectId === 'string' && req.query.projectId ? req.query.projectId : undefined;
-    let list: SessionPublic[] = await db.listSessions(query);
+    let list: SessionPublic[] = await db.listSessions(query, ownerFilter(req));
     if (projectId) list = list.filter((s) => s.projectId === projectId);
     res.json(await Promise.all(list.map((s) => decorateSession(s))));
   });
@@ -808,6 +856,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const tokenBudget = Math.round(clampNumber(body.tokenBudget, 1000, 50_000_000, DEFAULT_TOKEN_BUDGET));
       const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
       const session = await db.createSession({
+        ownerId: currentUserId(req),
         projectId,
         title,
         mode,
@@ -824,14 +873,14 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id',
     ah(async (req, res) => {
-      res.json(await decorateSession(await getSessionOr404(req.params.id)));
+      res.json(await decorateSession(await getSessionOr404(req.params.id, req)));
     }),
   );
 
   app.patch(
     '/api/sessions/:id',
     ah(async (req, res) => {
-      const session = await getSessionOr404(req.params.id);
+      const session = await getSessionOr404(req.params.id, req);
       const body = req.body || {};
       const patch: Parameters<StudioDB['updateSessionRow']>[1] = {};
       let personaChanged: { personaId: string; name: string; previousPersonaId: string } | null = null;
@@ -898,7 +947,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.delete(
     '/api/sessions/:id',
     ah(async (req, res) => {
-      await getSessionOr404(req.params.id);
+      await getSessionOr404(req.params.id, req);
       runner.stop(req.params.id);
       await db.deleteSession(req.params.id);
       res.json({ ok: true });
@@ -908,7 +957,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id/messages',
     ah(async (req, res) => {
-      await getSessionOr404(req.params.id);
+      await getSessionOr404(req.params.id, req);
       res.json(await db.getMessages(req.params.id));
     }),
   );
@@ -916,7 +965,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.post(
     '/api/sessions/:id/messages',
     ah(async (req, res) => {
-      const session = await getSessionOr404(req.params.id);
+      const session = await getSessionOr404(req.params.id, req);
       if (runner.isRunning(session.id)) {
         throw conflict('The agent is still running for this session. Wait for it to finish or stop it first.', 'RUN_ACTIVE', 'الوكيل ما زال يعمل في هذه الجلسة. انتظر انتهاءه أو أوقفه أولاً.');
       }
@@ -980,7 +1029,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id/live',
     ah(async (req, res) => {
-      await getSessionOr404(req.params.id);
+      await getSessionOr404(req.params.id, req);
       const sessionId = req.params.id;
       res.status(200);
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -1021,7 +1070,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id/events',
     ah(async (req, res) => {
-      await getSessionOr404(req.params.id);
+      await getSessionOr404(req.params.id, req);
       const after = Math.max(0, Number(req.query.after || 0) || 0);
       const limit = Math.min(5000, Math.max(1, Number(req.query.limit || 2000) || 2000));
       const events = await db.getEvents(req.params.id, after, limit);
@@ -1038,7 +1087,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id/approvals',
     ah(async (req, res) => {
-      await getSessionOr404(req.params.id);
+      await getSessionOr404(req.params.id, req);
       res.json(await runner.getPendingApprovals(req.params.id));
     }),
   );
@@ -1046,7 +1095,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.post(
     '/api/sessions/:id/approvals/:approvalId',
     ah(async (req, res) => {
-      await getSessionOr404(req.params.id);
+      await getSessionOr404(req.params.id, req);
       const decision = req.body?.decision;
       if (decision !== 'approve' && decision !== 'deny') {
         throw badRequest('decision must be "approve" or "deny".', 'VALIDATION_ERROR');
@@ -1063,7 +1112,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.post(
     '/api/sessions/:id/stop',
     ah(async (req, res) => {
-      await getSessionOr404(req.params.id);
+      await getSessionOr404(req.params.id, req);
       const stopped = runner.stop(req.params.id);
       res.json({ ok: true, stopped });
     }),
@@ -1074,7 +1123,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id/export',
     ah(async (req, res) => {
-      const session = await getSessionOr404(req.params.id);
+      const session = await getSessionOr404(req.params.id, req);
       const messages = await db.getMessages(session.id);
       const format = req.query.format === 'md' || req.query.format === 'markdown' ? 'md' : 'json';
       if (format === 'md') {
@@ -1210,6 +1259,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         }
       }
       const session = await db.createSession({
+        ownerId: currentUserId(req),
         title: importedTitle,
         mode: importedMode,
         personaId: importedPersonaId || 'builtin-general-en',
@@ -1240,7 +1290,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
           createdAt: baseTime + i,
         });
       });
-      res.status(201).json({ ok: true, session: await decorateSession(await getSessionOr404(session.id)), importedMessages: toInsert.length });
+      res.status(201).json({ ok: true, session: await decorateSession(await getSessionOr404(session.id, req)), importedMessages: toInsert.length });
     }),
   );
 
@@ -1249,7 +1299,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id/files',
     ah(async (req, res) => {
-      const session = await getSessionOr404(req.params.id);
+      const session = await getSessionOr404(req.params.id, req);
       fs.mkdirSync(session.workspaceDir, { recursive: true });
       const relInput = typeof req.query.path === 'string' ? req.query.path : '';
       let p;
@@ -1293,7 +1343,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id/files/content',
     ah(async (req, res) => {
-      const session = await getSessionOr404(req.params.id);
+      const session = await getSessionOr404(req.params.id, req);
       fs.mkdirSync(session.workspaceDir, { recursive: true });
       const relInput = typeof req.query.path === 'string' ? req.query.path : '';
       if (!relInput) throw badRequest('path is required.', 'VALIDATION_ERROR');
@@ -1316,7 +1366,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/sessions/:id/preview/*',
     ah(async (req, res) => {
-      const session = await getSessionOr404(req.params.id);
+      const session = await getSessionOr404(req.params.id, req);
       const relInput = (req.params as any)[0] || '';
       if (!relInput) throw badRequest('path is required.', 'VALIDATION_ERROR');
       let p;
@@ -1547,8 +1597,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
 
   app.get(
     '/api/settings',
-    ah(async (_req, res) => {
-      res.json(await getSettingsPublic());
+    ah(async (req, res) => {
+      res.json(await getSettingsPublic(req));
     }),
   );
 
@@ -1556,50 +1606,53 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     '/api/settings',
     ah(async (req, res) => {
       const body = req.body || {};
+      const scope = settingsScope(req);
       if (body.userName !== undefined) {
-        await db.setSetting('user_name', String(body.userName ?? '').trim().slice(0, 60) || 'User');
+        await scope.set('user_name', String(body.userName ?? '').trim().slice(0, 60) || 'User');
       }
       if (body.language !== undefined) {
         if (body.language !== 'en' && body.language !== 'ar') throw badRequest('language must be "en" or "ar".', 'VALIDATION_ERROR');
-        await db.setSetting('language', body.language);
+        await scope.set('language', body.language);
       }
       if (body.cacheEnabled !== undefined) {
-        await db.setSetting('cache_enabled', body.cacheEnabled ? 'true' : 'false');
+        await scope.set('cache_enabled', body.cacheEnabled ? 'true' : 'false');
+      }
+      if (body.autoApproveTools !== undefined) {
+        await scope.set('auto_approve_tools', body.autoApproveTools ? 'true' : 'false');
       }
       if ('webSearchApiKey' in body) {
         const raw = typeof body.webSearchApiKey === 'string' ? body.webSearchApiKey.trim() : '';
         if (raw) {
-          await db.setSetting('web_search_key_enc', vault.encrypt(raw));
-          await db.setSetting('web_search_key_hint', maskSecret(raw));
+          await scope.set('web_search_key_enc', vault.encrypt(raw));
+          await scope.set('web_search_key_hint', maskSecret(raw));
         } else {
-          await db.setSetting('web_search_key_enc', null);
-          await db.setSetting('web_search_key_hint', null);
+          await scope.set('web_search_key_enc', null);
+          await scope.set('web_search_key_hint', null);
         }
       }
       if ('utilityProviderId' in body || 'utilityModelId' in body) {
-        const curPid = await db.getSetting('utility_provider_id');
-        const curMid = await db.getSetting('utility_model_id');
+        const curPid = await scope.get('utility_provider_id');
+        const curMid = await scope.get('utility_model_id');
         const nextPid = 'utilityProviderId' in body ? (body.utilityProviderId ? String(body.utilityProviderId) : null) : curPid;
         const nextMid = 'utilityModelId' in body ? (body.utilityModelId ? String(body.utilityModelId) : null) : curMid;
         if (nextPid === 'off') {
-          // Explicit opt-out: local heuristics only, no utility LLM calls.
-          await db.setSetting('utility_provider_id', 'off');
-          await db.setSetting('utility_model_id', null);
+          await scope.set('utility_provider_id', 'off');
+          await scope.set('utility_model_id', null);
         } else if (nextPid && nextMid) {
           if (!await db.getProviderRow(nextPid)) throw badRequest('Utility provider not found.', 'PROVIDER_NOT_FOUND');
           if (!await db.getModelByProviderModel(nextPid, nextMid)) {
             throw badRequest('The utility model is not configured for the selected provider.', 'UTILITY_MODEL_NOT_FOUND');
           }
-          await db.setSetting('utility_provider_id', nextPid);
-          await db.setSetting('utility_model_id', nextMid);
+          await scope.set('utility_provider_id', nextPid);
+          await scope.set('utility_model_id', nextMid);
         } else if (!nextPid && !nextMid) {
-          await db.setSetting('utility_provider_id', null);
-          await db.setSetting('utility_model_id', null);
+          await scope.set('utility_provider_id', null);
+          await scope.set('utility_model_id', null);
         } else {
           throw badRequest('Select both a utility provider and a utility model, or clear both.', 'VALIDATION_ERROR');
         }
       }
-      res.json(await getSettingsPublic());
+      res.json(await getSettingsPublic(req));
     }),
   );
 

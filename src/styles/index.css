@@ -1327,6 +1327,7 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
+  max-width: min(52vw, 420px);
 }
 
 .status-pill {
@@ -1811,6 +1812,12 @@ code {
   background: var(--code-bg);
   overflow: hidden;
   max-width: 100%;
+  /* Code is left-to-right even inside an Arabic thread. Without this the
+     scroll container inherits RTL and opens scrolled to the right edge, which
+     cuts the beginning of every long command off the left side of the bubble. */
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
 }
 
 .code-head {

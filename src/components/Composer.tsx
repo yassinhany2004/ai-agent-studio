@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, FileText, Image as ImageIcon, Paperclip, Puzzle, Square, X } from 'lucide-react';
+import { ArrowUp, FileText, Image as ImageIcon, Paperclip, Puzzle, Sparkles, Square, X } from 'lucide-react';
 import { useApp } from '../store';
 import { cx, formatTokens } from '../lib/format';
 import { estimateAttachmentTokens, estimateTokens } from '../../shared/tokens';
@@ -40,6 +40,8 @@ export function Composer() {
   const sendMessage = useApp((s) => s.sendMessage);
   const stopRun = useApp((s) => s.stopRun);
   const pushToast = useApp((s) => s.pushToast);
+  const setView = useApp((s) => s.setView);
+  const setSettingsTab = useApp((s) => s.setSettingsTab);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
@@ -230,10 +232,28 @@ export function Composer() {
     }
   };
 
+  const noModel = modelsCount === 0;
+
   return (
     <div className="composer-wrap">
+      {noModel && (
+        <div className="composer-banner" role="status">
+          <Sparkles size={15} />
+          <span>{t('chat.noModelBanner')}</span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setSettingsTab('providers');
+              setView('settings');
+            }}
+          >
+            {t('chat.noModelBannerCta')}
+          </button>
+        </div>
+      )}
       <div
-        className={cx('composer', dragOver && 'drag-over', liveActive && 'is-running')}
+        className={cx('composer', dragOver && 'drag-over', liveActive && 'is-running', noModel && 'is-locked')}
         onDragOver={(e) => {
           if (e.dataTransfer?.types?.includes('Files')) {
             e.preventDefault();
@@ -350,9 +370,10 @@ export function Composer() {
             onKeyDown={onKeyDown}
             onClick={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
             onKeyUp={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
-            placeholder={t('chat.placeholder')}
+            placeholder={noModel ? t('chat.noModelBanner') : t('chat.placeholder')}
             aria-label={t('chat.placeholder')}
             dir="auto"
+            disabled={noModel}
           />
           {liveActive ? (
             <button
@@ -371,7 +392,7 @@ export function Composer() {
               type="button"
               className="send-btn"
               onClick={() => void submit()}
-              disabled={(!draft.trim() && attachments.length === 0) || sending}
+              disabled={noModel || (!draft.trim() && attachments.length === 0) || sending}
               title={t('chat.send')}
               aria-label={t('chat.send')}
             >

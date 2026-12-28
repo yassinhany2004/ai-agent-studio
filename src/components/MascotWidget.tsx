@@ -24,10 +24,27 @@ export function MascotWidget() {
   const lang = useApp((s) => s.lang);
   // Keep the companion compact on phones so it never crowds the page; open
   // the full bubble by default only on wider screens.
-  const [open, setOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1200);
+  // Closed by default so the companion never covers the page; once he opens it
+  // we remember that choice for this device.
+  const [open, setOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('aias.mascot.open') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [index, setIndex] = useState(0);
   const lines = QUIPS[lang === 'ar' ? 'ar' : 'en'];
   const quip = lines[index % lines.length];
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('aias.mascot.open', open ? '1' : '0');
+    } catch {
+      /* storage may be unavailable */
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

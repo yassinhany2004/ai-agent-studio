@@ -2461,6 +2461,40 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   });
 
   if (fs.existsSync(config.distDir)) {
+    // Serve the pre-compressed sibling when the client accepts gzip. On a phone
+    // this is the difference between ~1 MB and ~350 KB of blocking assets.
+    const COMPRESSIBLE = new Set(['.js', '.css', '.html', '.svg', '.json', '.webmanifest', '.txt']);
+    const MIME: Record<string, string> = {
+      '.js': 'text/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.json': 'application/json; charset=utf-8',
+      '.webmanifest': 'application/manifest+json',
+      '.txt': 'text/plain; charset=utf-8',
+    };
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      const ext = path.extname(req.path).toLowerCase();
+      if (!COMPRESSIBLE.has(ext)) return next();
+      if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return next();
+      const rel = decodeURIComponent(req.path.replace(/^\/+/, ''));
+      if (!rel || rel.includes('..')) return next();
+      const plain = path.join(config.distDir, rel);
+      if (!plain.startsWith(config.distDir)) return next();
+      const gz = `${plain}.gz`;
+      if (!fs.existsSync(gz)) return next();
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
+      res.setHeader('Vary', 'Accept-Encoding');
+      const normalized = plain.replace(/\\/g, '/');
+      if (normalized.endsWith('/index.html') || normalized.endsWith('/sw.js')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (normalized.includes('/assets/')) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+      res.sendFile(gz);
+    });
     app.use(
       express.static(config.distDir, {
         index: false,

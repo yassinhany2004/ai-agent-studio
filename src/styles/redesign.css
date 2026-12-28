@@ -1966,3 +1966,44 @@ h3,
     width: 100%;
   }
 }
+
+/* Composer: clear state when no model is connected yet. */
+.composer-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(99, 102, 241, 0.1);
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+.composer-banner > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer-banner .btn {
+  flex: none;
+}
+
+.composer.is-locked {
+  opacity: 0.92;
+}
+
+.composer.is-locked .composer-input {
+  cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+  .composer-banner {
+    flex-wrap: wrap;
+    font-size: 12.5px;
+  }
+  .composer-banner .btn {
+    width: 100%;
+  }
+}

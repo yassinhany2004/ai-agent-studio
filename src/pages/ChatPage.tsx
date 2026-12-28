@@ -195,14 +195,14 @@ function ToolCallCard({ call, result, liveTool, hasMessage }: ToolCallViewProps)
     );
 
   return (
-    <div className={cx('tool-card', `tool-${status}`, open && 'open')}>
-      <button type="button" className="tool-card-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+    <div className={cx('tool-card', 'sk-tool-call', `tool-${status}`, open && 'open')}>
+      <button type="button" className="tool-card-head sk-tool-call__head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span className="tool-caret">{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span>
         <span className={cx('tool-icon', `kind-${liveTool?.kind || 'read'}`)}>
           <Icon size={15} />
         </span>
         <span className="tool-title-wrap">
-          <span className="tool-name">{liveTool?.title || info.label}</span>
+          <span className="tool-name sk-tool-call__name">{liveTool?.title || info.label}</span>
           <span className="tool-raw-name">{call.name}</span>
           {subtitle && <span className="tool-sub">{subtitle}</span>}
         </span>
@@ -244,7 +244,7 @@ function TypingBubble({ label }: { label: string }) {
       </div>
       <div className="msg-body">
         <div className="msg-author">{t('chat.assistant')}</div>
-        <div className="typing-bubble">
+        <div className="typing-bubble sk-msg__bubble">
           <span className="typing-dots">
             <span />
             <span />
@@ -266,7 +266,7 @@ function UserBubble({ message }: { message: StoredMessage }) {
           <span>{t('chat.you')}</span>
           <CopyMessageButton text={message.content || ''} />
         </div>
-        <div className="user-bubble">
+        <div className="user-bubble sk-msg__bubble">
           <AttachmentViews attachments={message.attachments || []} />
           {message.content && <div className="user-text" dir="auto">{message.content}</div>}
         </div>
@@ -305,7 +305,7 @@ function AssistantMessageView({
           )}
         </div>
         {message.content && (
-          <div className="assistant-bubble">
+          <div className="assistant-bubble sk-msg__bubble">
             <Markdown content={message.content} />
           </div>
         )}
@@ -797,7 +797,7 @@ export function ChatPage() {
                       <span className="status-dot" /> {t('chat.streaming')}
                     </span>
                   </div>
-                  <div className="assistant-bubble streaming-bubble">
+                  <div className="assistant-bubble streaming-bubble sk-msg__bubble">
                     <Markdown content={streamingText} />
                     <span className="stream-cursor" aria-hidden />
                   </div>

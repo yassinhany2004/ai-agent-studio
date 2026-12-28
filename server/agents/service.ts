@@ -175,4 +175,66 @@ export class AgentService {
   async finishRun(runId: string, status: 'done' | 'error' | 'stopped'): Promise<void> {
     await this.db.sql.prepare('UPDATE agent_runs SET status = ?, ended_at = ? WHERE id = ?').run(status, Date.now(), runId);
   }
+
+  // ---- Projects and file locks -------------------------------------------
+  // One agent works a file at a time: a lock is a path on the project that the
+  // agent holds until it releases it or the lock goes stale. Locks are visible
+  // so two agents never quietly edit the same file.
+  async projects(ownerId: string, id: string): Promise<Array<{ projectId: string; name: string; branch: string; lockPath: string; lockAt: number | null; lockedBy: string | null }>> {
+    await this.get(ownerId, id);
+    const rows = (await this.db.sql
+      .prepare(
+        'SELECT pa.project_id, pa.branch, pa.lock_path, pa.lock_at, p.name FROM project_agents pa LEFT JOIN projects p ON p.id = pa.project_id WHERE pa.agent_id = ? ORDER BY pa.created_at ASC',
+      )
+      .all(id)) as unknown as Array<{ project_id: string; branch: string; lock_path: string; lock_at: number | null; name: string | null }>;
+    const holders = (await this.db.sql
+      .prepare("SELECT project_id, agent_id, lock_path FROM project_agents WHERE agent_id != ? AND lock_path != ''")
+      .all(id)) as unknown as Array<{ project_id: string; agent_id: string; lock_path: string }>;
+    return rows.map((r) => {
+      const other = holders.find((h) => h.project_id === r.project_id && h.lock_path === r.lock_path);
+      return {
+        projectId: r.project_id,
+        name: r.name || r.project_id,
+        branch: r.branch,
+        lockPath: r.lock_path,
+        lockAt: r.lock_at,
+        lockedBy: r.lock_path ? (other ? other.agent_id : id) : null,
+      };
+    });
+  }
+
+  async joinProject(ownerId: string, id: string, projectId: string, branch = ''): Promise<void> {
+    await this.get(ownerId, id);
+    const project = await this.db.sql.prepare('SELECT id FROM projects WHERE id = ? AND owner_id = ?').get(projectId, ownerId);
+    if (!project) throw badRequest('Project not found.', 'PROJECT_NOT_FOUND');
+    await this.db.sql
+      .prepare('INSERT INTO project_agents (project_id, agent_id, branch, lock_path, lock_at, created_at) VALUES (?, ?, ?, ?, NULL, ?) ON CONFLICT (project_id, agent_id) DO UPDATE SET branch = EXCLUDED.branch')
+      .run(projectId, id, String(branch).slice(0, 120), '', Date.now());
+  }
+
+  async leaveProject(ownerId: string, id: string, projectId: string): Promise<void> {
+    await this.get(ownerId, id);
+    await this.db.sql.prepare('DELETE FROM project_agents WHERE project_id = ? AND agent_id = ?').run(projectId, id);
+  }
+
+  async lock(ownerId: string, id: string, projectId: string, path: string): Promise<{ ok: boolean; heldBy?: string }> {
+    await this.get(ownerId, id);
+    const clean = String(path).trim().slice(0, 400);
+    if (!clean) throw badRequest('A lock needs a path.', 'LOCK_PATH_REQUIRED');
+    const rows = (await this.db.sql
+      .prepare("SELECT agent_id, lock_path, lock_at FROM project_agents WHERE project_id = ? AND lock_path != ''")
+      .all(projectId)) as unknown as Array<{ agent_id: string; lock_path: string; lock_at: number | null }>;
+    const stale = Date.now() - 30 * 60 * 1000;
+    const blocking = rows.find((r) => r.agent_id !== id && r.lock_path === clean && (r.lock_at ?? 0) > stale);
+    if (blocking) return { ok: false, heldBy: blocking.agent_id };
+    await this.db.sql
+      .prepare('UPDATE project_agents SET lock_path = ?, lock_at = ? WHERE project_id = ? AND agent_id = ?')
+      .run(clean, Date.now(), projectId, id);
+    return { ok: true };
+  }
+
+  async unlock(ownerId: string, id: string, projectId: string): Promise<void> {
+    await this.get(ownerId, id);
+    await this.db.sql.prepare("UPDATE project_agents SET lock_path = '', lock_at = NULL WHERE project_id = ? AND agent_id = ?").run(projectId, id);
+  }
 }

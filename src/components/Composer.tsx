@@ -370,7 +370,7 @@ export function Composer() {
             onKeyDown={onKeyDown}
             onClick={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
             onKeyUp={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
-            placeholder={noModel ? t('chat.noModelBanner') : t('chat.placeholder')}
+            placeholder={t('chat.placeholder')}
             aria-label={t('chat.placeholder')}
             dir="auto"
             disabled={noModel}

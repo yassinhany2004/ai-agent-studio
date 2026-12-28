@@ -210,3 +210,29 @@ pre,
 .code-pre {
   font-family: var(--font-mono) !important;
 }
+
+/* Inline code and code blocks inside an Arabic thread: the payload is LTR, so
+   pin the direction and the scroll origin or the left side of every long
+   command is cut off (reported twice from the phone). */
+.markdown-body code,
+.markdown-body pre,
+.msg-body code,
+.assistant-bubble code,
+.assistant-bubble pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
+
+.markdown-body pre,
+.assistant-bubble pre {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+/* Composer: keep the placeholder on one line inside the pill. */
+.composer-input::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

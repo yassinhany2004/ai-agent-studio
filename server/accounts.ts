@@ -151,10 +151,6 @@ export class AuthService {
     if (this.accessCodeEnabled && this.legacyTokenValid(cookies[LEGACY_COOKIE])) {
       return { user: null, userId: null, via: 'access_code' };
     }
-    if (!this.accessCodeEnabled && (await this.db.countUsers()) === 0) {
-      // Fresh install with no accounts yet: behave like the local studio.
-      return { user: null, userId: null, via: 'open' };
-    }
     return { user: null, userId: null, via: 'open' };
   }
 
@@ -203,7 +199,7 @@ export class AuthService {
     const userCount = await this.db.countUsers();
     const pending = userCount === 0 ? await this.db.listInvites() : [];
     return {
-      required: auth.via === 'open' ? userCount > 0 : true,
+      required: true,
       authenticated: auth.via === 'account' || auth.via === 'access_code',
       mode: auth.via === 'account' ? 'accounts' : auth.via === 'access_code' ? 'access_code' : userCount === 0 ? 'setup' : 'accounts',
       hasUsers: userCount > 0,
@@ -223,11 +219,6 @@ export class AuthService {
         const auth = await this.resolve(req);
         req.auth = auth;
         if (auth.via === 'account' || auth.via === 'access_code') {
-          next();
-          return;
-        }
-        const userCount = await this.db.countUsers();
-        if (userCount === 0) {
           next();
           return;
         }
@@ -431,6 +422,33 @@ export class AuthService {
     }
     const users = await this.db.listUsers();
     res.json({ users: users.map((u) => ({ ...publicUser(u), createdAt: u.created_at })) });
+  }
+
+  async removeUser(req: Request, res: Response): Promise<void> {
+    if (!req.auth?.user?.isOwner) {
+      res.status(403).json({ error: { code: 'OWNER_ONLY', message: 'Only the workspace owner can remove accounts.', messageAr: 'المالك فقط يمكنه إزالة الحسابات.' } });
+      return;
+    }
+    const id = String(req.params.id || '');
+    if (!id) {
+      res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Account id is required.', messageAr: 'معرّف الحساب مطلوب.' } });
+      return;
+    }
+    if (id === req.auth.user.id) {
+      res.status(400).json({ error: { code: 'CANNOT_REMOVE_SELF', message: 'You cannot remove your own account.', messageAr: 'لا يمكنك إزالة حسابك.' } });
+      return;
+    }
+    const target = await this.db.getUserById(id);
+    if (!target) {
+      res.status(404).json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.', messageAr: 'الحساب غير موجود.' } });
+      return;
+    }
+    if (target.is_owner) {
+      res.status(400).json({ error: { code: 'CANNOT_REMOVE_OWNER', message: 'The owner account cannot be removed.', messageAr: 'لا يمكن إزالة حساب المالك.' } });
+      return;
+    }
+    await this.db.deleteUser(id);
+    res.json({ ok: true });
   }
 
   private presentInvite(row: { code: string; note: string; created_at: number; expires_at: number | null; used_by: string | null; used_at: number | null }) {

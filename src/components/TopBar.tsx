@@ -90,7 +90,7 @@ export function TopBar() {
             </button>
           </>
         )}
-        <button type="button" className="icon-btn" onClick={toggleLang} title={t('top.langSwitch')} aria-label={t('top.langSwitch')}>
+        <button type="button" className="icon-btn hide-mobile" onClick={toggleLang} title={t('top.langSwitch')} aria-label={t('top.langSwitch')}>
           <Languages size={18} />
           <span className="lang-label">{t('top.lang')}</span>
         </button>

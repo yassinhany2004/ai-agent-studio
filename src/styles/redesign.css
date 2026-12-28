@@ -699,7 +699,7 @@ h3,
 }
 
 .chat-scroll {
-  padding: 10px 12px 6px;
+  padding: 20px 18px 12px;
   background: transparent;
 }
 
@@ -1283,11 +1283,8 @@ h3,
    -------------------------------------------------------------------------- */
 
 .page {
-  padding: 12px 16px 36px;
-  /* Pages fill the window. Readable line length is capped on the text column
-     itself, not by centring the whole page in a narrower box. */
-  max-width: none;
-  width: 100%;
+  padding: 26px 28px 56px;
+  max-width: 1360px;
 }
 
 .page-title {

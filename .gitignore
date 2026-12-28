@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-server/
+data/*
+!data/.gitkeep
+*.log
+.DS_Store
+.vite/
+coverage/
+.test-data/
+android/build/
+android/.gradle/
+android/local.properties
+*.keystore
+*.jks
+*.apk.tmp

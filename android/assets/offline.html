@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>AI Agent Studio — الخادم غير متصل</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      background: radial-gradient(1200px 600px at 80% -10%, #1e1b4b 0%, transparent 60%),
+                  radial-gradient(900px 500px at 0% 110%, #083344 0%, transparent 55%),
+                  #080b12;
+      color: #e5e7eb;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      min-height: 100svh;
+    }
+    .card {
+      width: 100%;
+      max-width: 460px;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 22px;
+      padding: 26px 22px 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(12px);
+      text-align: center;
+    }
+    .logo {
+      width: 68px; height: 68px; margin: 0 auto 14px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, #22d3ee, #818cf8 55%, #a855f7);
+      display: grid; place-items: center;
+      box-shadow: 0 12px 34px rgba(34, 211, 238, 0.28);
+    }
+    .logo svg { width: 36px; height: 36px; stroke: #06121f; }
+    h1 { font-size: 20px; margin: 0 0 6px; color: #f8fafc; }
+    .en { direction: ltr; font-size: 13px; color: #94a3b8; margin: 0 0 18px; }
+    p { line-height: 1.75; font-size: 14px; color: #cbd5e1; margin: 0 0 14px; }
+    code {
+      display: block;
+      direction: ltr;
+      text-align: left;
+      background: #020617;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #67e8f9;
+      border-radius: 12px;
+      padding: 11px 13px;
+      font-size: 12.5px;
+      overflow-x: auto;
+      white-space: nowrap;
+      margin: 10px 0 18px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 14px;
+      padding: 14px 16px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #06121f;
+      background: linear-gradient(135deg, #22d3ee, #818cf8);
+      box-shadow: 0 10px 28px rgba(34, 211, 238, 0.25);
+    }
+    button:active { transform: scale(0.985); }
+    .hint { font-size: 12px; color: #64748b; margin: 14px 0 0; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+        <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>
+      </svg>
+    </div>
+    <h1>الخادم المحلي غير متصل</h1>
+    <p class="en">Local server is not running on 127.0.0.1:8787</p>
+    <p>شغّل خادم <strong>AI Agent Studio</strong> من تطبيق الطرفية (Termux / NovaTerm) ثم اضغط إعادة المحاولة:</p>
+    <code>cd /home/AI-AGENT-STUDIO &amp;&amp; npm start</code>
+    <button type="button" onclick="location.href='http://127.0.0.1:8787/'">إعادة المحاولة / Retry</button>
+    <p class="hint">التطبيق يحتاج الخادم المحلي لتشغيل الذكاء الاصطناعي، قاعدة البيانات، ومختبر الهندسة العكسية (jadx / apktool).</p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,38 @@
+import type { AgentMode } from '../../shared/types';
+import type { ToolDefinition } from '../providers/types';
+import type { ReAnalyzer } from '../re/analyzer';
+import type { SkillEngine } from '../skills/engine';
+import { deletePathTool, editFileTool, listFilesTool, readFileTool, searchFilesTool, writeFileTool } from './fileTools';
+import { createReTools } from './reTools';
+import { runCommandTool } from './shellTools';
+import { createSkillTools } from './skillTools';
+import type { AgentTool } from './types';
+import { webFetchTool, webSearchTool } from './webTools';
+
+export interface ToolRegistry {
+  all: AgentTool[];
+  byName: Map<string, AgentTool>;
+  forMode: (mode: AgentMode) => AgentTool[];
+  schemas: (tools: AgentTool[]) => ToolDefinition[];
+}
+
+export function createToolRegistry(deps: { skills: SkillEngine; analyzer: ReAnalyzer }): ToolRegistry {
+  const all: AgentTool[] = [
+    listFilesTool,
+    readFileTool,
+    searchFilesTool,
+    writeFileTool,
+    editFileTool,
+    deletePathTool,
+    runCommandTool,
+    webFetchTool,
+    webSearchTool,
+    ...createSkillTools(deps.skills),
+    ...createReTools(deps.analyzer),
+  ];
+  const byName = new Map(all.map((t) => [t.name, t]));
+  const forMode = (mode: AgentMode) => (mode === 'chat' ? [] : all.filter((t) => t.modes.includes(mode)));
+  const schemas = (tools: AgentTool[]) =>
+    tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+  return { all, byName, forMode, schemas };
+}

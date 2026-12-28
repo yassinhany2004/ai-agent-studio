@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Agent Studio</string>
+    <string name="accessibility_description">Allows the AI Agent Studio Screen Pilot to capture the screen and perform taps, swipes and typing only while you explicitly start it.</string>
+</resources>

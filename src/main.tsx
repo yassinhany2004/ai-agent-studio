@@ -1,0 +1,30 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import '@fontsource-variable/space-grotesk/index.css';
+import '@fontsource-variable/manrope/index.css';
+import '@fontsource-variable/cairo/index.css';
+import './styles/index.css';
+import './styles/redesign.css';
+import './styles/features.css';
+
+const rootEl = document.getElementById('root');
+if (!rootEl) throw new Error('Root element #root not found');
+
+createRoot(rootEl).render(
+  <React.StrictMode>
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  </React.StrictMode>,
+);
+
+// Progressive Web App: register the app-shell service worker in production builds only.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      /* PWA installability is optional; the app works without it. */
+    });
+  });
+}

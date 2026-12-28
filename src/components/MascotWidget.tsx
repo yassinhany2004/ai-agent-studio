@@ -1,0 +1,80 @@
+import { useEffect, useState } from 'react';
+import { Sparkles, X } from 'lucide-react';
+import { useApp } from '../store';
+import { AiMascot3D } from './AiMascot3D';
+
+const QUIPS: Record<'en' | 'ar', string[]> = {
+  en: [
+    'Hi! I’m Robo, your studio buddy 🤖',
+    'Click me — I do a little happy hop!',
+    'I promise I won’t break the layout again 😅',
+    'Try /web-design-engineer for a polished page.',
+    '3D, animated, and 100% powered by local magic ✨',
+  ],
+  ar: [
+    'أهلاً! أنا روبو، صاحبك في الاستوديو 🤖',
+    'دوس عليّا — هعمل نطة فرح!',
+    'أوعدك مش هخرّب الديزاين تاني 😅',
+    'جرّب /web-design-engineer لو عايز صفحة تجنّن.',
+    'ثلاثي الأبعاد ومتحرّك، وبسحر محلي ١٠٠٪ ✨',
+  ],
+};
+
+export function MascotWidget() {
+  const lang = useApp((s) => s.lang);
+  // Keep the companion compact on phones so it never crowds the page; open
+  // the full bubble by default only on wider screens.
+  const [open, setOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1200);
+  const [index, setIndex] = useState(0);
+  const lines = QUIPS[lang === 'ar' ? 'ar' : 'en'];
+  const quip = lines[index % lines.length];
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => setIndex((i) => i + 1), 11000);
+    return () => window.clearInterval(timer);
+  }, [open]);
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="mascot-launcher"
+        onClick={() => setOpen(true)}
+        aria-label={lang === 'ar' ? 'افتح المساعد روبو' : 'Open Robo assistant'}
+        title={lang === 'ar' ? 'روبو' : 'Robo'}
+      >
+        <span className="mascot-launcher-orb">
+          <Sparkles size={17} />
+        </span>
+        <span className="mascot-launcher-label">Robo</span>
+      </button>
+    );
+  }
+
+  return (
+    <aside className="mascot-widget" aria-label={lang === 'ar' ? 'المساعد روبو' : 'Robo assistant'}>
+      <button
+        type="button"
+        className="mascot-widget-close"
+        onClick={() => setOpen(false)}
+        aria-label={lang === 'ar' ? 'تصغير المساعد' : 'Minimize assistant'}
+        title={lang === 'ar' ? 'تصغير' : 'Minimize'}
+      >
+        <X size={14} />
+      </button>
+      <div className="mascot-widget-bubble" aria-live="polite">
+        <span>{quip}</span>
+      </div>
+      <div className="mascot-widget-stage">
+        <div className="mascot-widget-glow" />
+        <AiMascot3D
+          size={112}
+          interactive
+          onPoke={() => setIndex((i) => i + 1)}
+          className="mascot-widget-canvas"
+        />
+      </div>
+    </aside>
+  );
+}

@@ -1,0 +1,1156 @@
+import { create } from 'zustand';
+import { api, ApiError, apiErrorText } from './api';
+import { applyLangToDocument, applyThemeToDocument, detectInitialTheme, type Theme } from './lib/dom';
+import type { Lang } from './i18n';
+import { makeT } from './i18n';
+import { applyLiveEvent, deriveLive, emptyLive, type LiveSnapshot } from './lib/live';
+import { estimateMessageTokens, estimateTokens, formatTokens } from '../shared/tokens';
+import type {
+  AboutInfo,
+  AgentMode,
+  Attachment,
+  AuthStatus,
+  EventFilter,
+  LiveEvent,
+  ModelPublic,
+  PersonaPublic,
+  ProjectPublic,
+  ProviderPublic,
+  SessionPublic,
+  SettingsPublic,
+  SkillPublic,
+  StoredMessage,
+  UsageDashboard,
+} from '../shared/types';
+import { DEFAULT_PROJECT_ID } from '../shared/constants';
+import { BRAND_FALLBACK } from './brand';
+
+export type View = 'chat' | 're' | 'skills' | 'personas' | 'usage' | 'settings' | 'games' | 'pilot';
+export type SettingsTab = 'general' | 'providers' | 'optimization';
+export type ToastKind = 'info' | 'success' | 'error' | 'warning';
+
+export interface Toast {
+  id: number;
+  kind: ToastKind;
+  message: string;
+}
+
+export interface ConfirmRequest {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  danger: boolean;
+  resolve: (ok: boolean) => void;
+}
+
+export interface AppState {
+  booted: boolean;
+  bootError: string | null;
+  lang: Lang;
+  theme: Theme;
+  view: View;
+  settingsTab: SettingsTab;
+  about: AboutInfo;
+  aboutOpen: boolean;
+  locked: boolean;
+  auth: AuthStatus;
+  authBusy: boolean;
+  shortcutsOpen: boolean;
+  modelPickerOpen: boolean;
+  sessionSettingsOpen: boolean;
+  sidebarOpen: boolean;
+  sidebarCollapsed: boolean;
+  liveOpen: boolean;
+  rightTab: 'live' | 'files';
+  liveFilter: EventFilter;
+  confirmReq: ConfirmRequest | null;
+  toasts: Toast[];
+
+  settings: SettingsPublic | null;
+  providers: ProviderPublic[];
+  models: ModelPublic[];
+  personas: PersonaPublic[];
+  skills: SkillPublic[];
+  projects: ProjectPublic[];
+  sessions: SessionPublic[];
+
+  sessionsQuery: string;
+  projectFilter: string | null;
+
+  activeSessionId: string | null;
+  messages: StoredMessage[];
+  messagesLoading: boolean;
+  live: LiveSnapshot;
+  streamingText: string;
+  streamingRunId: string | null;
+  liveConnected: boolean;
+  replay: { active: boolean; index: number; playing: boolean; speed: number } | null;
+  filesVersion: number;
+
+  draft: string;
+  draftAttachments: Attachment[];
+  draftModel: { providerId: string; modelId: string } | null;
+  draftPersonaId: string | null;
+  newChatMode: AgentMode;
+  sending: boolean;
+  stopping: boolean;
+
+  usage: UsageDashboard | null;
+  usageLoading: boolean;
+
+  t: ReturnType<typeof makeT>;
+
+  // Lifecycle & preferences
+  boot: () => Promise<void>;
+  unlock: (code: string) => Promise<boolean>;
+  logout: () => Promise<void>;
+  setAboutOpen: (open: boolean) => void;
+  setLang: (lang: Lang) => Promise<void>;
+  toggleLang: () => Promise<void>;
+  setTheme: (theme: Theme) => void;
+  toggleTheme: () => void;
+  setView: (view: View) => void;
+  openSettings: (tab?: SettingsTab) => void;
+  setSettingsTab: (tab: SettingsTab) => void;
+  setShortcutsOpen: (open: boolean) => void;
+  setModelPickerOpen: (open: boolean) => void;
+  setSessionSettingsOpen: (open: boolean) => void;
+  setSidebarOpen: (open: boolean) => void;
+  toggleSidebarCollapsed: () => void;
+  setSidebarCollapsed: (v: boolean) => void;
+  setLiveOpen: (open: boolean) => void;
+  toggleLiveOpen: () => void;
+  setRightTab: (tab: 'live' | 'files') => void;
+  setLiveFilter: (f: EventFilter) => void;
+
+  // Notifications & dialogs
+  pushToast: (kind: ToastKind, message: string) => void;
+  dismissToast: (id: number) => void;
+  confirm: (opts: { title: string; message: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }) => Promise<boolean>;
+  resolveConfirm: (ok: boolean) => void;
+
+  // Data loading
+  refreshSessions: () => Promise<void>;
+  refreshSettings: () => Promise<void>;
+  refreshProviders: () => Promise<void>;
+  refreshModels: () => Promise<void>;
+  refreshPersonas: () => Promise<void>;
+  refreshSkills: () => Promise<void>;
+  refreshProjects: () => Promise<void>;
+  loadUsage: () => Promise<void>;
+  setSessionsQuery: (q: string) => void;
+  setProjectFilter: (id: string | null) => void;
+
+  // Sessions & live
+  selectSession: (id: string) => Promise<void>;
+  newChat: (opts?: { personaId?: string; mode?: AgentMode; projectId?: string }) => Promise<SessionPublic | null>;
+  closeActiveSession: () => void;
+  updateSession: (patch: Parameters<typeof api.updateSession>[1]) => Promise<void>;
+  deleteSession: (id: string) => Promise<void>;
+  renameSession: (id: string, title: string) => Promise<void>;
+  createProject: (name: string) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
+  refreshMessages: () => Promise<void>;
+  handleEvent: (ev: LiveEvent) => void;
+  startReplay: () => void;
+  exitReplay: () => void;
+  replaySetIndex: (index: number) => void;
+  replaySetPlaying: (playing: boolean) => void;
+  replaySetSpeed: (speed: number) => void;
+
+  // Composer & run controls
+  setDraft: (text: string) => void;
+  addDraftAttachments: (atts: Attachment[]) => void;
+  removeDraftAttachment: (index: number) => void;
+  clearDraftAttachments: () => void;
+  setDraftModel: (m: { providerId: string; modelId: string } | null) => void;
+  setDraftPersonaId: (id: string) => void;
+  setNewChatMode: (mode: AgentMode) => void;
+  selectModelForCurrent: (providerId: string, modelId: string) => Promise<void>;
+  sendMessage: (text: string, attachments: Attachment[]) => Promise<boolean>;
+  stopRun: () => Promise<void>;
+  resolveApproval: (approvalId: string, decision: 'approve' | 'deny', remember?: boolean) => Promise<void>;
+}
+
+const LS_THEME = 'aias.theme';
+const LS_MODEL = 'aias.model';
+
+function readLS(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeLS(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignore */
+  }
+}
+
+function defaultPersonaIdFor(lang: Lang, personas: PersonaPublic[]): string {
+  const preferred = personas.find((p) => p.id === `builtin-general-${lang}`) || personas.find((p) => p.id === 'builtin-general-en') || personas[0];
+  return preferred?.id || 'builtin-general-en';
+}
+
+function pickDefaultModel(models: ModelPublic[], providerId?: string | null): { providerId: string; modelId: string } | null {
+  if (!models.length) return null;
+  const pool = providerId ? models.filter((m) => m.providerId === providerId) : models;
+  const list = pool.length ? pool : models;
+  const sorted = [...list].sort(
+    (a, b) => Number(b.toolCalling) - Number(a.toolCalling) || a.inputPrice - b.inputPrice || a.createdAt - b.createdAt,
+  );
+  return { providerId: sorted[0].providerId, modelId: sorted[0].modelId };
+}
+
+function readStoredModel(models: ModelPublic[]): { providerId: string; modelId: string } | null {
+  const raw = readLS(LS_MODEL);
+  if (raw) {
+    try {
+      const m = JSON.parse(raw);
+      if (m && typeof m.providerId === 'string' && typeof m.modelId === 'string') {
+        const found = models.find((x) => x.providerId === m.providerId && x.modelId === m.modelId);
+        if (found) return { providerId: found.providerId, modelId: found.modelId };
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return pickDefaultModel(models);
+}
+
+// ---- Module-level SSE bookkeeping (not part of reactive state) -----------
+let es: EventSource | null = null;
+let esSessionId: string | null = null;
+let seenEventSeqs = new Set<number>();
+let sessionSwitchToken = 0;
+let toastSeq = 0;
+let msgTempSeq = -1;
+
+function closeSSE(): void {
+  if (es) {
+    es.close();
+    es = null;
+  }
+  esSessionId = null;
+}
+
+function connectSSE(sessionId: string, afterSeq: number): void {
+  closeSSE();
+  if (typeof EventSource === 'undefined') return;
+  esSessionId = sessionId;
+  const url = `/api/sessions/${encodeURIComponent(sessionId)}/live?after=${afterSeq}`;
+  const source = new EventSource(url);
+  es = source;
+  source.onopen = () => {
+    if (esSessionId === sessionId) useApp.setState({ liveConnected: true });
+  };
+  source.onerror = () => {
+    if (esSessionId === sessionId) useApp.setState({ liveConnected: false });
+  };
+  source.onmessage = (e) => {
+    try {
+      const ev = JSON.parse(e.data) as LiveEvent;
+      useApp.getState().handleEvent(ev);
+    } catch {
+      /* ignore malformed frame */
+    }
+  };
+}
+
+function upsertSessionInList(list: SessionPublic[], session: SessionPublic): SessionPublic[] {
+  const idx = list.findIndex((s) => s.id === session.id);
+  if (idx === -1) return [session, ...list];
+  const copy = [...list];
+  copy[idx] = { ...copy[idx], ...session };
+  return copy;
+}
+
+function findSession(id: string | null): SessionPublic | undefined {
+  if (!id) return undefined;
+  return useApp.getState().sessions.find((s) => s.id === id);
+}
+
+export const useApp = create<AppState>()((set, get) => {
+  const initialLang: Lang = 'en';
+  const initialTheme = detectInitialTheme();
+
+  return {
+    booted: false,
+    bootError: null,
+    lang: initialLang,
+    theme: initialTheme,
+    view: 'chat',
+    settingsTab: 'general',
+    about: BRAND_FALLBACK,
+    aboutOpen: false,
+    locked: false,
+    auth: { required: false, authenticated: true },
+    authBusy: false,
+    shortcutsOpen: false,
+    modelPickerOpen: false,
+    sessionSettingsOpen: false,
+    sidebarOpen: false,
+    sidebarCollapsed: false,
+    liveOpen: true,
+    rightTab: 'live',
+    liveFilter: 'all',
+    confirmReq: null,
+    toasts: [],
+
+    settings: null,
+    providers: [],
+    models: [],
+    personas: [],
+    skills: [],
+    projects: [],
+    sessions: [],
+
+    sessionsQuery: '',
+    projectFilter: null,
+
+    activeSessionId: null,
+    messages: [],
+    messagesLoading: false,
+    live: emptyLive(),
+    streamingText: '',
+    streamingRunId: null,
+    liveConnected: false,
+    replay: null,
+    filesVersion: 0,
+
+    draft: '',
+    draftAttachments: [],
+    draftModel: null,
+    draftPersonaId: null,
+    newChatMode: 'build',
+    sending: false,
+    stopping: false,
+
+    usage: null,
+    usageLoading: false,
+
+    t: makeT(initialLang),
+
+    // ---------------------------------------------------------------------
+    // Lifecycle & preferences
+    // ---------------------------------------------------------------------
+
+    boot: async () => {
+      applyThemeToDocument(initialTheme);
+      try {
+        const auth = await api.getAuthStatus();
+        const about = await api.getAbout().catch(() => BRAND_FALLBACK);
+        if (auth.required && !auth.authenticated) {
+          set({ booted: true, bootError: null, locked: true, auth, about });
+          return;
+        }
+        const [settings, providers, models, personas, skills, projects, sessions] = await Promise.all([
+          api.getSettings(),
+          api.listProviders(),
+          api.listModels(),
+          api.listPersonas(),
+          api.listSkills(),
+          api.listProjects(),
+          api.listSessions(),
+        ]);
+        const lang: Lang = settings.language === 'ar' ? 'ar' : 'en';
+        applyLangToDocument(lang);
+        const draftModel = readStoredModel(models);
+        const draftPersonaId = defaultPersonaIdFor(lang, personas);
+        set({
+          booted: true,
+          bootError: null,
+          locked: false,
+          auth,
+          about,
+          settings,
+          providers,
+          models,
+          personas,
+          skills,
+          projects,
+          sessions,
+          lang,
+          t: makeT(lang),
+          draftModel,
+          draftPersonaId,
+        });
+        // Resume the most recent chat automatically (but do not open the live sheet on mobile).
+        if (sessions.length) {
+          const mostRecent = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+          void get().selectSession(mostRecent.id);
+        }
+      } catch (err) {
+        if ((err as ApiError)?.code === 'AUTH_REQUIRED') {
+          set({ booted: true, bootError: null, locked: true, auth: { required: true, authenticated: false } });
+          return;
+        }
+        set({ booted: true, bootError: apiErrorText(err, get().lang) });
+      }
+    },
+
+    unlock: async (code) => {
+      set({ authBusy: true });
+      try {
+        const res = await api.login(code);
+        const authenticated = !!res.status.authenticated;
+        set({ authBusy: false, locked: !authenticated, auth: res.status });
+        if (authenticated) {
+          set({ booted: false, bootError: null });
+          await get().boot();
+          return true;
+        }
+        return false;
+      } catch (err) {
+        set({ authBusy: false });
+        get().pushToast('error', apiErrorText(err, get().lang));
+        return false;
+      }
+    },
+
+    logout: async () => {
+      try {
+        const res = await api.logout();
+        set({
+          locked: res.status.required,
+          auth: res.status,
+          booted: true,
+          activeSessionId: null,
+          sessions: [],
+          messages: [],
+          settings: null,
+        });
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
+    setAboutOpen: (open) => set({ aboutOpen: open }),
+
+    setLang: async (lang) => {
+      const prev = get().lang;
+      if (prev === lang) return;
+      applyLangToDocument(lang);
+      set({ lang, t: makeT(lang) });
+      try {
+        const settings = await api.patchSettings({ language: lang });
+        set({ settings });
+      } catch (err) {
+        applyLangToDocument(prev);
+        set({ lang: prev, t: makeT(prev) });
+        get().pushToast('error', apiErrorText(err, prev));
+      }
+    },
+
+    toggleLang: async () => {
+      await get().setLang(get().lang === 'en' ? 'ar' : 'en');
+    },
+
+    setTheme: (theme) => {
+      applyThemeToDocument(theme);
+      writeLS(LS_THEME, theme);
+      set({ theme });
+    },
+
+    toggleTheme: () => {
+      get().setTheme(get().theme === 'dark' ? 'light' : 'dark');
+    },
+
+    setView: (view) => {
+      set({ view, sidebarOpen: false });
+      if (view === 'usage') void get().loadUsage();
+    },
+
+    openSettings: (tab = 'general') => {
+      set({ view: 'settings', settingsTab: tab, sidebarOpen: false });
+    },
+
+    setSettingsTab: (tab) => set({ settingsTab: tab }),
+    setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
+    setModelPickerOpen: (open) => set({ modelPickerOpen: open }),
+    setSessionSettingsOpen: (open) => set({ sessionSettingsOpen: open }),
+    setSidebarOpen: (open) => set({ sidebarOpen: open }),
+    toggleSidebarCollapsed: () => set({ sidebarCollapsed: !get().sidebarCollapsed }),
+    setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
+
+    setLiveOpen: (open) => {
+      set({ liveOpen: open });
+      if (open) set({ rightTab: 'live' });
+    },
+    toggleLiveOpen: () => {
+      const next = !get().liveOpen;
+      set({ liveOpen: next, ...(next ? { rightTab: 'live' as const } : {}) });
+    },
+    setRightTab: (tab) => set({ rightTab: tab, liveOpen: true }),
+    setLiveFilter: (f) => set({ liveFilter: f }),
+
+    // ---------------------------------------------------------------------
+    // Notifications & dialogs
+    // ---------------------------------------------------------------------
+
+    pushToast: (kind, message) => {
+      const id = ++toastSeq;
+      set({ toasts: [...get().toasts, { id, kind, message }].slice(-5) });
+      const ttl = kind === 'error' ? 6500 : 4200;
+      setTimeout(() => get().dismissToast(id), ttl);
+    },
+
+    dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+
+    confirm: (opts) =>
+      new Promise<boolean>((resolve) => {
+        set({
+          confirmReq: {
+            title: opts.title,
+            message: opts.message,
+            confirmLabel: opts.confirmLabel || 'OK',
+            cancelLabel: opts.cancelLabel || 'Cancel',
+            danger: !!opts.danger,
+            resolve,
+          },
+        });
+      }),
+
+    resolveConfirm: (ok) => {
+      const req = get().confirmReq;
+      set({ confirmReq: null });
+      req?.resolve(ok);
+    },
+
+    // ---------------------------------------------------------------------
+    // Data loading
+    // ---------------------------------------------------------------------
+
+    refreshSessions: async () => {
+      try {
+        const sessions = await api.listSessions();
+        set({ sessions });
+      } catch (err) {
+        if ((err as ApiError)?.code === 'NETWORK') get().pushToast('error', get().t('toast.offline'));
+      }
+    },
+
+    refreshSettings: async () => {
+      try {
+        const settings = await api.getSettings();
+        set({ settings });
+      } catch {
+        /* ignore */
+      }
+    },
+
+    refreshProviders: async () => {
+      try {
+        set({ providers: await api.listProviders() });
+      } catch {
+        /* ignore */
+      }
+    },
+
+    refreshModels: async () => {
+      try {
+        const models = await api.listModels();
+        const state = get();
+        let draftModel = state.draftModel;
+        const stillValid = draftModel && models.some((m) => m.providerId === draftModel!.providerId && m.modelId === draftModel!.modelId);
+        if (!stillValid) draftModel = pickDefaultModel(models);
+        set({ models, draftModel });
+      } catch {
+        /* ignore */
+      }
+    },
+
+    refreshPersonas: async () => {
+      try {
+        set({ personas: await api.listPersonas() });
+      } catch {
+        /* ignore */
+      }
+    },
+
+    refreshSkills: async () => {
+      try {
+        set({ skills: await api.listSkills() });
+      } catch {
+        /* ignore */
+      }
+    },
+
+    refreshProjects: async () => {
+      try {
+        set({ projects: await api.listProjects() });
+      } catch {
+        /* ignore */
+      }
+    },
+
+    loadUsage: async () => {
+      set({ usageLoading: true });
+      try {
+        const usage = await api.getUsageDashboard();
+        set({ usage, usageLoading: false });
+      } catch (err) {
+        set({ usageLoading: false });
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
+    setSessionsQuery: (q) => set({ sessionsQuery: q }),
+    setProjectFilter: (id) => set({ projectFilter: id }),
+
+    // ---------------------------------------------------------------------
+    // Sessions & live
+    // ---------------------------------------------------------------------
+
+    selectSession: async (id) => {
+      const token = ++sessionSwitchToken;
+      set({
+        activeSessionId: id,
+        messages: [],
+        messagesLoading: true,
+        live: emptyLive(),
+        streamingText: '',
+        streamingRunId: null,
+        liveConnected: false,
+        replay: null,
+        stopping: false,
+        sessionSettingsOpen: false,
+      });
+      sessionSwitchToken = token;
+      seenEventSeqs = new Set<number>();
+      closeSSE();
+      try {
+        const [session, messages, evRes] = await Promise.all([api.getSession(id), api.getMessages(id), api.getEvents(id, 0, 4000)]);
+        if (get().activeSessionId !== id || sessionSwitchToken !== token) return;
+        const events = evRes.events || [];
+        for (const ev of events) if (ev.seq > 0) seenEventSeqs.add(ev.seq);
+        let live = deriveLive(events);
+        live = { ...live, events };
+        // Reconcile with authoritative server state.
+        live.active = !!session.active;
+        if (session.active && evRes.pendingApprovals?.length) {
+          live.pendingApprovals = evRes.pendingApprovals;
+        } else if (session.pendingApprovals?.length) {
+          live.pendingApprovals = session.pendingApprovals;
+        } else if (!session.active) {
+          live.pendingApprovals = [];
+        }
+        if (session.usage) live.usage = session.usage;
+        if (!session.active && live.status.state !== 'idle') {
+          const st = live.lastRunStatus || (live.error ? 'error' : 'idle');
+          live.status = { state: live.error ? 'error' : st === 'stopped' ? 'stopped' : st === 'budget' ? 'budget' : live.lastRunStatus ? 'done' : 'idle' };
+        }
+        set((s) => ({
+          messages,
+          messagesLoading: false,
+          live,
+          sessions: upsertSessionInList(s.sessions, session),
+          newChatMode: session.mode,
+          draftPersonaId: session.personaId,
+          liveConnected: false,
+        }));
+        const afterSeq = events.reduce((m, e) => (e.seq > m ? e.seq : m), 0);
+        connectSSE(id, afterSeq > 0 ? afterSeq : (evRes.lastSeq ?? 0));
+      } catch (err) {
+        if (sessionSwitchToken !== token) return;
+        set({ messagesLoading: false });
+        get().pushToast('error', apiErrorText(err, get().lang));
+        if ((err as ApiError)?.status === 404) {
+          get().closeActiveSession();
+          void get().refreshSessions();
+        }
+      }
+    },
+
+    newChat: async (opts = {}) => {
+      const state = get();
+      const t = state.t;
+      const personaId = opts.personaId || state.draftPersonaId || defaultPersonaIdFor(state.lang, state.personas);
+      const persona = state.personas.find((p) => p.id === personaId);
+      let model = state.draftModel;
+      const personaModel = persona?.defaultProviderId && persona?.defaultModelId ? { providerId: persona.defaultProviderId, modelId: persona.defaultModelId } : null;
+      if (personaModel && state.models.some((m) => m.providerId === personaModel.providerId && m.modelId === personaModel.modelId)) {
+        model = personaModel;
+      }
+      if (!model || !state.models.some((m) => m.providerId === model!.providerId && m.modelId === model!.modelId)) {
+        model = pickDefaultModel(state.models);
+      }
+      const mode = opts.mode || state.newChatMode || 'build';
+      try {
+        const session = await api.createSession({
+          mode,
+          personaId,
+          projectId: opts.projectId || state.projectFilter || undefined,
+          providerId: model?.providerId || null,
+          modelId: model?.modelId || null,
+        });
+        set((s) => ({ sessions: [session, ...s.sessions.filter((x) => x.id !== session.id)], view: 'chat', sidebarOpen: false }));
+        await get().selectSession(session.id);
+        return session;
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, state.lang));
+        return null;
+      }
+    },
+
+    closeActiveSession: () => {
+      sessionSwitchToken++;
+      closeSSE();
+      seenEventSeqs = new Set<number>();
+      set({
+        activeSessionId: null,
+        messages: [],
+        messagesLoading: false,
+        live: emptyLive(),
+        streamingText: '',
+        streamingRunId: null,
+        liveConnected: false,
+        replay: null,
+        stopping: false,
+        sessionSettingsOpen: false,
+      });
+    },
+
+    updateSession: async (patch) => {
+      const id = get().activeSessionId;
+      if (!id) return;
+      const t = get().t;
+      try {
+        const updated = await api.updateSession(id, patch);
+        set((s) => ({ sessions: upsertSessionInList(s.sessions, updated) }));
+        if (patch.mode) set({ newChatMode: patch.mode });
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
+    deleteSession: async (id) => {
+      try {
+        await api.deleteSession(id);
+        set((s) => ({ sessions: s.sessions.filter((x) => x.id !== id) }));
+        if (get().activeSessionId === id) get().closeActiveSession();
+        get().pushToast('success', get().t('toast.sessionDeleted'));
+        if (get().view === 'usage') void get().loadUsage();
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
+    renameSession: async (id, title) => {
+      try {
+        const updated = await api.updateSession(id, { title: title.trim() });
+        set((s) => ({ sessions: upsertSessionInList(s.sessions, updated) }));
+        get().pushToast('success', get().t('chat.renamed'));
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
+    createProject: async (name) => {
+      const clean = name.trim();
+      if (!clean) return;
+      try {
+        const project = await api.createProject(clean);
+        set((s) => ({ projects: [...s.projects, project] }));
+        get().pushToast('success', get().t('common.done'));
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
+    deleteProject: async (id) => {
+      try {
+        await api.deleteProject(id);
+        set((s) => ({ projects: s.projects.filter((p) => p.id !== id), projectFilter: s.projectFilter === id ? null : s.projectFilter }));
+        if (get().activeSessionId && !findSession(get().activeSessionId)) get().closeActiveSession();
+        void get().refreshSessions();
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
+    refreshMessages: async () => {
+      const id = get().activeSessionId;
+      if (!id) return;
+      try {
+        const messages = await api.getMessages(id);
+        if (get().activeSessionId !== id) return;
+        set({ messages });
+      } catch {
+        /* keep what we have */
+      }
+    },
+
+    handleEvent: (ev) => {
+      const state = get();
+      if (ev.sessionId !== state.activeSessionId) return;
+      const evSessionId = ev.sessionId;
+
+      // Ephemeral streamed text (never persisted, never fabricated).
+      if (ev.type === 'assistant_delta') {
+        const runId = ev.data?.runId || null;
+        set((s) => {
+          const sameRun = !s.streamingRunId || s.streamingRunId === runId;
+          return {
+            streamingText: (sameRun ? s.streamingText : '') + String(ev.data?.delta || ''),
+            streamingRunId: runId,
+          };
+        });
+        return;
+      }
+
+      if (ev.seq > 0) {
+        if (seenEventSeqs.has(ev.seq)) return;
+        seenEventSeqs.add(ev.seq);
+      }
+
+      const live = applyLiveEvent(state.live, ev);
+      const patch: Partial<AppState> = { live };
+
+      switch (ev.type) {
+        case 'run_started': {
+          patch.streamingText = '';
+          patch.streamingRunId = ev.data?.runId || null;
+          patch.stopping = false;
+          patch.replay = null;
+          break;
+        }
+        case 'assistant_message': {
+          const idNum = Number(ev.data?.messageId);
+          const exists = Number.isFinite(idNum) && state.messages.some((m) => m.id === idNum);
+          if (!exists) {
+            const msg: StoredMessage = {
+              id: Number.isFinite(idNum) ? idNum : msgTempSeq--,
+              sessionId: evSessionId,
+              role: 'assistant',
+              content: String(ev.data?.content || ''),
+              toolCalls: ev.data?.toolCalls || undefined,
+              usage: ev.data?.usage || null,
+              tokensEst: estimateTokens(String(ev.data?.content || '')),
+              meta: { round: ev.data?.round },
+              createdAt: ev.ts,
+            };
+            patch.messages = [...state.messages, msg];
+          }
+          patch.streamingText = '';
+          patch.streamingRunId = null;
+          break;
+        }
+        case 'user_message': {
+          const idNum = Number(ev.data?.messageId);
+          const exists = Number.isFinite(idNum) && state.messages.some((m) => m.id === idNum);
+          if (!exists) {
+            const atts: Attachment[] = Array.isArray(ev.data?.attachments)
+              ? ev.data.attachments.map((a: any) => ({ type: a.type, name: a.name, mime: a.mime, size: a.size }))
+              : [];
+            const msg: StoredMessage = {
+              id: Number.isFinite(idNum) ? idNum : msgTempSeq--,
+              sessionId: evSessionId,
+              role: 'user',
+              content: String(ev.data?.content || ''),
+              attachments: atts.length ? atts : undefined,
+              tokensEst: estimateMessageTokens({ role: 'user', content: String(ev.data?.content || ''), attachments: atts }),
+              createdAt: ev.ts,
+            };
+            patch.messages = [...state.messages, msg];
+          }
+          break;
+        }
+        case 'tool_result': {
+          const idNum = Number(ev.data?.messageId);
+          const exists = Number.isFinite(idNum) && state.messages.some((m) => m.id === idNum);
+          const callId = String(ev.data?.callId || '');
+          const dupTool = state.messages.some((m) => m.role === 'tool' && m.toolCallId === callId);
+          if (!exists && !dupTool && callId) {
+            const msg: StoredMessage = {
+              id: Number.isFinite(idNum) ? idNum : msgTempSeq--,
+              sessionId: evSessionId,
+              role: 'tool',
+              content: String(ev.data?.output || ''),
+              toolCallId: callId,
+              name: String(ev.data?.name || 'tool'),
+              tokensEst: estimateTokens(String(ev.data?.output || '')),
+              meta: {
+                isError: !!ev.data?.isError,
+                durationMs: ev.data?.durationMs,
+                truncated: !!ev.data?.truncated,
+                originalChars: ev.data?.originalChars,
+              },
+              createdAt: ev.ts,
+            };
+            patch.messages = [...state.messages, msg];
+          }
+          break;
+        }
+        case 'title': {
+          const title = String(ev.data?.title || '');
+          if (title) {
+            patch.sessions = state.sessions.map((s) => (s.id === evSessionId ? { ...s, title } : s));
+          }
+          break;
+        }
+        case 'persona_changed': {
+          const personaId = String(ev.data?.personaId || '');
+          if (personaId) patch.sessions = state.sessions.map((s) => (s.id === evSessionId ? { ...s, personaId } : s));
+          break;
+        }
+        case 'file_diff':
+        case 'preview': {
+          patch.filesVersion = state.filesVersion + 1;
+          break;
+        }
+        case 'usage': {
+          const su = ev.data?.sessionUsage;
+          if (su) {
+            patch.sessions = state.sessions.map((s) => (s.id === evSessionId ? { ...s, usage: su } : s));
+          }
+          break;
+        }
+        case 'budget_warning': {
+          const level = String(ev.data?.level || 'warning');
+          const ratio = Math.round((Number(ev.data?.ratio) || 0) * 100);
+          if (level === 'exceeded') {
+            patch.toasts = [
+              ...state.toasts,
+              {
+                id: ++toastSeq,
+                kind: 'error' as const,
+                message: state.t('chat.budgetExceeded', {
+                  used: formatTokens(ev.data?.tokensUsed),
+                  budget: formatTokens(ev.data?.budget),
+                }),
+              },
+            ].slice(-5);
+          } else {
+            patch.toasts = [
+              ...state.toasts,
+              { id: ++toastSeq, kind: 'warning' as const, message: state.t('chat.budgetAlmost', { percent: ratio }) },
+            ].slice(-5);
+          }
+          break;
+        }
+        case 'error': {
+          // Errors are shown inline in the chat and in the Live panel; also toast once.
+          const message = String(ev.data?.message || state.t('common.unknownError'));
+          patch.toasts = [...state.toasts, { id: ++toastSeq, kind: 'error' as const, message }].slice(-5);
+          break;
+        }
+        case 'run_finished': {
+          patch.streamingText = '';
+          patch.streamingRunId = null;
+          patch.stopping = false;
+          patch.filesVersion = state.filesVersion + 1;
+          break;
+        }
+        case 'compaction': {
+          // Refresh session memory/compactedCount in the background.
+          void api
+            .getSession(evSessionId)
+            .then((sess) => {
+              if (get().activeSessionId === evSessionId) set((s) => ({ sessions: upsertSessionInList(s.sessions, sess) }));
+            })
+            .catch(() => undefined);
+          break;
+        }
+        default:
+          break;
+      }
+      set(patch);
+
+      if (ev.type === 'run_finished') {
+        // Canonical refresh once the run settles (messages include real attachment data, tool rows, usage).
+        void (async () => {
+          const id = evSessionId;
+          try {
+            const [messages, sessions, session] = await Promise.all([api.getMessages(id), api.listSessions(), api.getSession(id)]);
+            if (get().activeSessionId !== id) {
+              set({ sessions });
+              return;
+            }
+            set((s) => {
+              const fresh = sessions.length ? sessions : s.sessions;
+              const found = fresh.find((x) => x.id === id);
+              return {
+                messages,
+                sessions: fresh,
+                live: {
+                  ...s.live,
+                  active: false,
+                  pendingApprovals: [],
+                  usage: found?.usage || session.usage || s.live.usage,
+                },
+              };
+            });
+          } catch {
+            /* keep live state */
+          }
+        })();
+        if (get().view === 'usage') void get().loadUsage();
+      }
+    },
+
+    startReplay: () => {
+      const events = get().live.events;
+      if (!events.length) return;
+      set({ replay: { active: true, index: events.length - 1, playing: false, speed: 1 }, liveFilter: 'all' });
+    },
+
+    exitReplay: () => set({ replay: null }),
+
+    replaySetIndex: (index) => {
+      const r = get().replay;
+      if (!r) return;
+      const max = Math.max(0, get().live.events.length - 1);
+      set({ replay: { ...r, index: Math.max(0, Math.min(max, index)) } });
+    },
+
+    replaySetPlaying: (playing) => {
+      const r = get().replay;
+      if (!r) return;
+      set({ replay: { ...r, playing } });
+    },
+
+    replaySetSpeed: (speed) => {
+      const r = get().replay;
+      if (!r) return;
+      set({ replay: { ...r, speed } });
+    },
+
+    // ---------------------------------------------------------------------
+    // Composer & run controls
+    // ---------------------------------------------------------------------
+
+    setDraft: (text) => set({ draft: text }),
+
+    addDraftAttachments: (atts) => set((s) => ({ draftAttachments: [...s.draftAttachments, ...atts].slice(0, 8) })),
+
+    removeDraftAttachment: (index) => set((s) => ({ draftAttachments: s.draftAttachments.filter((_, i) => i !== index) })),
+
+    clearDraftAttachments: () => set({ draftAttachments: [] }),
+
+    setDraftModel: (m) => {
+      set({ draftModel: m });
+      if (m) writeLS(LS_MODEL, JSON.stringify(m));
+    },
+
+    setDraftPersonaId: (id) => set({ draftPersonaId: id }),
+
+    setNewChatMode: (mode) => set({ newChatMode: mode }),
+
+    selectModelForCurrent: async (providerId, modelId) => {
+      get().setDraftModel({ providerId, modelId });
+      const id = get().activeSessionId;
+      if (id) {
+        try {
+          const updated = await api.updateSession(id, { providerId, modelId });
+          set((s) => ({ sessions: upsertSessionInList(s.sessions, updated) }));
+        } catch (err) {
+          get().pushToast('error', apiErrorText(err, get().lang));
+        }
+      }
+    },
+
+    sendMessage: async (text, attachments) => {
+      const state = get();
+      if (state.sending) return false;
+      const clean = text.replace(/\r\n/g, '\n');
+      if (!clean.trim() && attachments.length === 0) return false;
+      set({ sending: true });
+      try {
+        let sessionId = get().activeSessionId;
+        if (!sessionId) {
+          const session = await get().newChat();
+          if (!session) return false;
+          sessionId = session.id;
+        }
+        const res = await api.sendMessage(sessionId, { content: clean, attachments, language: get().lang });
+        set({ draft: '', draftAttachments: [] });
+        // Mark the session active immediately so the composer switches to Stop even before the SSE event lands.
+        // The SSE run_started/status events will confirm.
+        void res;
+        return true;
+      } catch (err) {
+        const lang = get().lang;
+        get().pushToast('error', apiErrorText(err, lang));
+        return false;
+      } finally {
+        set({ sending: false });
+      }
+    },
+
+    stopRun: async () => {
+      const id = get().activeSessionId;
+      if (!id) return;
+      set({ stopping: true });
+      try {
+        await api.stopSession(id);
+        get().pushToast('info', get().t('toast.stopSent'));
+      } catch (err) {
+        set({ stopping: false });
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
+    resolveApproval: async (approvalId, decision, remember = false) => {
+      const id = get().activeSessionId;
+      if (!id) return;
+      try {
+        await api.resolveApproval(id, approvalId, decision, remember);
+        get().pushToast('info', get().t('toast.approvalSent'));
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+  };
+});
+
+export function selectActiveSession(state: AppState): SessionPublic | undefined {
+  return state.activeSessionId ? state.sessions.find((s) => s.id === state.activeSessionId) : undefined;
+}
+
+export function useActiveSession(): SessionPublic | undefined {
+  return useApp((s) => (s.activeSessionId ? s.sessions.find((x) => x.id === s.activeSessionId) : undefined));
+}
+
+export function useT() {
+  return useApp((s) => s.t);
+}
+
+export function filterSessions(
+  sessions: SessionPublic[],
+  sessionsQuery: string,
+  projectFilter: string | null,
+): SessionPublic[] {
+  const q = sessionsQuery.trim().toLowerCase();
+  return sessions
+    .filter((s) => (projectFilter ? s.projectId === projectFilter : true))
+    .filter((s) => {
+      if (!q) return true;
+      const title = (s.title || '').toLowerCase();
+      const model = (s.modelId || '').toLowerCase();
+      return title.includes(q) || model.includes(q);
+    });
+}
+
+export function selectVisibleSessions(state: AppState): SessionPublic[] {
+  return filterSessions(state.sessions, state.sessionsQuery, state.projectFilter);
+}
+
+export function useModelLabel(): (providerId: string | null | undefined, modelId: string | null | undefined) => string {
+  const models = useApp((s) => s.models);
+  const providers = useApp((s) => s.providers);
+  return (providerId, modelId) => {
+    if (!providerId || !modelId) return '';
+    const m = models.find((x) => x.providerId === providerId && x.modelId === modelId);
+    if (m) return m.displayName || m.modelId;
+    const p = providers.find((x) => x.id === providerId);
+    return p ? `${modelId}` : modelId;
+  };
+}
+
+export { DEFAULT_PROJECT_ID, findSession };

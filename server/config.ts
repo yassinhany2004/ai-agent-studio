@@ -1,0 +1,42 @@
+import path from 'node:path';
+
+export interface AppConfig {
+  dataDir: string;
+  distDir: string;
+  port: number;
+  host: string;
+  nodeEnv: string;
+  masterKey?: string;
+  appVersion: string;
+  /** Optional shared access code that gates every /api/* route on hosted deployments. */
+  accessCode: string;
+  /** Public developer/brand name shown in the UI and /api/about. */
+  developerName: string;
+  developerUrl: string;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<AppConfig> = {}): AppConfig {
+  const dataDir = path.resolve(env.AI_AGENT_STUDIO_DATA_DIR || path.join(process.cwd(), 'data'));
+  const nodeEnv = env.NODE_ENV || 'development';
+  return {
+    dataDir,
+    distDir: path.resolve(process.cwd(), 'dist'),
+    port: Number(env.PORT || 8787),
+    // Hosted platforms talk to the process from the network, so production
+    // defaults to all interfaces while local development stays loopback-only.
+    host: env.HOST || (nodeEnv === 'production' ? '0.0.0.0' : '127.0.0.1'),
+    nodeEnv,
+    masterKey: env.AI_AGENT_STUDIO_MASTER_KEY,
+    appVersion: '1.0.0',
+    accessCode: String(env.AI_AGENT_STUDIO_ACCESS_CODE || '').trim(),
+    developerName: String(env.AI_AGENT_STUDIO_DEVELOPER || 'MODARK').trim().slice(0, 60) || 'MODARK',
+    developerUrl: String(env.AI_AGENT_STUDIO_DEVELOPER_URL || '').trim().slice(0, 300),
+    ...overrides,
+  };
+}
+
+export const DEFAULT_TOKEN_BUDGET = 250_000;
+export const DEFAULT_CONTEXT_WINDOW = 128_000;
+export const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
+export const DEFAULT_MAX_TOKENS = 4096;
+export const MODEL_OUTPUT_CAP = 64_000;

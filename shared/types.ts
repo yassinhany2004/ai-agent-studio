@@ -1,0 +1,641 @@
+// Shared domain types used by both the server and the web client.
+
+export type Protocol = 'openai' | 'anthropic' | 'gemini';
+export type AgentMode = 'chat' | 'plan' | 'build';
+export type PermissionLevel = 'allow' | 'ask' | 'deny';
+export type ToolKind = 'read' | 'write' | 'shell' | 'network' | 'destructive';
+export type Language = 'en' | 'ar';
+
+export interface ToolPermissions {
+  read: PermissionLevel;
+  write: PermissionLevel;
+  shell: PermissionLevel;
+  network: PermissionLevel;
+  /** Destructive actions always require explicit approval. */
+  destructive: 'ask';
+}
+
+export const DEFAULT_TOOL_PERMISSIONS: ToolPermissions = {
+  read: 'allow',
+  write: 'ask',
+  shell: 'ask',
+  network: 'ask',
+  destructive: 'ask',
+};
+
+export interface Attachment {
+  type: 'image' | 'text';
+  name: string;
+  mime: string;
+  size: number;
+  /** data:image/...;base64,... for images */
+  dataUrl?: string;
+  /** Text content for text attachments (already trimmed to a safe size). */
+  text?: string;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  /** Raw JSON string of arguments as produced by the model. */
+  arguments: string;
+}
+
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cost: number;
+  estimated: boolean;
+}
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  attachments?: Attachment[];
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
+  name?: string;
+}
+
+export interface StoredMessage extends ChatMessage {
+  id: number;
+  sessionId: string;
+  tokensEst: number;
+  usage?: TokenUsage | null;
+  meta?: Record<string, any>;
+  createdAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// Providers & models
+// ---------------------------------------------------------------------------
+
+export interface ProviderPublic {
+  id: string;
+  name: string;
+  baseUrl: string;
+  protocol: Protocol;
+  keyHint: string;
+  hasKey: boolean;
+  modelsFetchedAt: number | null;
+  modelsError: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RemoteModel {
+  id: string;
+  displayName?: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+}
+
+export interface ModelPublic {
+  id: string;
+  providerId: string;
+  modelId: string;
+  displayName: string;
+  contextWindow: number;
+  maxOutputTokens: number;
+  temperature: number;
+  maxTokens: number;
+  topP: number;
+  streaming: boolean;
+  toolCalling: boolean;
+  inputPrice: number; // USD per 1M prompt tokens
+  outputPrice: number; // USD per 1M completion tokens
+  source: 'fetched' | 'manual';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ModelPatch {
+  displayName?: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  temperature?: number;
+  maxTokens?: number;
+  topP?: number;
+  streaming?: boolean;
+  toolCalling?: boolean;
+  inputPrice?: number;
+  outputPrice?: number;
+}
+
+export interface TestConnectionResult {
+  ok: boolean;
+  code?: string;
+  status?: number;
+  messageEn: string;
+  messageAr: string;
+  detail?: string;
+  models?: RemoteModel[];
+  latencyMs?: number;
+}
+
+export interface ProviderFetchResult {
+  ok: boolean;
+  result: TestConnectionResult;
+  models?: ModelPublic[];
+}
+
+// ---------------------------------------------------------------------------
+// Sessions, messages & usage
+// ---------------------------------------------------------------------------
+
+export interface SessionUsage {
+  tokensUsed: number;
+  cost: number;
+  budget: number;
+  ratio: number;
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+}
+
+export interface PendingApproval {
+  approvalId: string;
+  callId: string;
+  tool: string;
+  args: Record<string, any>;
+  kind: ToolKind;
+  title: string;
+  summary: string;
+  details?: string;
+  diff?: string;
+  alwaysAsk: boolean;
+  canRemember: boolean;
+  sessionId?: string;
+}
+
+export interface SessionPublic {
+  id: string;
+  projectId: string;
+  title: string;
+  mode: AgentMode;
+  personaId: string;
+  providerId: string | null;
+  modelId: string | null;
+  workspaceDir: string;
+  tokenBudget: number;
+  memory: string;
+  compactedCount: number;
+  permissionsOverride: Partial<Record<ToolKind, PermissionLevel>>;
+  createdAt: number;
+  updatedAt: number;
+  active?: boolean;
+  pendingApprovals?: PendingApproval[];
+  usage?: SessionUsage;
+  messageCount?: number;
+  isDefaultTitle?: boolean;
+}
+
+export interface ProjectPublic {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  sessionCount?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// Events (Live Screen)
+// ---------------------------------------------------------------------------
+
+export type LiveEventType =
+  | 'status'
+  | 'run_started'
+  | 'run_finished'
+  | 'user_message'
+  | 'assistant_delta'
+  | 'assistant_message'
+  | 'tool_call'
+  | 'tool_result'
+  | 'approval_request'
+  | 'approval_resolved'
+  | 'terminal_output'
+  | 'file_diff'
+  | 'preview'
+  | 'compaction'
+  | 'skills_loaded'
+  | 'usage'
+  | 'budget_warning'
+  | 'title'
+  | 'persona_changed'
+  | 'error';
+
+export interface LiveEvent {
+  sessionId: string;
+  /** Per-session monotonically increasing sequence for persisted events; 0 for ephemeral events. */
+  seq: number;
+  type: LiveEventType;
+  data: Record<string, any>;
+  ts: number;
+  ephemeral?: boolean;
+}
+
+export type EventFilter = 'all' | 'tools' | 'files' | 'terminal';
+
+// ---------------------------------------------------------------------------
+// Skills & personas
+// ---------------------------------------------------------------------------
+
+export interface SkillPublic {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  version: string;
+  instructions: string;
+  enabled: boolean;
+  source: string;
+  resources: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SkillImportFile {
+  path: string;
+  content: string;
+  encoding?: 'utf8' | 'base64';
+}
+
+export interface PersonaPublic {
+  id: string;
+  name: string;
+  avatar: string;
+  description: string;
+  systemPrompt: string;
+  defaultProviderId: string | null;
+  defaultModelId: string | null;
+  temperature: number;
+  enabledSkills: string[];
+  toolPermissions: ToolPermissions;
+  language: 'en' | 'ar' | 'auto';
+  isBuiltin: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PersonaInput {
+  name: string;
+  avatar: string;
+  description: string;
+  systemPrompt: string;
+  defaultProviderId?: string | null;
+  defaultModelId?: string | null;
+  temperature?: number;
+  enabledSkills?: string[];
+  toolPermissions?: Partial<ToolPermissions>;
+  language?: 'en' | 'ar' | 'auto';
+}
+
+// ---------------------------------------------------------------------------
+// Settings & usage dashboard
+// ---------------------------------------------------------------------------
+
+export interface SettingsPublic {
+  userName: string;
+  language: 'en' | 'ar';
+  utilityProviderId: string | null;
+  utilityModelId: string | null;
+  hasWebSearchKey: boolean;
+  webSearchKeyHint: string;
+  cacheEnabled: boolean;
+  cacheEntries: number;
+  dataDir: string;
+  version: string;
+  reTools?: ReToolStatus[];
+}
+
+export interface ReToolStatus {
+  name: string;
+  available: boolean;
+  version?: string;
+  purpose: string;
+}
+
+export interface UsageSummary {
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cost: number;
+}
+
+export interface UsageBucket extends UsageSummary {
+  key: string;
+  label?: string;
+}
+
+export interface UsageDay extends UsageSummary {
+  date: string; // YYYY-MM-DD
+}
+
+export interface UsageDashboard {
+  today: UsageSummary;
+  week: UsageSummary;
+  allTime: UsageSummary;
+  byProvider: UsageBucket[];
+  byModel: UsageBucket[];
+  byPurpose: UsageBucket[];
+  byDay: UsageDay[];
+  cache: { entries: number; hits: number; enabled: boolean };
+  currency: 'USD';
+}
+
+// ---------------------------------------------------------------------------
+// Reverse engineering
+// ---------------------------------------------------------------------------
+
+export interface AppCertInfo {
+  subject: string;
+  issuer?: string;
+  sha256?: string;
+  validFrom?: string;
+  validUntil?: string;
+  algorithm?: string;
+}
+
+export interface NativeLibInfo {
+  name: string;
+  abi: string;
+  size: number;
+}
+
+export interface ExportedComponent {
+  type: 'activity' | 'activity-alias' | 'service' | 'receiver' | 'provider' | string;
+  name: string;
+  permission?: string;
+}
+
+export interface AppInspection {
+  type: string;
+  size: number;
+  sha256: string;
+  packageName?: string;
+  versionName?: string;
+  versionCode?: string;
+  minSdk?: string;
+  targetSdk?: string;
+  appLabel?: string;
+  launchableActivity?: string;
+  permissions: string[];
+  nativeCode: string[];
+  debuggable: boolean;
+  allowBackup?: boolean;
+  usesCleartextTraffic?: boolean;
+  exportedComponents: ExportedComponent[];
+  dexCount: number;
+  zipEntries: number;
+  nativeLibs: NativeLibInfo[];
+  assetsCount: number;
+  certificates: AppCertInfo[];
+  bundle?: { baseApk: string; splitApks: string[] };
+}
+
+export interface ReSdkSignal {
+  id: string;
+  name: string;
+  category: string;
+  evidence: string[];
+}
+
+export interface ReSecretFinding {
+  type: string;
+  masked: string;
+  source: string;
+  confidence: 'high' | 'medium' | 'low';
+}
+
+export interface ReRiskSignal {
+  id: string;
+  severity: 'high' | 'medium' | 'low' | 'info';
+  title: string;
+  detail: string;
+}
+
+export interface ReScanReport {
+  file: string;
+  workspacePath?: string;
+  scannedAt: number;
+  inspection: AppInspection;
+  urls: string[];
+  endpoints: string[];
+  domains: string[];
+  sdks: ReSdkSignal[];
+  frameworks: string[];
+  secrets: ReSecretFinding[];
+  protectors: string[];
+  riskSignals: ReRiskSignal[];
+  stats: {
+    scannedEntries: number;
+    scannedBytes: number;
+    totalUrls: number;
+    totalDomains: number;
+    totalEndpoints: number;
+  };
+  markdown?: string;
+}
+
+export interface ReScanResponse {
+  ok: boolean;
+  report: ReScanReport;
+  markdown: string;
+  reportBase?: string;
+  reportPaths?: { json?: string; markdown?: string };
+  workspaceDir?: string;
+}
+
+export interface ReUploadResponse extends ReScanResponse {
+  uploadedPath?: string;
+  workspaceDir: string;
+}
+
+export interface ApiErrorBody {
+  error: {
+    code: string;
+    message: string;
+    messageAr?: string;
+    detail?: string;
+    status?: number;
+  };
+}
+
+export const MODE_LABELS: Record<AgentMode, { en: string; ar: string }> = {
+  chat: { en: 'Chat', ar: 'محادثة' },
+  plan: { en: 'Plan', ar: 'تخطيط' },
+  build: { en: 'Build', ar: 'بناء' },
+};
+
+export const PROTOCOL_LABELS: Record<Protocol, string> = {
+  openai: 'OpenAI-compatible',
+  anthropic: 'Anthropic Claude',
+  gemini: 'Google Gemini',
+};
+
+export const PROTOCOL_DEFAULT_BASE: Record<Protocol, string> = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta',
+};
+
+// ---------------------------------------------------------------------------
+// Branding, deployment & access gate
+// ---------------------------------------------------------------------------
+
+export interface AboutCredit {
+  name: string;
+  note: string;
+  url?: string;
+}
+
+export interface AboutInfo {
+  appName: string;
+  version: string;
+  developer: string;
+  developerUrl: string;
+  year: number;
+  copyright: string;
+  license: string;
+  description: string;
+  stack: string[];
+  credits: AboutCredit[];
+}
+
+export interface AuthStatus {
+  required: boolean;
+  authenticated: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Game Arena — the AI plays classic games via its configured model or a
+// deterministic local fallback so it always makes a legal move.
+// ---------------------------------------------------------------------------
+
+export type GameType = 'tictactoe' | 'connect4' | '2048';
+export type GameMode = 'human-vs-ai' | 'ai-vs-ai' | 'two-player';
+export type GameCell = 'X' | 'O' | null;
+
+export interface GameCatalogEntry {
+  id: GameType;
+  nameEn: string;
+  nameAr: string;
+  taglineEn: string;
+  taglineAr: string;
+  modes: GameMode[];
+  emoji: string;
+}
+
+export interface TicTacToeState {
+  type: 'tictactoe';
+  board: GameCell[];
+  turn: 'X' | 'O';
+  winner: 'X' | 'O' | 'draw' | null;
+  winningLine: number[] | null;
+}
+
+export interface Connect4State {
+  type: 'connect4';
+  /** columns[c][r] — r=0 is the bottom cell. */
+  columns: Array<Array<'X' | 'O'>>;
+  turn: 'X' | 'O';
+  winner: 'X' | 'O' | 'draw' | null;
+  winningCells: Array<[number, number]>;
+}
+
+export interface Game2048State {
+  type: '2048';
+  board: number[][];
+  score: number;
+  status: 'playing' | 'over' | 'won';
+  moves: number;
+  seed: number;
+  rng: number;
+}
+
+export type GameState = TicTacToeState | Connect4State | Game2048State;
+
+export interface GameMoveRecord {
+  player: string;
+  move: string | number | { direction: string };
+  notation: string;
+  source: 'human' | 'model' | 'fallback' | 'system';
+  at: number;
+}
+
+export interface GameAiInfo {
+  source: 'model' | 'fallback';
+  providerId?: string | null;
+  modelId?: string | null;
+  note?: string;
+  usage?: TokenUsage;
+  latencyMs?: number;
+}
+
+export interface GamePublic {
+  id: string;
+  type: GameType;
+  mode: GameMode;
+  state: GameState;
+  status: 'playing' | 'won' | 'draw' | 'over';
+  winner: 'X' | 'O' | null;
+  turnPlayer: 'human' | 'ai' | 'p1' | 'p2' | null;
+  humanSide: 'X' | 'O' | null;
+  legalMoves: Array<number | string>;
+  providerId: string | null;
+  modelId: string | null;
+  history: GameMoveRecord[];
+  lastAi: GameAiInfo | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// Screen Pilot — user-initiated screen share where the AI observes frames and
+// proposes/executes actions. Frames are sent only for one request and never
+// persisted by the server.
+// ---------------------------------------------------------------------------
+
+export type PilotActionType = 'tap' | 'swipe' | 'type' | 'wait' | 'back' | 'home' | 'recents' | 'done';
+
+export interface PilotAction {
+  id?: string;
+  type: PilotActionType;
+  /** Coordinates are normalized to 0…1000 of the shared screen. */
+  x?: number;
+  y?: number;
+  x2?: number;
+  y2?: number;
+  text?: string;
+  ms?: number;
+  note?: string;
+}
+
+export interface PilotPlan {
+  summary: string;
+  actions: PilotAction[];
+  done: boolean;
+}
+
+export interface PilotPlanRequest {
+  goal: string;
+  frame: string;
+  screen?: { width: number; height: number };
+  platform?: 'browser' | 'android';
+  history?: Array<{ action: string; result?: string }>;
+  providerId?: string;
+  modelId?: string;
+  allowActions?: boolean;
+}
+
+export interface PilotPlanResponse {
+  ok: boolean;
+  plan: PilotPlan;
+  guidanceOnly: boolean;
+  model: { providerId: string; modelId: string; name: string };
+  usage: TokenUsage;
+  latencyMs: number;
+}

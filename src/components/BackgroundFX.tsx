@@ -20,11 +20,22 @@ const ACCENTS: Record<BgMood, { a: string; b: string }> = {
   ember: { a: '#fb923c', b: '#f43f5e' },
 };
 
-export function BackgroundFX({ theme, mood = 'aurora' }: { theme: Theme; mood?: BgMood }) {
+export function BackgroundFX({
+  theme,
+  mood = 'aurora',
+  enabled = true,
+  scene3d = true,
+}: {
+  theme: Theme;
+  mood?: BgMood;
+  enabled?: boolean;
+  scene3d?: boolean;
+}) {
+  if (!enabled) return null;
   return (
     <div className={`bg-fx bg-mood-${mood}`} data-bg-theme={theme} aria-hidden="true">
       <div className="bg-base" />
-      <Background3D accentA={ACCENTS[mood].a} accentB={ACCENTS[mood].b} />
+      {scene3d && <Background3D accentA={ACCENTS[mood].a} accentB={ACCENTS[mood].b} />}
       <div className="bg-field bg-field-a" />
       <div className="bg-field bg-field-b" />
       <div className="bg-dots" />

@@ -190,6 +190,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const agents = new AgentService(db, config.dataDir);
   const screen = new ScreenService();
   const screenClients = new Map<string, CdpClient>();
+  // One screencast per session: the frames go to whichever response is attached now.
+  const screenSinks = new Map<string, (frame: { data: string; width: number; height: number }) => void>();
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
   const tools = createToolRegistry({ skills, analyzer, terminal });
@@ -799,6 +801,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       await agents.get(owner, req.params.id);
       screenClients.get(req.params.id)?.close();
       screenClients.delete(req.params.id);
+      screenSinks.delete(req.params.id);
       await screen.close(req.params.id);
       res.json({ ok: true });
     }),
@@ -848,20 +851,24 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       });
       res.write(`event: ready\ndata: ${JSON.stringify({ sessionId: session.id, liveUrl: session.liveUrl, expiresAt: session.expiresAt })}\n\n`);
 
-      let client = screenClients.get(agentId);
+      screenSinks.set(agentId, (frame) => {
+        res.write(`event: frame\ndata: ${JSON.stringify({ d: frame.data, w: frame.width, h: frame.height })}\n\n`);
+      });
       try {
+        let client = screenClients.get(agentId);
         if (!client) {
           client = await CdpClient.connect(session.cdpUrl);
           await client.attachToPage();
           screenClients.set(agentId, client);
+          await client.startScreencast(
+            (frame) => {
+              const sink = screenSinks.get(agentId);
+              if (sink) sink(frame);
+            },
+            { width: 1280, height: 800, quality: 60 },
+          );
         }
         screen.touch(agentId);
-        await client.startScreencast(
-          (frame) => {
-            res.write(`event: frame\ndata: ${JSON.stringify({ d: frame.data, w: frame.width, h: frame.height })}\n\n`);
-          },
-          { width: 1280, height: 800, quality: 60 },
-        );
       } catch (err) {
         res.write(`event: error\ndata: ${JSON.stringify({ message: (err as Error).message })}\n\n`);
         res.end();
@@ -871,6 +878,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const ping = setInterval(() => res.write('event: ping\ndata: {}\n\n'), 20_000);
       const cleanup = () => {
         clearInterval(ping);
+        screenSinks.delete(agentId);
         screen.release(agentId);
       };
       req.on('close', cleanup);

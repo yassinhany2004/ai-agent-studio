@@ -1,38 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  BarChart3,
-  CheckCircle2,
-  Cog,
-  Database,
-  Download,
-  Eye,
-  EyeOff,
-  Globe,
-  Info,
-  KeyRound,
-  Keyboard,
-  Languages,
-  Loader2,
-  Monitor,
-  Moon,
-  Pencil,
-  PlugZap,
-  Plus,
-  Puzzle,
-  RefreshCw,
-  Search,
-  Server,
-  Settings as SettingsIcon,
-  ShieldCheck,
-  Sparkles,
-  Sun,
-  Trash2,
-  XCircle,
-  Zap,
-  UserPlus,
-  LogOut,
-} from 'lucide-react';
+import { AlertTriangle, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
 import { api, apiErrorText } from '../api';
 import { useApp } from '../store';
 import type { AuthUser, InvitePublic } from '../../shared/types';
@@ -41,11 +8,14 @@ import { ModelEditModal } from '../components/ModelEditModal';
 import { cx, formatDateTime } from '../lib/format';
 import { PROTOCOL_LABELS, type ModelPublic, type ProviderPublic, type ReToolStatus, type TestConnectionResult } from '../../shared/types';
 import type { I18nKey } from '../i18n';
+import { ACCENT_CHOICES, BACKDROP_CHOICES } from '../../shared/appearance';
 
-type Tab = 'general' | 'providers' | 'optimization';
+type Tab = 'general' | 'appearance' | 'providers' | 'mcp' | 'optimization';
 
 const TABS: Array<{ key: Tab; label: I18nKey; icon: typeof SettingsIcon }> = [
   { key: 'general', label: 'settings.tab.general', icon: SettingsIcon },
+  { key: 'appearance', label: 'settings.tab.appearance', icon: Palette },
+  { key: 'mcp', label: 'settings.tab.mcp', icon: Plug },
   { key: 'providers', label: 'settings.tab.providers', icon: Server },
   { key: 'optimization', label: 'settings.tab.optimization', icon: Zap },
 ];
@@ -790,6 +760,8 @@ export function SettingsPage() {
       </div>
 
       {tab === 'general' && <GeneralTab />}
+      {tab === 'appearance' && <AppearanceTab />}
+      {tab === 'mcp' && <McpTab />}
       {tab === 'general' && <AccountsSection />}
       {tab === 'providers' && <ProvidersTab />}
       {tab === 'optimization' && <OptimizationTab />}
@@ -945,6 +917,270 @@ function AccountsSection() {
               <button type="button" className="btn btn-ghost btn-sm danger-text" onClick={() => void removeAccount(u)} disabled={busy}>
                 <Trash2 size={14} /> {t('settings.accounts.remove')}
               </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Appearance (per account)
+// ---------------------------------------------------------------------------
+
+function AppearanceTab() {
+  const lang = useApp((s) => s.lang);
+  const appearance = useApp((s) => s.appearance);
+  const setAppearance = useApp((s) => s.setAppearance);
+  const resetAppearance = useApp((s) => s.resetAppearance);
+  const ar = lang === 'ar';
+  const L = (en: string, arabic: string) => (ar ? arabic : en);
+
+  return (
+    <section className="settings-card appearance-panel">
+      <div className="settings-card-head">
+        <div>
+          <h3>{L('Appearance', 'المظهر')}</h3>
+          <p className="hint">
+            {L(
+              'Saved to your account, so the same look follows you on every device. Every option is a CSS variable or a flag.',
+              'محفوظ في حسابك، فيتبعك نفس الشكل على كل جهاز. كل خيار متغيّر CSS أو علم تشغيل.',
+            )}
+          </p>
+        </div>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => void resetAppearance()}>
+          {L('Reset to defaults', 'استعادة الافتراضي')}
+        </button>
+      </div>
+
+      <div className="appearance-grid">
+        <div className="appearance-field">
+          <span className="appearance-label">{L('Accent colour', 'اللون الأساسي')}</span>
+          <div className="swatch-row">
+            {ACCENT_CHOICES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={cx('swatch', appearance.accent === c.hex && 'active')}
+                style={{ background: c.hex }}
+                onClick={() => void setAppearance({ accent: c.hex })}
+                title={ar ? c.ar : c.en}
+                aria-label={ar ? c.ar : c.en}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="appearance-field">
+          <span className="appearance-label">{L('Theme', 'السمة')}</span>
+          <div className="seg-row">
+            {(['light', 'dark', 'system'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={cx('seg', appearance.theme === mode && 'active')}
+                onClick={() => void setAppearance({ theme: mode })}
+              >
+                {mode === 'light' ? L('Light', 'فاتح') : mode === 'dark' ? L('Dark', 'داكن') : L('System', 'النظام')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="appearance-field">
+          <span className="appearance-label">{L('Backdrop', 'الخلفية')}</span>
+          <div className="seg-row wrap">
+            {BACKDROP_CHOICES.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                className={cx('seg', appearance.backdrop === b.id && 'active')}
+                onClick={() => void setAppearance({ backdrop: b.id })}
+              >
+                {ar ? b.ar : b.en}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="appearance-field">
+          <span className="appearance-label">{L('Interface density', 'كثافة الواجهة')}</span>
+          <div className="seg-row">
+            {(['comfortable', 'compact'] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={cx('seg', appearance.density === d && 'active')}
+                onClick={() => void setAppearance({ density: d })}
+              >
+                {d === 'comfortable' ? L('Comfortable', 'مريحة') : L('Compact', 'مضغوطة')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="appearance-field toggle-row">
+          <span className="appearance-label">{L('3D background scene', 'خلفية ثلاثية الأبعاد')}</span>
+          <input
+            type="checkbox"
+            checked={appearance.scene3d}
+            onChange={(e) => void setAppearance({ scene3d: e.target.checked })}
+          />
+          <small className="hint">
+            {L('The three.js scene behind the interface. Falls back to the flat backdrop when WebGL is unavailable.', 'مشهد three.js خلف الواجهة. يعود للخلفية المسطحة عند غياب WebGL.')}
+          </small>
+        </label>
+
+        <label className="appearance-field toggle-row">
+          <span className="appearance-label">{L('3D character', 'الشخصية ثلاثية الأبعاد')}</span>
+          <input
+            type="checkbox"
+            checked={appearance.character3d}
+            onChange={(e) => void setAppearance({ character3d: e.target.checked })}
+          />
+          <small className="hint">{L('Show the companion character on pages other than chat.', 'إظهار الشخصية في الصفحات غير المحادثة.')}</small>
+        </label>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// MCP servers
+// ---------------------------------------------------------------------------
+
+interface McpServerView {
+  id: string;
+  name: string;
+  transport: 'http' | 'stdio';
+  url: string;
+  command: string;
+  enabled: boolean;
+  tools: Array<{ name: string; description: string }>;
+  lastError: string | null;
+  connected: boolean;
+}
+
+function McpTab() {
+  const lang = useApp((s) => s.lang);
+  const ar = lang === 'ar';
+  const L = (en: string, arabic: string) => (ar ? arabic : en);
+  const pushToast = useApp((s) => s.pushToast);
+  const [servers, setServers] = useState<McpServerView[]>([]);
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('https://mcp.deepwiki.com/mcp');
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = async () => {
+    try {
+      const res = await fetch('/api/mcp/servers', { credentials: 'same-origin' });
+      if (res.ok) setServers((await res.json()) as McpServerView[]);
+    } catch {
+      /* the list stays as it was */
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const add = async () => {
+    if (!name.trim() || !url.trim()) return;
+    setBusy('add');
+    try {
+      const res = await fetch('/api/mcp/servers', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), transport: 'http', url: url.trim() }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const created = (await res.json()) as McpServerView;
+      // Connect straight away so the tool list is real, not empty.
+      await fetch(`/api/mcp/servers/${created.id}/sync`, { method: 'POST', credentials: 'same-origin' });
+      setName('');
+      await load();
+      pushToast('success', L('Server connected', 'تم ربط السيرفر'));
+    } catch {
+      pushToast('error', L('Could not add that server', 'تعذّر إضافة السيرفر'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sync = async (id: string) => {
+    setBusy(id);
+    try {
+      await fetch(`/api/mcp/servers/${id}/sync`, { method: 'POST', credentials: 'same-origin' });
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (id: string) => {
+    setBusy(id);
+    try {
+      await fetch(`/api/mcp/servers/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="settings-card">
+      <div className="settings-card-head">
+        <div>
+          <h3>{L('MCP servers', 'سيرفرات MCP')}</h3>
+          <p className="hint">
+            {L(
+              'Attach an external Model Context Protocol server and its tools become tools the agent can call in Plan and Build modes.',
+              'اربط سيرفر MCP خارجيًا فتصبح أدواته متاحة للوكيل في وضعي التخطيط والبناء.',
+            )}
+          </p>
+        </div>
+      </div>
+
+      <div className="mcp-add">
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={L('Name, e.g. DeepWiki', 'الاسم، مثل DeepWiki')} maxLength={60} />
+        <input className="input mono" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://host/mcp" spellCheck={false} />
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => void add()} disabled={busy === 'add' || !name.trim() || !url.trim()}>
+          {busy === 'add' ? <Loader2 size={14} className="spin" /> : <Plug size={14} />} {L('Connect', 'ربط')}
+        </button>
+      </div>
+
+      {servers.length === 0 && <p className="hint">{L('No MCP servers yet.', 'لا توجد سيرفرات MCP بعد.')}</p>}
+
+      <ul className="mcp-list">
+        {servers.map((sv) => (
+          <li key={sv.id} className="mcp-item">
+            <div className="mcp-item-head">
+              <div>
+                <strong>{sv.name}</strong>
+                <span className={cx('mcp-badge', sv.connected ? 'ok' : 'idle')}>{sv.connected ? L('connected', 'متصل') : L('idle', 'غير متصل')}</span>
+                <div className="mcp-url mono" dir="ltr">{sv.url || sv.command}</div>
+              </div>
+              <div className="mcp-actions">
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => void sync(sv.id)} disabled={busy === sv.id}>
+                  {busy === sv.id ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} {L('Sync tools', 'تحديث الأدوات')}
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void remove(sv.id)} disabled={busy === sv.id} title={L('Remove', 'حذف')}>
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+            {sv.lastError && <div className="inline-error"><span>{sv.lastError}</span></div>}
+            {sv.tools.length > 0 && (
+              <ul className="mcp-tools">
+                {sv.tools.map((tool) => (
+                  <li key={tool.name}>
+                    <code>{tool.name}</code>
+                    <span>{tool.description}</span>
+                  </li>
+                ))}
+              </ul>
             )}
           </li>
         ))}

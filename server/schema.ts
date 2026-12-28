@@ -350,3 +350,27 @@ export const POSTGRES_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 `;
+
+/**
+ * MCP servers. One DDL for both engines: every column is TEXT or INTEGER.
+ * A server row is a config entry (transport + address), and its last tool
+ * inventory is cached so the UI can show tools without reconnecting.
+ */
+export const MCP_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS mcp_servers (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT,
+    name TEXT NOT NULL,
+    transport TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    command TEXT NOT NULL DEFAULT '',
+    args_json TEXT NOT NULL DEFAULT '[]',
+    env_json TEXT NOT NULL DEFAULT '{}',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    tools_json TEXT NOT NULL DEFAULT '[]',
+    last_sync_at INTEGER,
+    last_error TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+`;

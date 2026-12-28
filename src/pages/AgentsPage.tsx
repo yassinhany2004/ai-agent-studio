@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bot, Plus, RefreshCw, Trash2, Zap } from 'lucide-react';
 import { useApp } from '../store';
+import { AgentScreen } from '../components/AgentScreen';
 
 /**
  * Agents.
@@ -320,6 +321,8 @@ export function AgentsPage() {
                     {!(memory[a.id] || []).length && <li className="hint">{L('Nothing remembered yet.', 'لا يوجد شيء محفوظ بعد.')}</li>}
                   </ul>
                 </section>
+
+                <AgentScreen agentId={a.id} agentName={a.name} />
 
                 <section>
                   <h3 style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, ...dim, margin: '0 0 8px' }}>

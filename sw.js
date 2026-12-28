@@ -1,0 +1,87 @@
+/* AI Agent Studio — minimal app-shell service worker.
+ * Strategy:
+ *  - Never touch /api/* (the backend is local and stateful; SSE must stream directly).
+ *  - Navigations: network-first, fall back to cached app shell when offline.
+ *  - Hashed static assets under /assets/: cache-first.
+ *  - Other same-origin GET static files: stale-while-revalidate.
+ */
+const VERSION = 'aias-v2';
+// Everything is resolved against the registration scope so the app works from a
+// sub-path (GitHub Pages project sites) as well as from the domain root.
+const APP_SHELL = new URL('./', self.registration.scope).href;
+const API_PREFIX = new URL('api/', self.registration.scope).pathname;
+const SHELL_CACHE = `${VERSION}-shell`;
+const ASSET_CACHE = `${VERSION}-assets`;
+const SHELL_URLS = [APP_SHELL, new URL('manifest.webmanifest', APP_SHELL).href, new URL('icons/favicon.svg', APP_SHELL).href, new URL('icons/icon-192.png', APP_SHELL).href, new URL('icons/icon-512.png', APP_SHELL).href];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(SHELL_URLS))
+      .catch(() => undefined)
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/api' || url.pathname.startsWith(API_PREFIX)) return;
+
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(SHELL_CACHE).then((c) => c.put(APP_SHELL, copy)).catch(() => undefined);
+          return res;
+        })
+        .catch(() => caches.match(APP_SHELL).then((cached) => cached || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }))),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(req).then(
+        (cached) =>
+          cached ||
+          fetch(req).then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined);
+            }
+            return res;
+          }),
+      ),
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      const network = fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined);
+          }
+          return res;
+        })
+        .catch(() => cached);
+      return cached || network;
+    }),
+  );
+});

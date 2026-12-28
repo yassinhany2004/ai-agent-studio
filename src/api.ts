@@ -73,10 +73,17 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, `HTTP_${res.status}`, body?.message || `Request failed (HTTP ${res.status})`);
 }
 
+/**
+ * Where the API lives. Empty by default: the client calls its own origin, which
+ * is what a local `npm run dev` / `npm start` setup needs. A build that is
+ * hosted separately from the server sets VITE_API_BASE to the server's URL.
+ */
+const API_BASE = String(import.meta.env.VITE_API_BASE || '').replace(/\/+$/, '');
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {
         ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
@@ -87,6 +94,17 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new ApiError(0, 'NETWORK', 'Cannot reach the local server. Is it running?', 'تعذّر الوصول إلى الخادم المحلي. هل يعمل؟');
   }
   if (!res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('text/html')) {
+      // A static host (GitHub Pages and friends) answered with a page, so there
+      // is no API attached to this build at all.
+      throw new ApiError(
+        0,
+        'NO_API',
+        `No API server is attached to this build (HTTP ${res.status} from the web host).`,
+        `مفيش خادم مربوط بالنسخة دي (HTTP ${res.status} من الاستضافة).`,
+      );
+    }
     const err = await parseError(res);
     if (res.status === 401 && err.code === 'AUTH_REQUIRED' && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('aias:auth-required'));

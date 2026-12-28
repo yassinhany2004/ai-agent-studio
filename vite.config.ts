@@ -16,8 +16,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: 'index.html',
-        compare: 'mascot-compare.html',
-        bg: 'bg-preview.html',
       },
     },
     sourcemap: false,

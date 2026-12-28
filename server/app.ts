@@ -823,8 +823,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     '/api/sessions',
     ah(async (req, res) => {
       const body = req.body || {};
-      let projectId = typeof body.projectId === 'string' && body.projectId ? body.projectId : DEFAULT_PROJECT_ID;
-      if (!await db.getProject(projectId)) throw badRequest('Project not found.', 'PROJECT_NOT_FOUND');
+      const owner = ownerFilter(req);
+      const projectId = typeof body.projectId === 'string' && body.projectId ? body.projectId : await db.getDefaultProjectId(owner);
+      if (!await db.getProject(projectId, owner)) throw badRequest('Project not found.', 'PROJECT_NOT_FOUND');
       let persona = typeof body.personaId === 'string' && body.personaId ? await db.getPersona(body.personaId) : null;
       if (!persona) persona = (await db.getPersona('builtin-general-en')) || (await db.listPersonas())[0] || null;
       if (!persona && typeof body.personaId === 'string' && body.personaId && !await db.getPersona('builtin-general-en')) {

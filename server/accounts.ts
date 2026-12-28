@@ -317,6 +317,8 @@ export class AuthService {
     } else {
       await this.db.markInviteUsed(inviteCode, user.id);
     }
+    // Each account needs its own default project for new chats.
+    await this.db.ensureDefaultProject(user.id);
 
     await this.startSession(user, req, res);
     res.status(201).json({ ok: true, status: await this.statusFor(user), user: publicUser(user) });

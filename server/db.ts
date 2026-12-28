@@ -499,6 +499,32 @@ export class StudioDB {
     }));
   }
 
+  /** The project new chats land in when the caller names none. */
+  async getDefaultProjectId(ownerId?: string | null): Promise<string> {
+    if (!ownerId) return DEFAULT_PROJECT_ID;
+    const row = (await this.sql
+      .prepare('SELECT id FROM projects WHERE is_default = 1 AND owner_id = ? ORDER BY created_at ASC LIMIT 1')
+      .get(ownerId)) as any;
+    if (row?.id) return row.id;
+    await this.ensureDefaultProject(ownerId);
+    const created = (await this.sql
+      .prepare('SELECT id FROM projects WHERE is_default = 1 AND owner_id = ? ORDER BY created_at ASC LIMIT 1')
+      .get(ownerId)) as any;
+    return created?.id || DEFAULT_PROJECT_ID;
+  }
+
+  /** Every account gets its own default project so its chats are visible to it. */
+  async ensureDefaultProject(ownerId: string): Promise<void> {
+    const existing = (await this.sql
+      .prepare('SELECT id FROM projects WHERE is_default = 1 AND owner_id = ? LIMIT 1')
+      .get(ownerId)) as any;
+    if (existing?.id) return;
+    const now = Date.now();
+    await this.sql
+      .prepare('INSERT INTO projects (id, owner_id, name, is_default, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)')
+      .run(uid('prj'), ownerId, 'General', now, now);
+  }
+
   async createProject(name: string, ownerId?: string | null): Promise<ProjectPublic> {
     const now = Date.now();
     const id = uid('prj');
@@ -584,8 +610,8 @@ export class StudioDB {
   }): Promise<SessionPublic> {
     const id = uid('ses');
     const now = Date.now();
-    let projectId = input.projectId || DEFAULT_PROJECT_ID;
-    if (!(await this.getProject(projectId))) projectId = DEFAULT_PROJECT_ID;
+    let projectId = input.projectId || (await this.getDefaultProjectId(input.ownerId));
+    if (!(await this.getProject(projectId, input.ownerId))) projectId = await this.getDefaultProjectId(input.ownerId);
     let workspaceDir = input.workspaceDir || path.join(this.dataDir, 'workspaces', id);
     workspaceDir = path.resolve(workspaceDir);
     fs.mkdirSync(workspaceDir, { recursive: true });

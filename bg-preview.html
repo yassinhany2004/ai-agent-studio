@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Background moods — AI Agent Studio</title>
+    <style>
+      html, body { margin: 0; background: #06080f; color: #e8ecf8; font-family: 'Manrope', system-ui, sans-serif; }
+      .wrap { max-width: 1180px; margin: 0 auto; padding: 36px 26px 60px; }
+      h1 { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.9rem; letter-spacing: -0.03em; margin: 0 0 6px; }
+      p.lede { color: #a7b1cc; margin: 0 0 28px; font-size: 0.9375rem; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+      .pane-label { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
+      .pane-label strong { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1rem; }
+      .pane-label span { color: #6f7b99; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.14em; }
+      .pane-copy { position: absolute; inset-inline: 22px; bottom: 18px; z-index: 2; }
+      .pane-copy b { display: block; font-size: 1.05rem; letter-spacing: -0.02em; }
+      .pane-copy small { color: #a7b1cc; font-size: 0.8125rem; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/bg-preview.tsx"></script>
+  </body>
+</html>

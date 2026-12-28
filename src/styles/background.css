@@ -306,3 +306,19 @@
 .persona-avatar-lg svg {
   display: block;
 }
+
+/* --- preview harness: the same backdrop, scoped to a panel ----------------- */
+
+.bg-preview-pane {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid rgba(148, 163, 255, 0.2);
+  min-height: 260px;
+}
+
+.bg-preview-pane .bg-fx {
+  position: absolute;
+  inset: 0;
+  contain: layout paint;
+}

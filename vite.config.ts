@@ -17,6 +17,7 @@ export default defineConfig({
       input: {
         main: 'index.html',
         compare: 'mascot-compare.html',
+        bg: 'bg-preview.html',
       },
     },
     sourcemap: false,

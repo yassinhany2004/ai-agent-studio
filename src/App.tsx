@@ -200,7 +200,7 @@ export function App() {
   if (!booted || (bootError && !useApp.getState().settings)) {
     return (
       <>
-        <BackgroundFX theme={theme} mood={booted ? 'grid' : 'aurora'} />
+        <BackgroundFX theme={theme} mood="aurora" />
         <Splash error={booted ? bootError : null} onRetry={() => void boot()} />
       </>
     );

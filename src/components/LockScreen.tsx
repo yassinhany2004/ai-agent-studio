@@ -1,30 +1,63 @@
 import { useState } from 'react';
-import { ArrowRight, Eye, EyeOff, KeyRound, Languages, Loader2, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogIn, Mail, Ticket, User, UserPlus } from 'lucide-react';
 import { useApp } from '../store';
-import { makeT } from '../i18n';
 import { BrandMark } from './BrandCredit';
 import { cx } from '../lib/format';
 
+type Mode = 'login' | 'signup' | 'code';
+
 /**
- * Access-code screen shown only when the server was started with
- * AI_AGENT_STUDIO_ACCESS_CODE (recommended for public hosting). Each device
- * signs in with its own HttpOnly cookie.
+ * Sign-in screen for hosted deployments.
+ *
+ * The first visit on a fresh deployment creates the admin account; after that
+ * an account needs an invite from the admin (or the legacy access code while
+ * it is still configured).
  */
 export function LockScreen() {
   const t = useApp((s) => s.t);
   const about = useApp((s) => s.about);
+  const auth = useApp((s) => s.auth);
   const authBusy = useApp((s) => s.authBusy);
   const unlock = useApp((s) => s.unlock);
-  const lang = useApp((s) => s.lang);
+  const loginAccount = useApp((s) => s.loginAccount);
+  const signupAccount = useApp((s) => s.signupAccount);
+
+  const setupMode = auth.mode === 'setup';
+  const [mode, setMode] = useState<Mode>(setupMode ? 'signup' : 'login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [invite, setInvite] = useState('');
   const [code, setCode] = useState('');
   const [show, setShow] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code.trim() || authBusy) return;
-    const ok = await unlock(code);
-    if (!ok) setCode('');
+    if (authBusy) return;
+    if (mode === 'code') {
+      if (!code.trim()) return;
+      const ok = await unlock(code);
+      if (!ok) setCode('');
+      return;
+    }
+    if (mode === 'signup') {
+      if (!email.trim() || password.length < 8) return;
+      await signupAccount({ email: email.trim(), password, name: name.trim(), inviteCode: invite.trim() || undefined });
+      return;
+    }
+    if (!email.trim() || !password) return;
+    await loginAccount(email.trim(), password);
   };
+
+  const title = mode === 'signup' ? (setupMode ? t('auth.createAdmin') : t('auth.createAccount')) : mode === 'code' ? t('lock.title') : t('auth.signIn');
+  const subtitle =
+    mode === 'signup'
+      ? setupMode
+        ? t('auth.createAdminHint')
+        : t('auth.inviteHint')
+      : mode === 'code'
+        ? t('lock.subtitle')
+        : t('auth.signInHint');
 
   return (
     <div className="lock-screen">
@@ -32,65 +65,134 @@ export function LockScreen() {
         <div className="lock-glow" aria-hidden="true" />
         <div className="lock-head">
           <BrandMark size="lg" />
-          <span className="lock-badge">
-            <ShieldCheck size={13} /> {t('lock.secureBadge')}
-          </span>
+          <span className="lock-badge">{setupMode ? t('auth.firstRun') : t('auth.accountsBadge')}</span>
         </div>
-        <h1 className="lock-title">{t('lock.title')}</h1>
-        <p className="lock-subtitle">{t('lock.subtitle')}</p>
+        <h1 className="lock-title">{title}</h1>
+        <p className="lock-subtitle">{subtitle}</p>
+
         <form className="lock-form" onSubmit={(e) => void submit(e)}>
-          <label className="lock-label" htmlFor="lock-code">
-            {t('lock.codeLabel')}
-          </label>
-          <div className="lock-input-wrap">
-            <Lock size={17} className="lock-input-icon" />
-            <input
-              id="lock-code"
-              type={show ? 'text' : 'password'}
-              className="lock-input"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder={t('lock.placeholder')}
-              autoComplete="current-password"
-              autoFocus
-              dir="ltr"
-              disabled={authBusy}
-            />
-            <button
-              type="button"
-              className="lock-eye"
-              onClick={() => setShow((v) => !v)}
-              aria-label={show ? t('lock.hide') : t('lock.show')}
-            >
-              {show ? <EyeOff size={17} /> : <Eye size={17} />}
-            </button>
-          </div>
-          <button type="submit" className={cx('btn btn-primary lock-submit')} disabled={authBusy || !code.trim()}>
-            {authBusy ? <Loader2 size={16} className="spin" /> : <KeyRound size={16} />}
-            {authBusy ? t('lock.unlocking') : t('lock.unlock')}
+          {mode !== 'code' && (
+            <>
+              {mode === 'signup' && (
+                <div className="lock-input-wrap">
+                  <User size={17} className="lock-input-icon" />
+                  <input
+                    type="text"
+                    className="lock-input"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={t('auth.name')}
+                    autoComplete="name"
+                    disabled={authBusy}
+                  />
+                </div>
+              )}
+              <div className="lock-input-wrap">
+                <Mail size={17} className="lock-input-icon" />
+                <input
+                  type="email"
+                  className="lock-input"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder={t('auth.email')}
+                  autoComplete="email"
+                  autoFocus
+                  dir="ltr"
+                  disabled={authBusy}
+                />
+              </div>
+              <div className="lock-input-wrap">
+                <KeyRound size={17} className="lock-input-icon" />
+                <input
+                  type={show ? 'text' : 'password'}
+                  className="lock-input"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === 'signup' ? t('auth.passwordNew') : t('auth.password')}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  dir="ltr"
+                  disabled={authBusy}
+                />
+                <button type="button" className="lock-eye" onClick={() => setShow((v) => !v)} aria-label={show ? t('lock.hide') : t('lock.show')}>
+                  {show ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+              {mode === 'signup' && !setupMode && (
+                <div className="lock-input-wrap">
+                  <Ticket size={17} className="lock-input-icon" />
+                  <input
+                    type="text"
+                    className="lock-input"
+                    value={invite}
+                    onChange={(e) => setInvite(e.target.value.toUpperCase())}
+                    placeholder={t('auth.inviteCode')}
+                    autoComplete="off"
+                    dir="ltr"
+                    disabled={authBusy}
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          {mode === 'code' && (
+            <div className="lock-input-wrap">
+              <KeyRound size={17} className="lock-input-icon" />
+              <input
+                type={show ? 'text' : 'password'}
+                className="lock-input"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder={t('lock.placeholder')}
+                autoComplete="current-password"
+                autoFocus
+                dir="ltr"
+                disabled={authBusy}
+              />
+              <button type="button" className="lock-eye" onClick={() => setShow((v) => !v)} aria-label={show ? t('lock.hide') : t('lock.show')}>
+                {show ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            className={cx('btn btn-primary lock-submit')}
+            disabled={authBusy || (mode === 'code' ? !code.trim() : !email.trim() || !password)}
+          >
+            {authBusy ? <Loader2 size={16} className="spin" /> : mode === 'signup' ? <UserPlus size={16} /> : <LogIn size={16} />}
+            {authBusy ? t('auth.working') : mode === 'signup' ? t('auth.create') : mode === 'code' ? t('lock.unlock') : t('auth.signIn')}
             {!authBusy && <ArrowRight size={16} className="lock-arrow" />}
           </button>
         </form>
-        <div className="lock-hint">{t('lock.hint')}</div>
+
+        <div className="lock-hint">
+          {mode === 'login' && !setupMode && (
+            <button type="button" className="lock-link" onClick={() => setMode('signup')}>
+              {t('auth.haveInvite')}
+            </button>
+          )}
+          {mode === 'signup' && !setupMode && (
+            <button type="button" className="lock-link" onClick={() => setMode('login')}>
+              {t('auth.haveAccount')}
+            </button>
+          )}
+          {auth.accessCodeEnabled && mode !== 'code' && (
+            <button type="button" className="lock-link" onClick={() => setMode('code')}>
+              {t('auth.useAccessCode')}
+            </button>
+          )}
+          {auth.accessCodeEnabled && mode === 'code' && (
+            <button type="button" className="lock-link" onClick={() => setMode('login')}>
+              {t('auth.useAccount')}
+            </button>
+          )}
+        </div>
+
         <div className="lock-foot">
           <span>{about.copyright}</span>
           <span className="lock-foot-sep">•</span>
-          <span className="lock-dev">
-            {about.developer}
-            <button
-              type="button"
-              className="lock-lang"
-              onClick={() => {
-                // Language toggle before settings are loaded: flip local UI state only.
-                const s = useApp.getState();
-                const next = s.lang === 'ar' ? 'en' : 'ar';
-                useApp.setState({ lang: next, t: makeT(next) });
-              }}
-              title={t('top.langSwitch')}
-            >
-              <Languages size={13} /> {lang === 'ar' ? 'EN' : 'ع'}
-            </button>
-          </span>
+          <span className="lock-dev">{about.developer}</span>
         </div>
       </div>
     </div>

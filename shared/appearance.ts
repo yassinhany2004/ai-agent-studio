@@ -4,7 +4,17 @@
  */
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type Density = 'comfortable' | 'compact';
-export type BackdropId = 'aurora' | 'nebula' | 'grid' | 'ember' | 'off';
+export type BackdropId =
+  | 'off'
+  | 'neon-street'
+  | 'dusk-rooftop'
+  | 'calm-room'
+  | 'day-sky'
+  /* Legacy CSS moods: still accepted from stored settings so old accounts keep loading. */
+  | 'aurora'
+  | 'nebula'
+  | 'grid'
+  | 'ember';
 
 export interface Appearance {
   /** Accent hex, applied to --accent / --accent-strong / --accent-soft. */
@@ -27,11 +37,11 @@ export const ACCENT_CHOICES: Array<{ id: string; hex: string; en: string; ar: st
 ];
 
 export const BACKDROP_CHOICES: Array<{ id: BackdropId; en: string; ar: string }> = [
-  { id: 'aurora', en: 'Aurora', ar: 'الشفق' },
-  { id: 'nebula', en: 'Nebula', ar: 'سديم' },
-  { id: 'grid', en: 'Grid', ar: 'شبكة' },
-  { id: 'ember', en: 'Ember', ar: 'جمر' },
-  { id: 'off', en: 'Off', ar: 'إيقاف' },
+  { id: 'off', en: 'No background', ar: 'بلا خلفية' },
+  { id: 'neon-street', en: 'Neon street', ar: 'شارع النيون' },
+  { id: 'dusk-rooftop', en: 'Dusk rooftop', ar: 'سطح الغروب' },
+  { id: 'calm-room', en: 'Calm room', ar: 'غرفة هادئة' },
+  { id: 'day-sky', en: 'Day sky', ar: 'سماء النهار' },
 ];
 
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -44,7 +54,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 
 const THEMES: ThemeMode[] = ['light', 'dark', 'system'];
 const DENSITIES: Density[] = ['comfortable', 'compact'];
-const BACKDROPS: BackdropId[] = ['aurora', 'nebula', 'grid', 'ember', 'off'];
+const BACKDROPS: BackdropId[] = ['off', 'neon-street', 'dusk-rooftop', 'calm-room', 'day-sky', 'aurora', 'nebula', 'grid', 'ember'];
 
 /** Accepts anything (stored JSON, a request body) and returns a valid shape. */
 export function normalizeAppearance(raw: any): Appearance {

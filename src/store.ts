@@ -1322,6 +1322,20 @@ export const useApp = create<AppState>()((set, get) => {
       if (state.sending) return false;
       const clean = text.replace(/\r\n/g, '\n');
       if (!clean.trim() && attachments.length === 0) return false;
+      // A locked account with no key in this tab cannot send anything: the
+      // browser is the only place the key exists, so sending would reach the
+      // server as plaintext and be refused. Open the passphrase card instead of
+      // letting that come back as an error.
+      if (state.privacy.locked && !chatKey) {
+        get().pushToast(
+          'warning',
+          get().lang === 'ar'
+            ? 'الحساب مقفول. افتح القفل بكلمة السر الأول عشان تقدر تبعت.'
+            : 'The account is locked. Unlock it with your passphrase before sending.',
+        );
+        get().openSettings('privacy');
+        return false;
+      }
       set({ sending: true });
       try {
         let sessionId = get().activeSessionId;

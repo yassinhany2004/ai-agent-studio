@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>استعادة حساب المالك · AI Agent Studio</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0b10; color: #f2f2f7; font-family: system-ui, "Segoe UI", Tahoma, sans-serif; }
+      form { width: min(420px, 92vw); background: #14141c; border: 1px solid #262633; border-radius: 16px; padding: 24px; display: grid; gap: 12px; }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      p.hint { margin: 0; font-size: 13px; color: #9a9aae; line-height: 1.6; }
+      label { display: grid; gap: 6px; font-size: 13px; color: #c9c9d6; }
+      input { background: #0e0e15; border: 1px solid #2c2c3a; border-radius: 10px; padding: 10px 12px; color: #f2f2f7; font: inherit; }
+      input:focus { outline: 2px solid #6c5ce7; border-color: #6c5ce7; }
+      button { margin-top: 4px; background: #6c5ce7; color: #fff; border: 0; border-radius: 10px; padding: 12px; font: inherit; font-weight: 600; cursor: pointer; }
+      button[disabled] { opacity: .6; cursor: default; }
+      #out { font-size: 13px; line-height: 1.6; white-space: pre-wrap; min-height: 20px; }
+      #out.ok { color: #4ade80; }
+      #out.err { color: #f87171; }
+    </style>
+  </head>
+  <body>
+    <form id="f">
+      <h1>استعادة حساب المالك</h1>
+      <p class="hint">للمشغّل فقط. بيحدّد كلمة سر جديدة لحساب المالك باستخدام رمز النشر، ومالوش أي صلاحية تانية.</p>
+      <label>بريد المالك <input id="email" type="email" autocomplete="username" required /></label>
+      <label>رمز النشر <input id="code" type="password" autocomplete="off" required /></label>
+      <label>كلمة السر الجديدة <input id="password" type="password" autocomplete="new-password" minlength="8" required /></label>
+      <button id="go" type="submit">تعيين كلمة السر</button>
+      <div id="out" role="status" aria-live="polite"></div>
+    </form>
+    <script>
+      var f = document.getElementById('f');
+      var out = document.getElementById('out');
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var btn = document.getElementById('go');
+        btn.disabled = true;
+        out.className = '';
+        out.textContent = 'جارٍ التنفيذ…';
+        fetch('/api/auth/recover-owner', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            email: document.getElementById('email').value.trim(),
+            code: document.getElementById('code').value,
+            password: document.getElementById('password').value,
+          }),
+        })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
+          .then(function (res) {
+            if (res.ok) {
+              out.className = 'ok';
+              out.textContent = 'تم. كلمة السر اتغيرت، وكل الجلسات القديمة اتقفلت.';
+              f.reset();
+            } else {
+              out.className = 'err';
+              out.textContent = (res.body && res.body.error && (res.body.error.messageAr || res.body.error.message)) || ('فشل: ' + res.status);
+            }
+          })
+          .catch(function () { out.className = 'err'; out.textContent = 'فشل الاتصال.'; })
+          .then(function () { btn.disabled = false; });
+      });
+    </script>
+  </body>
+</html>

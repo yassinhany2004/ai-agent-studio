@@ -17,6 +17,9 @@ import { createDeviceControlTools } from './deviceControlTools';
 import { createPhoneTools } from './androidTools';
 import { createBrowserTools } from './browserTools';
 import { createScheduleTools } from './scheduleTools';
+import { createSubAgentTools } from './subagentTools';
+import type { SubAgentBatchInput } from '../agents/subagents';
+import type { SubAgentBatchView } from '../../shared/types';
 
 export interface ToolRegistry {
   all: AgentTool[];
@@ -26,6 +29,8 @@ export interface ToolRegistry {
 }
 
 export function createToolRegistry(deps: {
+  /** Fan-out runner, wired to the SubAgents orchestrator once it exists. */
+  subAgents?: (input: SubAgentBatchInput) => Promise<SubAgentBatchView>;
   skills: SkillEngine;
   analyzer: ReAnalyzer;
   terminal?: TerminalService;
@@ -48,6 +53,7 @@ export function createToolRegistry(deps: {
     ...(deps.terminal ? [createTerminalTool(deps.terminal)] : []),
     ...(deps.browser ? createBrowserTools(deps.browser) : []),
     ...(deps.schedules ? createScheduleTools(deps.schedules) : []),
+    ...(deps.subAgents ? createSubAgentTools({ run: deps.subAgents }) : []),
     ...(deps.devices ? createDeviceControlTools(deps.devices) : []),
     ...(deps.devices
       ? createPhoneTools({

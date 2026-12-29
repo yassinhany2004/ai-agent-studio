@@ -9,6 +9,8 @@ export class ToolError extends Error {
 
 export interface ToolRuntime {
   sessionId: string;
+  /** The run this call belongs to, when the caller has one. */
+  runId?: string;
   /** Account that owns the session, for per-account workspaces and credentials. */
   ownerId?: string | null;
   callId: string;

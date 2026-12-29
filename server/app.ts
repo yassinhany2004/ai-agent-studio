@@ -353,6 +353,17 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.json({ ok: accepted });
   }));
 
+  // A phone the worker paired over adb becomes its own device row, owned by the
+  // same account, so the chat can target it separately from the computer.
+  app.post('/api/device/phones', ah(async (req, res) => {
+    const device = await requireDevice(req);
+    const body = req.body || {};
+    const serial = String(body.serial || '').trim();
+    if (!serial) throw new HttpError(400, 'BAD_REQUEST', 'A phone registration needs its adb serial.', 'تسجيل الموبايل محتاج رقم السيريال بتاع adb.');
+    const phone = await devices.registerPhone({ parentId: device.id, ownerId: device.ownerId, name: String(body.name || '').slice(0, 80), serial });
+    res.json({ device: phone });
+  }));
+
   // The worker script itself, so the start command is one line with no repo clone.
   app.get('/api/device/worker.mjs', (_req, res) => {
     const file = path.join(process.cwd(), 'scripts', 'device-worker.mjs');
@@ -383,6 +394,30 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
 
   app.get('/api/devices', ah(async (req, res) => {
     res.json({ devices: await devices.list(req.auth!.user!.id) });
+  }));
+
+  // Pairing an Android phone from the site: the account owner types the address
+  // and code the phone shows, and the worker runs adb. No terminal needed.
+  app.post('/api/devices/:id/phone/pair', ah(async (req, res) => {
+    const userId = req.auth!.user!.id;
+    if (!(await devices.owns(userId, req.params.id))) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    const body = req.body || {};
+    const address = String(body.address || '').trim();
+    const code = String(body.code || '').trim();
+    if (!/^[^\s:]+:\d{2,5}$/.test(address)) throw new HttpError(400, 'BAD_ADDRESS', 'The pairing address looks like 192.168.1.20:37123.', 'عنوان الإقران شكله زي 192.168.1.20:37123.');
+    if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'BAD_CODE', 'The pairing code is the 6 digits on the phone.', 'كود الإقران هو الست أرقام اللي على الموبايل.');
+    const result = await devices.run(req.params.id, 'phone_pair', { address, code }, { timeoutMs: 95_000 });
+    res.json({ ok: result.ok, output: result.output });
+  }));
+
+  app.post('/api/devices/:id/phone/connect', ah(async (req, res) => {
+    const userId = req.auth!.user!.id;
+    if (!(await devices.owns(userId, req.params.id))) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    const body = req.body || {};
+    const address = String(body.address || '').trim();
+    if (!/^[^\s:]+:\d{2,5}$/.test(address)) throw new HttpError(400, 'BAD_ADDRESS', 'The connect address looks like 192.168.1.20:40001.', 'عنوان الاتصال شكله زي 192.168.1.20:40001.');
+    const result = await devices.run(req.params.id, 'phone_connect', { address }, { timeoutMs: 65_000 });
+    res.json({ ok: result.ok, output: result.output, devices: await devices.list(userId) });
   }));
 
   app.post('/api/devices/pairing-code', ah(async (req, res) => {

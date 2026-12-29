@@ -25,6 +25,8 @@ import { AgentRunner } from './agent/runner';
 import { HttpError, badRequest, conflict, errorResponseBody, notFound } from './errors';
 import { setDeviceRunner } from './tools/deviceBridge';
 import { SupportService } from './support/service';
+import { BrowserService } from './browser/service';
+import { ScheduleService, ScheduleTicker } from './schedule/service';
 import { SUPPORT_AMOUNTS_NOTE, SUPPORT_PURPOSE, visibleSupportMethods } from '../shared/support';
 import { seedOwnerPersona, seedPersonas, seedSkills } from './seed';
 import { resolveWorkspacePath, safeFileName, toRel } from './tools/fsSafe';
@@ -198,8 +200,36 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const screenSinks = new Map<string, (frame: { data: string; width: number; height: number }) => void>();
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
-  const tools = createToolRegistry({ skills, analyzer, terminal });
-  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp });
+  const browser = new BrowserService({ screen, dataDir: config.dataDir });
+  const schedules = new ScheduleService(db);
+  await schedules.migrate();
+  const tools = createToolRegistry({ skills, analyzer, terminal, browser, schedules });
+  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, browser, schedules });
+  // Scheduled wakes fire from here, not from a browser tab: the prompt is added
+  // to the session as a message and a normal run starts, so the answer lands in
+  // the conversation the user already has open.
+  const scheduleTicker = new ScheduleTicker(schedules, async (row) => {
+    const session = await db.getSession(row.session_id);
+    if (!session) return;
+    const content = `[Scheduled wake] ${row.prompt}`;
+    const message = await db.addMessage({
+      sessionId: row.session_id,
+      role: 'user',
+      content,
+      attachments: [],
+      tokensEst: estimateMessageTokens({ role: 'user', content, attachments: [] }),
+    });
+    await bus.emit(row.session_id, 'user_message', {
+      messageId: message.id,
+      content,
+      attachments: [],
+      model: { providerId: session.providerId, modelId: session.modelId },
+      scheduled: true,
+    });
+    await runner.startRun(row.session_id, {});
+  });
+  scheduleTicker.start();
+  setInterval(() => browser.sweep(), 60_000).unref?.();
   const games = new GameService({ db, providers });
   const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });
   const devices = new DeviceService(db);
@@ -391,6 +421,36 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     const ok = await support.remove(req.params.id);
     if (!ok) throw notFound('Supporter not found.', 'SUPPORTER_NOT_FOUND');
     res.json({ ok: true });
+  }));
+
+  // ---- Agent schedules (set by the agent, visible and cancellable here) -----
+  app.get('/api/sessions/:id/schedules', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    res.json({ schedules: await schedules.list(session.id, true) });
+  }));
+
+  app.delete('/api/sessions/:id/schedules/:scheduleId', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    const ok = await schedules.cancel(session.id, req.params.scheduleId);
+    if (!ok) throw notFound('Schedule not found.', 'SCHEDULE_NOT_FOUND');
+    res.json({ ok: true });
+  }));
+
+  // Screenshots the agent's browser tool took, for this account only.
+  app.get('/api/browser/shots/:name', ah(async (req, res) => {
+    const name = String(req.params.name || '');
+    if (!/^[A-Za-z0-9._-]+\.png$/.test(name)) throw badRequest('Bad screenshot name.', 'VALIDATION_ERROR');
+    const ownerId = req.auth?.user?.isOwner ? null : req.auth?.userId || '';
+    const sessionId = name.split('-').slice(0, 1)[0];
+    if (ownerId) {
+      const session = await db.getSession(sessionId, ownerId);
+      if (!session) throw notFound('Screenshot not found.', 'NOT_FOUND');
+    }
+    const file = path.join(config.dataDir, 'browser-shots', name);
+    if (!fs.existsSync(file)) throw notFound('Screenshot not found.', 'NOT_FOUND');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.sendFile(file);
   }));
 
   app.get('/api/invites', ah(async (req, res) => {

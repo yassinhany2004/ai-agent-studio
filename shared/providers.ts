@@ -46,8 +46,8 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     models: [
       { id: 'nvidia/nemotron-3-ultra-550b-a55b', label: 'Nemotron 3 Ultra 550B' },
       { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'Nemotron 3.5 Lightning 30B' },
-      { id: 'nvidia/nemotron-3-super-120b-a12b', label: 'Nemotron 3 Super 120B' },
-      { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B' },
+      { id: 'moonshotai/kimi-k3.1-pro', label: 'Kimi K3.1 Pro' },
+      { id: 'z-ai/glm-5.3-flash', label: 'GLM 5.3 Flash' },
       ],
     listsModels: true,
   },

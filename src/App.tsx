@@ -24,11 +24,12 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ de
 const UsagePage = lazy(() => import('./pages/UsagePage').then((m) => ({ default: m.UsagePage })));
 const GamesPage = lazy(() => import('./pages/GamesPage').then((m) => ({ default: m.GamesPage })));
 const ScreenPilotPage = lazy(() => import('./pages/ScreenPilotPage').then((m) => ({ default: m.ScreenPilotPage })));
+const SupportPage = lazy(() => import('./pages/SupportPage').then((m) => ({ default: m.SupportPage })));
 import { cx } from './lib/format';
 import { applyAppearance } from './lib/appearance';
 
 
-const VIEW_ORDER: View[] = ['chat', 're', 'skills', 'personas', 'games', 'pilot', 'usage', 'settings'];
+const VIEW_ORDER: View[] = ['chat', 're', 'skills', 'personas', 'games', 'pilot', 'usage', 'settings', 'support'];
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -245,6 +246,7 @@ export function App() {
                 {view === 'pilot' && <ScreenPilotPage />}
                 {view === 'usage' && <UsagePage />}
                 {view === 'settings' && <SettingsPage />}
+                {view === 'support' && <SupportPage />}
               </Suspense>
             </main>
             {view === 'chat' && liveOpen && (

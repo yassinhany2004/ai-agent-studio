@@ -16,6 +16,16 @@ export function WelcomeScreen({ onDone }: { onDone: () => void }) {
   const setView = useApp((s) => s.setView);
   const Forward = lang === 'ar' ? ArrowLeft : ArrowRight;
 
+  useEffect(() => {
+    const el = document.querySelector('.chat-scroll');
+    if (el) el.scrollTop = 0;
+    const id = window.setTimeout(() => {
+      const again = document.querySelector('.chat-scroll');
+      if (again) again.scrollTop = 0;
+    }, 120);
+    return () => window.clearTimeout(id);
+  }, []);
+
   const rows = [
     { icon: Laptop, title: t('welcome.row1.title'), body: t('welcome.row1.body') },
     { icon: Eye, title: t('welcome.row2.title'), body: t('welcome.row2.body') },

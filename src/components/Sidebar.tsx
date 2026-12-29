@@ -3,6 +3,7 @@ import {
   BarChart3,
   Check,
   Download,
+  EyeOff,
   FileJson,
   FileText,
   FolderPlus,
@@ -331,6 +332,15 @@ export function Sidebar() {
             >
               <Plus size={18} />
               <span className="hide-collapsed">{t('sidebar.newChat')}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost import-chat-btn"
+              onClick={() => void newChat({ private: true })}
+              title={t('privacy.privateChatTitle')}
+            >
+              <EyeOff size={16} />
+              <span className="hide-collapsed">{t('privacy.privateChat')}</span>
             </button>
             <button
               type="button"

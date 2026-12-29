@@ -1,4 +1,4 @@
-import { Activity, FolderOpen, Keyboard, Languages, Menu, Moon, Plus, Sun } from 'lucide-react';
+import { Activity, FolderOpen, Keyboard, Languages, Lock, LockOpen, Menu, Moon, Plus, Sun } from 'lucide-react';
 import { selectActiveSession, useApp } from '../store';
 import { STATUS_LABEL_KEY } from '../lib/live';
 import { cx } from '../lib/format';
@@ -30,6 +30,8 @@ export function TopBar() {
   const activeSession = useApp((s) => selectActiveSession(s));
   const newChat = useApp((s) => s.newChat);
   const setShortcutsOpen = useApp((s) => s.setShortcutsOpen);
+  const privacy = useApp((s) => s.privacy);
+  const openSettings = useApp((s) => s.openSettings);
   const pendingCount = live.pendingApprovals.length;
   const active = live.active;
   const stateKey = live.status.state;
@@ -54,6 +56,18 @@ export function TopBar() {
               <span className="status-dot" />
               {active ? statusLabel : t('chat.ready')}
             </span>
+            {activeSession?.private && <span className="status-pill privacy-pill">{t('privacy.privateBadge')}</span>}
+            {privacy.locked && (
+              <button
+                type="button"
+                className={cx('status-pill privacy-pill', privacy.unlocked && 'is-active')}
+                title={t('privacy.lockBadge')}
+                onClick={() => openSettings('privacy')}
+              >
+                {privacy.unlocked ? <LockOpen size={13} /> : <Lock size={13} />}
+                {privacy.locked && !privacy.unlocked ? t('privacy.lockBadge') : t('privacy.unlockBadge')}
+              </button>
+            )}
           </>
         ) : (
           <span className="topbar-view-title">{t(VIEW_TITLE[view] || 'nav.chat')}</span>

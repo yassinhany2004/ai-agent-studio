@@ -2379,3 +2379,174 @@
 .phone-pair-id { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
 .phone-pair-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .phone-pair-error { margin: 0; font-size: 12px; color: #e0625d; }
+
+/* ---------------------------------------------------------------------------
+   Sub-agents: the split, visible while it runs
+   One card per fan-out, one row per worker. Hairline borders, no shadows, so a
+   running fan-out reads like the rest of the activity surface, not a modal.
+--------------------------------------------------------------------------- */
+
+.subagent-dock {
+  width: 100%;
+  max-width: 892px;
+  margin: 0 auto;
+  padding: 0 16px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  max-height: 42dvh;
+  overflow-y: auto;
+}
+
+.subagent-batch {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.subagent-batch.is-running {
+  border-color: var(--border-strong);
+}
+
+.subagent-batch-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.subagent-batch-head strong {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.subagent-batch-meta {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.subagent-batch-status {
+  margin-inline-start: auto;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.subagent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.subagent-row + .subagent-row {
+  border-top: 1px solid var(--border);
+}
+
+.subagent-row-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.subagent-row-head:hover {
+  background: var(--bg-hover);
+}
+
+.subagent-state {
+  display: inline-flex;
+  color: var(--text-3);
+}
+
+.subagent-row.is-running .subagent-state {
+  color: var(--accent);
+}
+
+.subagent-row.is-done .subagent-state {
+  color: var(--ok);
+}
+
+.subagent-row.is-failed .subagent-state,
+.subagent-row.is-timeout .subagent-state {
+  color: var(--danger);
+}
+
+.subagent-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.subagent-task {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.subagent-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.subagent-body {
+  padding: 0 12px 10px 33px;
+}
+
+.subagent-result {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.subagent-error {
+  color: var(--danger);
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.subagent-foot {
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+[dir='rtl'] .subagent-body {
+  padding: 0 33px 10px 12px;
+}
+
+@media (max-width: 640px) {
+  .subagent-dock {
+    padding-inline: 8px;
+    max-height: 34dvh;
+  }
+
+  .subagent-task {
+    display: none;
+  }
+}

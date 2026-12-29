@@ -129,7 +129,7 @@ async function readBodyCapped(res: Response, maxBytes = 600 * 1024): Promise<str
 export const webFetchTool: AgentTool = {
   name: 'web_fetch',
   description:
-    'Fetch a public http(s) URL and return its readable text (HTML is stripped to text). Blocks localhost, private networks and metadata endpoints. Read-only.',
+    'Fetch one public http(s) URL and return its readable text (HTML stripped). Blocks localhost, private networks and metadata endpoints. Read-only and cheap: use it when you only need the words on a page. When the page needs clicking, typing, a login or a screenshot, use browser_open instead.',
   parameters: {
     type: 'object',
     properties: {
@@ -209,7 +209,7 @@ export const webFetchTool: AgentTool = {
 export const webSearchTool: AgentTool = {
   name: 'web_search',
   description:
-    'Search the web using Tavily (requires a Tavily API key configured in Settings). Returns titles, URLs and snippets. Read-only.',
+    'Search the web using Tavily (needs a Tavily key in Settings). Returns titles, URLs and snippets. Read-only. Use it to find the URL, then web_fetch for the text or browser_open when you need to interact with the page.',
   parameters: {
     type: 'object',
     properties: {

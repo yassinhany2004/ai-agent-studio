@@ -127,16 +127,69 @@ export interface LocalTurn {
   content: string;
 }
 
+export interface LocalRunOptions {
+  modelId?: string;
+  onDelta?: (chunk: string, full: string) => void;
+  maxTokens?: number;
+  signal?: AbortSignal;
+  /** false = one blocking call (easier to diagnose), true/undefined = token stream. */
+  stream?: boolean;
+  timeoutMs?: number;
+}
+
 /**
  * Streams one completion, calling onDelta with each new piece of text.
  * Returns the full reply.
  */
 export async function runLocalCompletion(
   messages: LocalTurn[],
-  opts: { modelId?: string; onDelta?: (chunk: string, full: string) => void; maxTokens?: number; signal?: AbortSignal } = {},
+  opts: LocalRunOptions = {},
 ): Promise<string> {
   const modelId = opts.modelId || DEFAULT_LOCAL_MODEL;
   const eng = await ensureLocalEngine(modelId);
+  const timeoutMs = opts.timeoutMs ?? 150000;
+  try {
+    if (opts.stream === false) {
+      const reply: any = await withTimeout<any>(
+        eng.chat.completions.create({ messages, max_tokens: opts.maxTokens ?? 512, stream: false }),
+        timeoutMs,
+      );
+      const text = String(reply?.choices?.[0]?.message?.content || '');
+      if (text) opts.onDelta?.(text, text);
+      return text;
+    }
+    return await streamCompletion(eng, messages, opts);
+  } catch (raw) {
+    const err: any = raw;
+    // A swallowed error here looks exactly like a hang in the UI, so record it
+    // where the status strip can show it.
+    setStatus({
+      state: 'error',
+      modelId,
+      text: 'The local model could not answer.',
+      error: String(err?.message || err).slice(0, 240),
+    });
+    throw err;
+  }
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(`The local model did not answer within ${Math.round(ms / 1000)}s.`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(id);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(id);
+        reject(e);
+      },
+    );
+  });
+}
+
+async function streamCompletion(eng: any, messages: LocalTurn[], opts: { onDelta?: (chunk: string, full: string) => void; maxTokens?: number; signal?: AbortSignal }): Promise<string> {
   const chunks = await eng.chat.completions.create({
     messages,
     stream: true,
@@ -144,7 +197,8 @@ export async function runLocalCompletion(
     max_tokens: opts.maxTokens ?? 768,
   });
   let full = '';
-  for await (const part of chunks) {
+  for await (const raw of chunks) {
+    const part: any = raw;
     if (opts.signal?.aborted) break;
     const delta = part?.choices?.[0]?.delta?.content || '';
     if (delta) {

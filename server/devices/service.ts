@@ -178,13 +178,15 @@ export class DeviceService {
 
   async list(ownerId: string): Promise<DevicePublic[]> {
     const rows = (await this.db.sql
-      .prepare("SELECT * FROM devices WHERE owner_id = ? AND revoked_at IS NULL AND token_hash <> '' ORDER BY created_at DESC")
+      // Phone rows have no token of their own: they are reached through the
+      // computer that runs the worker, so they must not be filtered out here.
+      .prepare("SELECT * FROM devices WHERE owner_id = ? AND revoked_at IS NULL AND (token_hash <> '' OR kind = 'phone') ORDER BY created_at DESC")
       .all(ownerId)) as DeviceRow[];
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
       platform: r.platform,
-      online: this.streams.has(r.id),
+      online: this.streams.has(r.kind === 'phone' && r.parent_id ? r.parent_id : r.id),
       inputEnabled: !!r.input_enabled,
       kind: (r.kind === 'phone' ? 'phone' : 'computer') as 'computer' | 'phone',
       target: r.target || '',

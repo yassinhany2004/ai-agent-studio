@@ -6,6 +6,7 @@ import type { AuthUser } from '../../shared/types';
 import { ProviderForm } from '../components/ProviderForm';
 import { PluginsPanel } from '../components/PluginsPanel';
 import { ModelEditModal } from '../components/ModelEditModal';
+import { AutonomyCard } from '../components/Autonomy';
 import { cx, formatDateTime } from '../lib/format';
 import { PROTOCOL_LABELS, type ModelPublic, type ProviderPublic, type ReToolStatus, type TestConnectionResult } from '../../shared/types';
 import type { I18nKey } from '../i18n';
@@ -1038,6 +1039,7 @@ export function SettingsPage() {
       </div>
 
       {tab === 'general' && <GeneralTab />}
+      {tab === 'general' && <AutonomyCard />}
       {tab === 'appearance' && <AppearanceTab />}
       {tab === 'mcp' && <McpTab />}
       {tab === 'plugins' && <PluginsPanel />}

@@ -1,4 +1,4 @@
-import type { EventFilter, LiveEvent, PendingApproval, SessionUsage } from '../../shared/types';
+import type { EventFilter, LiveEvent, PendingApproval, SessionUsage, SubAgentBatchView, SubAgentView } from '../../shared/types';
 
 export interface LiveToolCall {
   callId: string;
@@ -59,6 +59,8 @@ export interface LiveSnapshot {
   budget: { level: string; threshold?: number; ratio: number; ts: number } | null;
   error: { message: string; code?: string; ts: number } | null;
   title?: { title: string; ts: number };
+  /** Fan-outs started by the main agent, newest last. */
+  subagents: SubAgentBatchView[];
   events: LiveEvent[];
 }
 
@@ -80,6 +82,7 @@ export function emptyLive(): LiveSnapshot {
     usage: null,
     budget: null,
     error: null,
+    subagents: [],
     events: [],
   };
 }
@@ -116,6 +119,7 @@ export function applyLiveEvent(prev: LiveSnapshot, ev: LiveEvent): LiveSnapshot 
       next.compaction = null;
       next.error = null;
       next.budget = null;
+      next.subagents = [];
       break;
     case 'run_finished': {
       next.active = false;
@@ -126,6 +130,33 @@ export function applyLiveEvent(prev: LiveSnapshot, ev: LiveEvent): LiveSnapshot 
       if (typeof d.error === 'string' && d.error && !next.error) {
         next.error = { message: d.error, code: d.code, ts: ev.ts };
       }
+      break;
+    }
+    case 'subagent': {
+      const batchId = String(d.batchId || '');
+      if (!batchId) break;
+      const existing = prev.subagents.find((b) => b.batchId === batchId);
+      const items = existing ? [...existing.items] : [];
+      const item = d.item as SubAgentView | null;
+      if (item && Number.isFinite(Number(item.index))) {
+        const at = items.findIndex((i) => i.index === item.index);
+        if (at >= 0) items[at] = { ...items[at], ...item };
+        else items.push(item);
+      }
+      items.sort((a, b) => a.index - b.index);
+      const batch: SubAgentBatchView = {
+        batchId,
+        runId: d.runId || existing?.runId,
+        concurrency: Number(d.concurrency) || existing?.concurrency || items.length || 1,
+        startedAt: Number(d.startedAt) || existing?.startedAt || ev.ts,
+        endedAt: d.endedAt ?? existing?.endedAt,
+        wallMs: d.wallMs ?? existing?.wallMs,
+        sequentialMs: d.sequentialMs ?? existing?.sequentialMs,
+        usage: d.usage ?? existing?.usage,
+        status: (d.status as SubAgentBatchView['status']) || existing?.status || 'running',
+        items,
+      };
+      next.subagents = [...prev.subagents.filter((b) => b.batchId !== batchId), batch].slice(-6);
       break;
     }
     case 'tool_call': {
@@ -328,6 +359,10 @@ export function summarizeEvent(ev: LiveEvent): string {
       return `${d.purpose || ''} · ${d.usage?.totalTokens ?? 0} tok`;
     case 'budget_warning':
       return `${d.level || ''} ${Math.round((Number(d.ratio) || 0) * 100)}%`;
+    case 'subagent': {
+      const item = d.item as SubAgentView | null;
+      return item ? `${item.label} — ${item.state}` : `fan-out ${d.status || ''}`;
+    }
     case 'title':
       return String(d.title || '');
     case 'persona_changed':

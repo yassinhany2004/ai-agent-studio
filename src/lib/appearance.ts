@@ -3,6 +3,10 @@ import type { Theme } from './dom';
 
 /** Resolve a theme mode against the OS setting. */
 export function resolveTheme(mode: Appearance['theme']): Theme {
+  // Onyx is a dark palette with its own tokens: the base theme stays dark so
+  // every existing dark-mode rule keeps applying, and data-palette switches
+  // the token block.
+  if (mode === 'onyx') return 'dark';
   if (mode === 'system') {
     try {
       return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -35,6 +39,8 @@ export function applyAppearance(input?: Appearance | null): void {
   const root = document.documentElement;
   const theme = resolveTheme(a.theme);
   root.dataset.theme = theme;
+  if (a.theme === 'onyx') root.dataset.palette = 'onyx';
+  else delete root.dataset.palette;
   root.dataset.density = a.density;
   root.dataset.backdrop = a.backdrop;
   root.style.colorScheme = theme;

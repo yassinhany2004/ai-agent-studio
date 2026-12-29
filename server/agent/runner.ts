@@ -332,6 +332,17 @@ export class AgentRunner {
 
   private async resolveRunModel(session: SessionPublic, persona: PersonaPublic | null): Promise<{ provider: ProviderRow; model: ModelRow } | null> {
     const { db, providers } = this.deps;
+    // A provider whose last model fetch failed is not used to start a run, so a
+    // new chat never dies on a provider that is down. The flag is cleared by the
+    // next successful fetch, so a provider that answers is back in rotation.
+    const isDown = async (providerId: string): Promise<boolean> => {
+      try {
+        const row = await db.getProviderRow(providerId);
+        return !!row?.models_error;
+      } catch {
+        return false;
+      }
+    };
     const tryPair = async (providerId: string | null | undefined, modelId: string | null | undefined) => {
       if (!providerId || !modelId) return null;
       try {
@@ -342,20 +353,23 @@ export class AgentRunner {
       }
     };
     const direct = await tryPair(session.providerId, session.modelId);
-    if (direct) return direct;
+    if (direct && !(await isDown(direct.provider.id))) return direct;
     const viaPersona = await tryPair(persona?.defaultProviderId, persona?.defaultModelId);
-    if (viaPersona) {
+    if (viaPersona && !(await isDown(viaPersona.provider.id))) {
       await db.updateSessionRow(session.id, { providerId: viaPersona.provider.id, modelId: viaPersona.model.model_id });
       return viaPersona;
     }
-    const any = (await db.listModels())[0];
-    if (any) {
-      try {
-        const resolved = await providers.resolveModelForRun(any.provider_id, any.model_id);
-        await db.updateSessionRow(session.id, { providerId: any.provider_id, modelId: any.model_id });
-        return { provider: resolved.provider, model: resolved.model };
-      } catch {
-        return null;
+    // First model on a provider that is answering, then anything configured, so
+    // a down provider never leaves the session without a model at all.
+    const models = await db.listModels();
+    for (const pass of [true, false]) {
+      for (const m of models) {
+        if (pass && await isDown(m.provider_id)) continue;
+        const resolved = await tryPair(m.provider_id, m.model_id);
+        if (resolved) {
+          await db.updateSessionRow(session.id, { providerId: resolved.provider.id, modelId: resolved.model.model_id });
+          return resolved;
+        }
       }
     }
     return null;

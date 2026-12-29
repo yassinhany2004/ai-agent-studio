@@ -37,6 +37,7 @@ import { BrandGlyph, glyphForAvatar } from '../components/BrandGlyph';
 import { useApp, useActiveSession, selectActiveSession } from '../store';
 import type { I18nKey } from '../i18n';
 import { ApprovalCard } from '../components/ApprovalCard';
+import { FirstRunGate } from '../components/WelcomeScreen';
 import { BrandCredit } from '../components/BrandCredit';
 import { api, type DevicePublic } from '../api';
 import { Composer } from '../components/Composer';
@@ -940,7 +941,9 @@ export function ChatPage() {
 
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         {!activeSessionId ? (
-          <ChatEmptyState />
+          <FirstRunGate>
+            <ChatEmptyState />
+          </FirstRunGate>
         ) : messages.length === 0 && messagesLoading ? (
           <div className="messages skeleton-messages" aria-label={t('common.loading')}>
             <div className="skeleton sk-bubble user" />

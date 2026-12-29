@@ -80,6 +80,10 @@ export function toAnthropicMessages(messages: ProviderChatRequest['messages']): 
 }
 
 function buildBody(req: ProviderChatRequest, stream: boolean): Record<string, any> {
+  // Anthropic has no per-request retention switch either; retention is set by
+  // the account's agreement. The body carries only the model, the turns, the
+  // system prompt and the generation settings - no `metadata.user_id`, which is
+  // the one optional identifier this API would otherwise accept.
   const body: Record<string, any> = {
     model: req.model,
     max_tokens: req.maxTokens,

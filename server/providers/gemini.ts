@@ -99,6 +99,10 @@ export function toGeminiContents(messages: ChatMessage[]): any[] {
 }
 
 function buildBody(req: ProviderChatRequest): Record<string, any> {
+  // Gemini's API has no per-request retention switch: whether a prompt is kept or
+  // used for training is decided by the account and tier, not by the body. The
+  // request therefore carries nothing beyond the model, the turns and the
+  // generation settings - no user id, no labels, no metadata.
   const body: Record<string, any> = {
     contents: toGeminiContents(req.messages),
     generationConfig: {

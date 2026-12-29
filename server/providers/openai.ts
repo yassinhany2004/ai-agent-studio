@@ -3,6 +3,7 @@ import { computeUsage } from '../../shared/tokens';
 import { ProviderError, errorFromResponse, truncateDetail } from './errors';
 import { parseSSE } from './sse';
 import {
+  supportsStoreFlag,
   type ChatResult,
   type ProviderAdapter,
   type ProviderChatRequest,
@@ -61,7 +62,12 @@ export function toOpenAIMessages(system: string, messages: ChatMessage[]): any[]
   return out;
 }
 
-function buildBody(req: ProviderChatRequest, stream: boolean, includeStreamOptions: boolean): Record<string, any> {
+function buildBody(
+  req: ProviderChatRequest,
+  stream: boolean,
+  includeStreamOptions: boolean,
+  storeFlag: boolean,
+): Record<string, any> {
   const body: Record<string, any> = {
     model: req.model,
     messages: toOpenAIMessages(req.system, req.messages),
@@ -69,6 +75,9 @@ function buildBody(req: ProviderChatRequest, stream: boolean, includeStreamOptio
     temperature: req.temperature,
     max_tokens: req.maxTokens,
   };
+  // Ask OpenAI not to keep a copy of the request for its own use. Nothing else
+  // is added: no user id, no metadata, no trace headers.
+  if (storeFlag) body.store = false;
   if (typeof req.topP === 'number' && Number.isFinite(req.topP)) body.top_p = req.topP;
   if (req.tools?.length) {
     body.tools = req.tools.map((t) => ({
@@ -149,7 +158,7 @@ export class OpenAIAdapter implements ProviderAdapter {
   }
 
   async chat(cfg: ProviderConfig, req: ProviderChatRequest): Promise<ChatResult> {
-    const body = buildBody(req, false, false);
+    const body = buildBody(req, false, false, supportsStoreFlag(cfg));
     const res = await providerFetch(joinUrl(cfg.baseUrl, 'chat/completions'), {
       method: 'POST',
       headers: authHeaders(cfg),
@@ -168,7 +177,7 @@ export class OpenAIAdapter implements ProviderAdapter {
     const url = joinUrl(cfg.baseUrl, 'chat/completions');
     let res = await providerFetch(
       url,
-      { method: 'POST', headers: { ...authHeaders(cfg), Accept: 'text/event-stream' }, body: JSON.stringify(buildBody(req, true, true)), signal: req.signal, apiKey: cfg.apiKey },
+      { method: 'POST', headers: { ...authHeaders(cfg), Accept: 'text/event-stream' }, body: JSON.stringify(buildBody(req, true, true, supportsStoreFlag(cfg))), signal: req.signal, apiKey: cfg.apiKey },
       180_000,
     );
     if (!res.ok) {
@@ -177,7 +186,7 @@ export class OpenAIAdapter implements ProviderAdapter {
       if (res.status === 400 && /stream_options|include_usage/i.test(err.detail || err.message)) {
         res = await providerFetch(
           url,
-          { method: 'POST', headers: { ...authHeaders(cfg), Accept: 'text/event-stream' }, body: JSON.stringify(buildBody(req, true, false)), signal: req.signal, apiKey: cfg.apiKey },
+          { method: 'POST', headers: { ...authHeaders(cfg), Accept: 'text/event-stream' }, body: JSON.stringify(buildBody(req, true, false, supportsStoreFlag(cfg))), signal: req.signal, apiKey: cfg.apiKey },
           180_000,
         );
         if (!res.ok) err = await readErrorBody(res, cfg.apiKey);

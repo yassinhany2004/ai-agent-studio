@@ -179,6 +179,7 @@ export interface SessionPublic {
   providerId: string | null;
   modelId: string | null;
   workspaceDir: string;
+  deviceId?: string | null;
   tokenBudget: number;
   memory: string;
   compactedCount: number;

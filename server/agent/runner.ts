@@ -52,6 +52,12 @@ export interface RunOptions {
    * The run is otherwise a normal run: same loop, same tools, same event stream.
    */
   subAgent?: SubAgentRunSpec;
+  /**
+   * Set when this run is one step of an autonomous run. The agent is working
+   * without the user watching, so tools that reach another person or spend
+   * money still stop and ask, whatever the account's auto-approve switch says.
+   */
+  autonomy?: boolean;
 }
 
 /** What a sub-agent run is told about its slice of the parent's task. */
@@ -103,6 +109,15 @@ export interface AgentRunnerDeps {
  */
 const FREE_TIER_CHAR_LIMIT = 16000;
 const FREE_TIER_MARGIN = 700;
+
+/**
+ * Tool names that reach another person or spend money. In an autonomous run
+ * these always pause for an approval, because nobody is watching the chat.
+ * Deliberately broad: a false positive costs one tap, a false negative sends
+ * something the user never saw.
+ */
+const RISKY_TOOL_NAME =
+  /(^|[^a-z])(send|mail|email|sms|message|dm|post|tweet|publish|pay|payment|purchase|buy|order|book|checkout|transfer|invite|share|delete|remove|destroy|drop|publish)([^a-z]|$)/i;
 
 function trimForFreeTier(
   system: string,
@@ -1278,14 +1293,18 @@ export class AgentRunner {
       const ov = session.permissionsOverride?.[effectiveKind];
       permission = ov === 'allow' || ov === 'deny' ? ov : basePerm;
     }
-    let needsApproval = permission !== 'deny' && (alwaysAsk || permission === 'ask');
+    // Autonomous runs work unattended, so a tool that reaches another person or
+    // spends money still stops and asks even when the account has auto-approve
+    // on. Everything else the agent may do on its own.
+    const autonomyRisky = !!run.options.autonomy && (effectiveKind === 'destructive' || RISKY_TOOL_NAME.test(call.name));
+    let needsApproval = permission !== 'deny' && (alwaysAsk || permission === 'ask' || autonomyRisky);
     if (needsApproval) {
       // Per-account switch: when the owner turned approvals off, the agent runs
       // the tool immediately. Account isolation is unaffected - it is enforced
       // by the workspace directory and by the owner filter on every query.
       const ownerId = session.ownerId || null;
       const auto = ownerId ? await db.getUserSetting(ownerId, 'auto_approve_tools') : await db.getSetting('auto_approve_tools');
-      if (auto === 'true') needsApproval = false;
+      if (auto === 'true' && !run.options.autonomy) needsApproval = false;
     }
 
     try {

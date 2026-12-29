@@ -44,6 +44,8 @@ import { estimateMessageTokens } from '../shared/tokens';
 import { clampNumber } from '../shared/tokens';
 import { MAX_SYSTEM_PROMPT_CHARS } from '../shared/constants';
 import { AuthService } from './accounts';
+import { AdminService } from './admin/service';
+import { mountAdminRoutes } from './admin/routes';
 import { GameService, planScreenPilot } from './games/service';
 import type {
   AboutInfo,
@@ -289,7 +291,16 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   scheduleTicker.start();
   setInterval(() => browser.sweep(), 60_000).unref?.();
   const games = new GameService({ db, providers });
-  const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });
+  // The admin surface owns its own sign-in, its own routes and its own tables.
+  // It is created before the account service so every sign-in can be recorded
+  // in the admin log from the first request.
+  const admin = new AdminService(db, config.dataDir);
+  await admin.migrate();
+  const auth = new AuthService(db, {
+    accessCode: config.accessCode,
+    secureCookies: config.nodeEnv === 'production',
+    audit: (kind, entry) => admin.log(kind, entry),
+  });
   const support = new SupportService(db);
   await support.migrate();
   await devices.migrate();
@@ -315,6 +326,20 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // HTTPS only, HSTS, CSP, no-store on API responses. See server/privacy.ts.
   app.use(transportSecurity(config));
   app.use(express.json({ limit: '30mb' }));
+
+  // ---- Admin surface ---------------------------------------------------------
+  // Mounted above the studio's account wall: /api/admin has its own cookie and
+  // its own gate, and /admin serves a separate page. A normal account session
+  // gets 403 here, from the server, not a hidden menu item.
+  mountAdminRoutes(app, {
+    admin,
+    db,
+    terminal,
+    runner,
+    distDir: config.distDir,
+    dataDir: config.dataDir,
+    appVersion: config.appVersion,
+  });
 
   // ---- Pairing a browser to one chat: the web companion ----------------------
   // Registered here, above the /api account wall, because a phone or another
@@ -548,6 +573,32 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Everything below /api (except the public routes above) needs a signed-in
   // account, or the legacy access code while it is still configured.
   app.use('/api', auth.middleware());
+
+  // Per-account daily budget. Only the requests that do work are metered - a
+  // chat turn and a terminal command - so a page that polls does not spend it.
+  // The owner is never metered: locking the operator out of his own studio is
+  // the one thing an admin panel must not do.
+  const METERED = [/^\/api\/sessions\/[^/]+\/messages$/, /^\/api\/sessions\/[^/]+\/runs$/, /^\/api\/terminal\/run$/];
+  app.use('/api', ah(async (req, res, next) => {
+    const userId = req.auth?.userId;
+    if (!userId || req.auth?.user?.isOwner) return next();
+    // Inside a mounted middleware req.path is relative to /api, so the match
+    // runs against the original URL instead.
+    const fullPath = req.originalUrl.split('?')[0];
+    const metered = req.method === 'POST' && METERED.some((re) => re.test(fullPath));
+    if (!metered) return next();
+    const limits = await admin.limitsFor(userId);
+    const used = admin.noteRequest(userId);
+    if (limits.requestsPerDay > 0 && used > limits.requestsPerDay) {
+      throw new HttpError(
+        429,
+        'DAILY_REQUEST_LIMIT',
+        `Daily request limit reached (${limits.requestsPerDay}).`,
+        `وصلت لحد الطلبات اليومي (${limits.requestsPerDay}). جرّب بكرة أو كلّم الإدارة.`,
+      );
+    }
+    next();
+  }));
 
   mountAutonomyRoutes(app, autonomy);
 
@@ -1576,12 +1627,29 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // ---- Terminal sessions -------------------------------------------------
   const termOwner = (req: Request): string | null => req.auth?.userId ?? null;
 
+  /**
+   * Admin limits reach the terminal here: a closed terminal, or a workspace past
+   * its disk quota, is refused at the route, not hidden in the UI.
+   */
+  async function assertTerminalAllowed(req: Request): Promise<string | null> {
+    const owner = termOwner(req);
+    if (!owner || req.auth?.user?.isOwner) return owner;
+    const limits = await admin.limitsFor(owner);
+    if (!limits.terminalAllowed) {
+      throw new HttpError(403, 'TERMINAL_DISABLED', 'The terminal is turned off for this account.', 'الطرفية مقفولة على الحساب ده من الإدارة.');
+    }
+    if (limits.diskMb > 0 && (await admin.workspaceBytes(owner)) > limits.diskMb * 1024 * 1024) {
+      throw new HttpError(413, 'DISK_LIMIT', `This workspace is over its ${limits.diskMb} MB quota.`, `مساحة الشغل عدّت الحد (${limits.diskMb} ميجا).`);
+    }
+    return owner;
+  }
+
   app.post(
     '/api/terminal/open',
     ah(async (req, res) => {
       const sessionId = String(req.body?.sessionId ?? '');
       if (!sessionId) throw badRequest('sessionId is required.', 'VALIDATION_ERROR');
-      const owner = termOwner(req);
+      const owner = await assertTerminalAllowed(req);
       const ws = terminal.workspaceFor(owner, sessionId);
       // Put back any stored harness credentials before the shell starts.
       await terminalCreds.restore(owner, path.join(ws, '.home'));
@@ -1597,13 +1665,13 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.json(terminal.list().filter((s) => (owner ? s.ownerId === owner : true)));
   });
 
-  app.get('/api/terminal/stream', (req, res) => {
-    const owner = termOwner(req);
+  app.get('/api/terminal/stream', ah(async (req, res) => {
     const sessionId = String(req.query.sessionId ?? '');
     if (!sessionId) {
       res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'sessionId is required.' } });
       return;
     }
+    const owner = await assertTerminalAllowed(req);
     const info = terminal.open(owner, sessionId);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -1630,7 +1698,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       clearInterval(keepAlive);
       unsubscribe();
     });
-  });
+  }));
 
   app.post(
     '/api/terminal/input',
@@ -1638,7 +1706,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const sessionId = String(req.body?.sessionId ?? '');
       const data = String(req.body?.data ?? '');
       if (!sessionId || !data) throw badRequest('sessionId and data are required.', 'VALIDATION_ERROR');
-      const info = terminal.open(termOwner(req), sessionId);
+      const info = terminal.open(await assertTerminalAllowed(req), sessionId);
       terminal.write(info.key, data);
       res.json({ ok: true });
     }),
@@ -1667,8 +1735,17 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
           // Unknown or foreign agent: fall back to the normal gate.
         }
       }
-      const info = terminal.open(termOwner(req), sessionId);
+      const runOwner = await assertTerminalAllowed(req);
+      const info = terminal.open(runOwner, sessionId);
       const verdict = terminal.submit(info.key, command, approved);
+      // The admin log keeps every command an account ran, who ran it and
+      // whether the approval gate let it through. The text is redacted by the
+      // log itself, so a pasted key never lands in the panel.
+      admin.log('terminal', {
+        userId: runOwner,
+        detail: command,
+        meta: { sessionId, approved, accepted: verdict.accepted, needsApproval: verdict.needsApproval },
+      });
       // A device-code login finishes asynchronously: snapshot the token files
       // a little after the command so a restart does not force a new login.
       const owner = termOwner(req);
@@ -3275,7 +3352,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     });
   }
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) {
       try {
         res.end();
@@ -3310,6 +3387,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     if (status >= 500) {
       // Internal details stay in the server log; never include request bodies or keys.
       logEvent('error', 'api', err);
+      admin.log('error', {
+        userId: req.auth?.userId ?? null,
+        detail: `${req.method} ${req.path}: ${(err as Error)?.message || String(err)}`,
+        meta: { status },
+      });
     }
     res.status(status).json(body);
   });

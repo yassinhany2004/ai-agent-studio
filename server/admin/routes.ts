@@ -1,0 +1,375 @@
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AdminLimits, AdminService } from './service';
+import { isSecureRequest } from '../privacy';
+import type { StudioDB, UserRow } from '../db';
+import type { TerminalService } from '../terminal/service';
+import type { AgentRunner } from '../agent/runner';
+
+/**
+ * Admin routes.
+ *
+ * Mounted above the studio's account wall on purpose: this surface has its own
+ * sign-in, its own cookie and its own gate. Nothing under /api/admin is
+ * reachable with an ordinary account session - the gate resolves the admin
+ * cookie and then re-checks that the account still owns the studio, so revoking
+ * ownership revokes the panel.
+ */
+
+export interface AdminDeps {
+  admin: AdminService;
+  db: StudioDB;
+  terminal: TerminalService;
+  runner: AgentRunner;
+  distDir: string;
+  dataDir: string;
+  appVersion: string;
+}
+
+interface AdminRequest extends Request {
+  adminUser?: UserRow;
+}
+
+const LOGIN_MAX_FAILURES = 6;
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+
+function pageFile(deps: AdminDeps, name: string): string | null {
+  const candidates = [path.join(deps.distDir, 'admin', name), path.join(process.cwd(), 'public', 'admin', name)];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
+  const { admin, db, terminal, runner } = deps;
+  const failures = new Map<string, { count: number; resetAt: number }>();
+
+  const gate = async (req: AdminRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = await admin.resolve(req);
+      if (!user) {
+        // A signed-in non-admin gets a refusal, not a sign-in form: the server
+        // is saying no, not offering a different door.
+        const account = await admin.appAccount(req);
+        if (account) {
+          res.status(403).json({
+            error: {
+              code: 'ADMIN_FORBIDDEN',
+              message: 'This area belongs to the studio owner.',
+              messageAr: 'اللوحة دي للمالك بس. حسابك مش حساب إدارة.',
+            },
+          });
+          return;
+        }
+        res.status(401).json({
+          error: {
+            code: 'ADMIN_AUTH_REQUIRED',
+            message: 'Sign in with the owner account.',
+            messageAr: 'سجّل الدخول بحساب المالك.',
+          },
+        });
+        return;
+      }
+      req.adminUser = user;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  /** Mutations need the custom header too: a cross-site form cannot set it. */
+  const mutationGuard = (req: Request, res: Response, next: NextFunction): void => {
+    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    if (String(req.headers['x-admin-request'] || '') !== '1') {
+      res.status(400).json({
+        error: { code: 'ADMIN_BAD_REQUEST', message: 'Missing the admin request header.', messageAr: 'الطلب ناقص ترويسة الإدارة.' },
+      });
+      return;
+    }
+    const origin = String(req.headers.origin || '');
+    if (origin) {
+      try {
+        const host = new URL(origin).host;
+        const self = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+        if (host && self && host !== self) {
+          res.status(403).json({
+            error: { code: 'ADMIN_CROSS_ORIGIN', message: 'Cross-origin admin request refused.', messageAr: 'طلب إدارة من أصل تاني اترفض.' },
+          });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: { code: 'ADMIN_CROSS_ORIGIN', message: 'Bad origin.', messageAr: 'أصل الطلب غير صالح.' } });
+        return;
+      }
+    }
+    next();
+  };
+
+  const router = express.Router();
+  router.use(mutationGuard);
+
+  // ---- Session ------------------------------------------------------------
+
+  router.post('/session', async (req: Request, res: Response) => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const now = Date.now();
+    const bucket = failures.get(ip);
+    if (bucket && bucket.resetAt > now && bucket.count >= LOGIN_MAX_FAILURES) {
+      const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfter));
+      res.status(429).json({
+        error: { code: 'ADMIN_TOO_MANY_ATTEMPTS', message: 'Too many attempts. Wait a few minutes.', messageAr: 'محاولات كتير. استنى دقايق وحاول تاني.' },
+      });
+      return;
+    }
+    const result = await admin.login(String(req.body?.email || ''), String(req.body?.password || ''));
+    if ('error' in result) {
+      failures.set(ip, bucket && bucket.resetAt > now ? { ...bucket, count: bucket.count + 1 } : { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+      admin.log('signin_failed', { detail: `admin sign-in failed for ${String(req.body?.email || '').slice(0, 120)}`, meta: { surface: 'admin', reason: result.error } });
+      res.status(401).json({
+        error: {
+          code: result.error === 'not_admin' ? 'ADMIN_FORBIDDEN' : 'ADMIN_BAD_CREDENTIALS',
+          message: result.error === 'not_admin' ? 'That account is not the studio owner.' : 'Wrong email or password.',
+          messageAr: result.error === 'not_admin' ? 'الحساب ده مش حساب المالك.' : 'البريد أو كلمة المرور غلط.',
+        },
+      });
+      return;
+    }
+    failures.delete(ip);
+    admin.setCookie(res, result.token, isSecureRequest(req));
+    admin.log('signin', { userId: result.user.id, actorId: result.user.id, detail: 'admin sign-in', meta: { surface: 'admin' } });
+    res.json({ user: { id: result.user.id, email: result.user.email, name: result.user.name } });
+  });
+
+  router.get('/session', gate, (req: AdminRequest, res: Response) => {
+    const user = req.adminUser!;
+    res.json({ user: { id: user.id, email: user.email, name: user.name }, version: deps.appVersion });
+  });
+
+  router.delete('/session', gate, async (req: AdminRequest, res: Response) => {
+    await admin.logout(req);
+    res.setHeader('Set-Cookie', admin.clearCookie(isSecureRequest(req)));
+    res.json({ ok: true });
+  });
+
+  // ---- Overview -----------------------------------------------------------
+
+  router.get('/overview', gate, async (_req: AdminRequest, res: Response) => {
+    const todayStart = Date.now() - 86_400_000;
+    const weekStart = Date.now() - 7 * 86_400_000;
+    const all = await db.summarize();
+    const today = await db.summarize('WHERE created_at >= ?', [todayStart]);
+    const week = await db.summarize('WHERE created_at >= ?', [weekStart]);
+
+    const counts = async (sql: string, params: any[] = []): Promise<number> => {
+      const row = (await db.sql.prepare(sql).get(...params)) as any;
+      return Number(row?.n || 0);
+    };
+
+    const users = await admin.userStats();
+    const activeToday = users.filter((u) => u.lastSeen && u.lastSeen >= todayStart).length;
+    const terminals = terminal.list();
+    const runs = runner.activeRuns();
+
+    let dataBytes = 0;
+    for (const user of users) dataBytes += user.bytes;
+
+    res.json({
+      users: users.length,
+      activeToday,
+      chats: await counts('SELECT COUNT(*) AS n FROM sessions'),
+      messages: await counts('SELECT COUNT(*) AS n FROM messages'),
+      providers: await counts('SELECT COUNT(*) AS n FROM providers'),
+      models: await counts('SELECT COUNT(*) AS n FROM models'),
+      openTerminals: terminals.length,
+      activeRuns: runs.length,
+      tokensToday: today.totalTokens,
+      costToday: today.cost,
+      tokensWeek: week.totalTokens,
+      costWeek: week.cost,
+      tokensAll: all.totalTokens,
+      costAll: all.cost,
+      requestsToday: today.requests,
+      dataBytes,
+      dataDir: deps.dataDir,
+      store: db.storeLabel,
+      version: deps.appVersion,
+      node: process.version,
+      uptimeSeconds: Math.round(process.uptime()),
+      memory: { rss: process.memoryUsage().rss, heapUsed: process.memoryUsage().heapUsed },
+    });
+  });
+
+  // ---- Users --------------------------------------------------------------
+
+  router.get('/users', gate, async (_req: AdminRequest, res: Response) => {
+    res.json({ users: await admin.userStats() });
+  });
+
+  router.post('/users/:id/signout', gate, async (req: AdminRequest, res: Response) => {
+    const target = String(req.params.id || '');
+    const user = await db.getUserById(target);
+    if (!user) {
+      res.status(404).json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.', messageAr: 'الحساب مش موجود.' } });
+      return;
+    }
+    const revoked = await admin.revokeSessions(target);
+    admin.log('admin', {
+      userId: target,
+      actorId: req.adminUser!.id,
+      detail: `sessions revoked for ${user.email} (${revoked} device session(s))`,
+    });
+    res.json({ ok: true, revoked });
+  });
+
+  // ---- Usage and cost -----------------------------------------------------
+
+  router.get('/usage', gate, async (req: AdminRequest, res: Response) => {
+    const days = Number(req.query.days || 14);
+    res.json(await admin.usage(Number.isFinite(days) ? days : 14));
+  });
+
+  // ---- Sessions and terminals --------------------------------------------
+
+  router.get('/sessions', gate, async (_req: AdminRequest, res: Response) => {
+    const emails = new Map<string, string>();
+    for (const user of await db.listUsers()) emails.set(user.id, user.email);
+    const terminals = terminal.list().map((info) => ({
+      key: info.key,
+      userId: info.ownerId,
+      email: info.ownerId ? emails.get(info.ownerId) || info.ownerId : 'shared',
+      sessionId: info.sessionId,
+      cwd: info.cwd,
+      alive: info.alive,
+      startedAt: info.startedAt,
+      lastActivity: info.lastActivity,
+    }));
+    const runs: any[] = [];
+    for (const run of runner.activeRuns()) {
+      const session = await db.getSession(run.sessionId);
+      runs.push({
+        sessionId: run.sessionId,
+        runId: run.runId,
+        startedAt: run.startedAt,
+        title: session?.title || run.sessionId,
+        userId: session?.ownerId || null,
+        email: session?.ownerId ? emails.get(session.ownerId) || session.ownerId : 'shared',
+      });
+    }
+    res.json({ terminals, runs });
+  });
+
+  router.post('/sessions/terminal/kill', gate, async (req: AdminRequest, res: Response) => {
+    const key = String(req.body?.key || '');
+    const info = terminal.info(key);
+    if (!info) {
+      res.status(404).json({ error: { code: 'TERMINAL_NOT_FOUND', message: 'That terminal is not open.', messageAr: 'الطرفية دي مش مفتوحة.' } });
+      return;
+    }
+    terminal.close(key);
+    const gone = !terminal.info(key);
+    admin.log('admin', {
+      userId: info.ownerId,
+      actorId: req.adminUser!.id,
+      detail: `terminal killed: ${key}`,
+      meta: { stopped: gone },
+    });
+    res.json({ ok: gone, key });
+  });
+
+  router.post('/sessions/run/stop', gate, async (req: AdminRequest, res: Response) => {
+    const sessionId = String(req.body?.sessionId || '');
+    const session = await db.getSession(sessionId);
+    if (!session) {
+      res.status(404).json({ error: { code: 'SESSION_NOT_FOUND', message: 'Chat not found.', messageAr: 'المحادثة مش موجودة.' } });
+      return;
+    }
+    const stopped = runner.stop(sessionId);
+    admin.log('admin', {
+      userId: session.ownerId || null,
+      actorId: req.adminUser!.id,
+      detail: `agent run stopped in ${session.title || sessionId}`,
+      meta: { stopped },
+    });
+    res.json({ ok: stopped });
+  });
+
+  // ---- Limits -------------------------------------------------------------
+
+  router.get('/limits', gate, async (_req: AdminRequest, res: Response) => {
+    const users = await db.listUsers();
+    const out = [];
+    for (const user of users) {
+      out.push({ id: user.id, email: user.email, name: user.name, isOwner: !!user.is_owner, limits: await admin.limitsFor(user.id) });
+    }
+    res.json({ users: out });
+  });
+
+  router.put('/limits/:userId', gate, async (req: AdminRequest, res: Response) => {
+    const userId = String(req.params.userId || '');
+    const user = await db.getUserById(userId);
+    if (!user) {
+      res.status(404).json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.', messageAr: 'الحساب مش موجود.' } });
+      return;
+    }
+    const body = req.body || {};
+    const patch: Partial<AdminLimits> = {};
+    if (body.cpuMsPerDay !== undefined) patch.cpuMsPerDay = Number(body.cpuMsPerDay);
+    if (body.memoryMb !== undefined) patch.memoryMb = Number(body.memoryMb);
+    if (body.diskMb !== undefined) patch.diskMb = Number(body.diskMb);
+    if (body.requestsPerDay !== undefined) patch.requestsPerDay = Number(body.requestsPerDay);
+    if (body.terminalAllowed !== undefined) patch.terminalAllowed = !!body.terminalAllowed;
+    const limits = await admin.setLimits(userId, patch, req.adminUser!.id);
+    res.json({ limits });
+  });
+
+  // ---- Logs ---------------------------------------------------------------
+
+  router.get('/logs', gate, async (req: AdminRequest, res: Response) => {
+    const logs = await admin.logs({
+      kind: req.query.kind ? String(req.query.kind) : undefined,
+      userId: req.query.userId ? String(req.query.userId) : undefined,
+      q: req.query.q ? String(req.query.q) : undefined,
+      limit: Number(req.query.limit || 200),
+    });
+    res.json({ logs, kinds: await admin.logKinds() });
+  });
+
+  app.use('/api/admin', router);
+
+  // ---- Pages --------------------------------------------------------------
+
+  const sendPage = (res: Response, name: string, status = 200): void => {
+    const file = pageFile(deps, name);
+    if (!file) {
+      res.status(status).type('text/plain').send('Admin panel assets are missing from this build.');
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(status).type('text/html').sendFile(file);
+  };
+
+  const page = async (req: AdminRequest, res: Response): Promise<void> => {
+    const adminUser = await admin.resolve(req);
+    if (adminUser) {
+      sendPage(res, 'app.html');
+      return;
+    }
+    const account = await admin.appAccount(req);
+    if (account) {
+      sendPage(res, 'denied.html', 403);
+      return;
+    }
+    sendPage(res, 'login.html');
+  };
+
+  app.get('/admin', (req, res, next) => {
+    void page(req as AdminRequest, res).catch(next);
+  });
+  app.get('/admin/*', (req, res, next) => {
+    if (req.path.includes('.')) return next();
+    void page(req as AdminRequest, res).catch(next);
+  });
+}

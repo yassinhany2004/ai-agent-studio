@@ -107,18 +107,22 @@ declare module 'express-serve-static-core' {
 export interface AuthOptions {
   accessCode?: string;
   secureCookies?: boolean;
+  /** Audit sink: the admin panel records sign-ins and failed attempts. */
+  audit?: (kind: 'signin' | 'signin_failed', entry: { userId?: string | null; detail: string; meta?: Record<string, unknown> }) => void;
 }
 
 export class AuthService {
   private readonly db: StudioDB;
   private readonly accessCode: string;
   private readonly secureCookies: boolean;
+  private readonly audit?: AuthOptions['audit'];
   private readonly failures = new Map<string, { count: number; resetAt: number }>();
 
   constructor(db: StudioDB, options: AuthOptions = {}) {
     this.db = db;
     this.accessCode = String(options.accessCode || '').trim();
     this.secureCookies = !!options.secureCookies;
+    this.audit = options.audit;
   }
 
   get accessCodeEnabled(): boolean {
@@ -309,6 +313,11 @@ export class AuthService {
     await this.db.ensureDefaultProject(user.id);
 
     await this.startSession(user, req, res);
+    this.audit?.('signin', {
+      userId: user.id,
+      detail: `account created: ${email}`,
+      meta: { firstAccount: firstUser, ip: this.clientKey(req) },
+    });
     res.status(201).json({ ok: true, status: await this.statusFor(user), user: publicUser(user) });
   }
 
@@ -327,10 +336,12 @@ export class AuthService {
       if (safeEqual(code, this.accessCode)) {
         this.failures.delete(key);
         this.issueLegacyCookie(res);
+        this.audit?.('signin', { userId: null, detail: 'sign-in with the shared access code', meta: { ip: key } });
         res.json({ ok: true, status: await this.status(req) });
         return;
       }
       this.noteFailure(key);
+      this.audit?.('signin_failed', { userId: null, detail: 'wrong access code', meta: { ip: key } });
       res.status(401).json({ error: { code: 'INVALID_ACCESS_CODE', message: 'Incorrect access code.', messageAr: 'رمز الدخول غير صحيح.' } });
       return;
     }
@@ -340,11 +351,13 @@ export class AuthService {
     const user = email ? await this.db.getUserByEmail(email) : null;
     if (!user || !verifyPassword(password, user.password_hash)) {
       this.noteFailure(key);
+      this.audit?.('signin_failed', { userId: user?.id ?? null, detail: `wrong credentials for ${email || '(empty)'}`, meta: { ip: key } });
       res.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Wrong email or password.', messageAr: 'البريد أو كلمة المرور غير صحيحة.' } });
       return;
     }
     this.failures.delete(key);
     await this.startSession(user, req, res);
+    this.audit?.('signin', { userId: user.id, detail: `sign-in: ${email}`, meta: { ip: key } });
     res.json({ ok: true, status: await this.statusFor(user), user: publicUser(user) });
   }
 

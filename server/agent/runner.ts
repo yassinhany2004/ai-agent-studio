@@ -286,6 +286,15 @@ export class AgentRunner {
     return this.active.size;
   }
 
+  /** What the admin panel shows for "running now", without exposing run internals. */
+  activeRuns(): { sessionId: string; runId: string; startedAt: number }[] {
+    return [...this.active.values()].map((run) => ({
+      sessionId: run.sessionId,
+      runId: run.runId,
+      startedAt: run.startedAt,
+    }));
+  }
+
   async getPendingApprovals(sessionId: string): Promise<PendingApproval[]> {
     const run = this.active.get(sessionId);
     if (!run) return [];

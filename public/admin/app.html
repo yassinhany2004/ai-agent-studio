@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="dark" data-palette="onyx">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0a0b" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>لوحة الإدارة · AI Agent Studio</title>
+    <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+    <link rel="stylesheet" href="/admin/admin.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="side">
+        <div class="brand">
+          <div class="brand-mark">إ</div>
+          <div class="brand-text">
+            <strong>لوحة الإدارة</strong>
+            <span>AI Agent Studio</span>
+          </div>
+        </div>
+
+        <nav class="nav" id="nav">
+          <button data-tab="overview" class="active">نظرة عامة</button>
+          <button data-tab="users">المستخدمون <span class="count" id="count-users"></span></button>
+          <button data-tab="usage">الاستخدام والتكلفة</button>
+          <button data-tab="sessions">الجلسات والطرفيات <span class="count" id="count-sessions"></span></button>
+          <button data-tab="limits">الحدود</button>
+          <button data-tab="logs">السجلات</button>
+        </nav>
+
+        <div class="side-foot">
+          <div class="who" id="who">…</div>
+          <div class="row">
+            <button class="btn small" id="refresh">تحديث</button>
+            <button class="btn small danger" id="logout">خروج</button>
+          </div>
+          <div id="build"></div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div>
+            <h1 id="page-title">نظرة عامة</h1>
+            <div class="sub" id="page-sub">حالة الاستوديو الآن</div>
+          </div>
+          <div class="topbar-actions">
+            <span class="badge ok" id="live-badge">متصل</span>
+            <span class="muted" id="updated-at"></span>
+          </div>
+        </div>
+
+        <!-- Overview ------------------------------------------------------ -->
+        <section class="panel active" id="panel-overview">
+          <div class="grid kpi" id="kpis"></div>
+
+          <div class="section">
+            <div class="section-head">
+              <h2>الاستهلاك آخر ١٤ يوم</h2>
+              <div class="note">التكلفة بالدولار، من سجل الاستخدام</div>
+            </div>
+            <div class="card">
+              <div class="bars" id="spark"></div>
+              <div class="bar-axis" id="spark-axis"></div>
+            </div>
+          </div>
+
+          <div class="section grid two">
+            <div class="card">
+              <div class="section-head" style="padding: 14px 16px 0; margin-bottom: 0">
+                <h2>أكثر المستخدمين استهلاكًا</h2>
+              </div>
+              <div id="top-users"></div>
+            </div>
+            <div class="card">
+              <div class="section-head" style="padding: 14px 16px 0; margin-bottom: 0">
+                <h2>تكلفة المزودين</h2>
+              </div>
+              <div id="top-providers"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Users --------------------------------------------------------- -->
+        <section class="panel" id="panel-users">
+          <div class="row" style="margin-bottom: 12px">
+            <input id="user-search" placeholder="بحث بالبريد أو الاسم" style="flex: 1; min-width: 220px" />
+            <span class="muted" id="users-note"></span>
+          </div>
+          <div class="card" id="users-table"></div>
+        </section>
+
+        <!-- Usage --------------------------------------------------------- -->
+        <section class="panel" id="panel-usage">
+          <div class="row" style="margin-bottom: 12px">
+            <label class="field" style="max-width: 180px">
+              المدة
+              <select id="usage-days">
+                <option value="7">٧ أيام</option>
+                <option value="14" selected>١٤ يوم</option>
+                <option value="30">٣٠ يوم</option>
+                <option value="90">٩٠ يوم</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid kpi" id="usage-kpis"></div>
+
+          <div class="section">
+            <div class="section-head"><h2>يوم بيوم</h2></div>
+            <div class="card" id="usage-days-table"></div>
+          </div>
+
+          <div class="section grid two">
+            <div class="card" id="usage-users-table"></div>
+            <div class="card" id="usage-providers-table"></div>
+          </div>
+
+          <div class="section">
+            <div class="section-head"><h2>الموديلات والغرض</h2></div>
+            <div class="card" id="usage-models-table"></div>
+          </div>
+        </section>
+
+        <!-- Sessions ----------------------------------------------------- -->
+        <section class="panel" id="panel-sessions">
+          <div class="section-head">
+            <h2>الطرفيات المفتوحة</h2>
+            <div class="note">القتل بيقفل العملية نفسها على السيرفر، مش الشاشة بس</div>
+          </div>
+          <div class="card" id="terminals-table"></div>
+
+          <div class="section">
+            <div class="section-head">
+              <h2>وكلاء شغالين الآن</h2>
+              <div class="note">الإيقاف بيوقف التشغيل عند أقرب خطوة</div>
+            </div>
+            <div class="card" id="runs-table"></div>
+          </div>
+        </section>
+
+        <!-- Limits ------------------------------------------------------- -->
+        <section class="panel" id="panel-limits">
+          <div class="section-head">
+            <h2>حدود كل حساب</h2>
+            <div class="note">صفر = بدون حد. الحدود بتتنفّذ على السيرفر</div>
+          </div>
+          <div class="card" id="limits-table"></div>
+        </section>
+
+        <!-- Logs --------------------------------------------------------- -->
+        <section class="panel" id="panel-logs">
+          <div class="row" style="margin-bottom: 12px">
+            <select id="log-kind">
+              <option value="">كل الأنواع</option>
+              <option value="signin">دخول</option>
+              <option value="signin_failed">محاولات دخول فاشلة</option>
+              <option value="terminal">أوامر الطرفية</option>
+              <option value="error">أخطاء</option>
+              <option value="admin">إجراءات الإدارة</option>
+              <option value="limit">تغييرات الحدود</option>
+            </select>
+            <select id="log-user"><option value="">كل المستخدمين</option></select>
+            <input id="log-search" placeholder="بحث في النص" style="flex: 1; min-width: 180px" />
+            <button class="btn small" id="log-apply">تطبيق</button>
+          </div>
+          <div class="card" id="logs-table"></div>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast"></div>
+    <script src="/admin/admin.js"></script>
+  </body>
+</html>

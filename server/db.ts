@@ -732,7 +732,7 @@ export class StudioDB {
         patch.providerId !== undefined ? patch.providerId : cur.provider_id,
         patch.modelId !== undefined ? patch.modelId : cur.model_id,
         patch.workspaceDir ?? cur.workspace_dir,
-        patch.deviceId !== undefined ? patch.deviceId : ((cur as any).deviceId ?? null),
+        patch.deviceId !== undefined ? patch.deviceId : (cur.device_id ?? null),
         patch.tokenBudget ?? cur.token_budget,
         patch.memory ?? cur.memory,
         patch.compactedCount ?? cur.compacted_count,

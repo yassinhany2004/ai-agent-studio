@@ -121,7 +121,7 @@ function listOutput(root: string, dirAbs: string, recursive: boolean, maxDepth: 
 export const listFilesTool: AgentTool = {
   name: 'list_files',
   description:
-    'List files and folders inside the session workspace. Read-only. Use before reading or editing so you know what exists.',
+    'List files and folders inside the session workspace (or the paired device when this chat targets one). Read-only. Use it before reading or editing so you know what exists; use terminal_run only when you need to run something, not to look around.',
   parameters: {
     type: 'object',
     properties: {
@@ -154,7 +154,7 @@ export const listFilesTool: AgentTool = {
 export const readFileTool: AgentTool = {
   name: 'read_file',
   description:
-    'Read a UTF-8 text file from the workspace with line numbers. Read-only. Supports start_line/end_line (1-based, max 400 lines per call).',
+    'Read a UTF-8 text file with line numbers, from the session workspace or the paired device when this chat targets one. Read-only, and the right tool for looking at a file: do not shell out with cat. Supports start_line/end_line (1-based, max 400 lines per call).',
   parameters: {
     type: 'object',
     properties: {
@@ -194,7 +194,7 @@ export const readFileTool: AgentTool = {
 export const writeFileTool: AgentTool = {
   name: 'write_file',
   description:
-    'Create a new file or overwrite an existing file in the workspace. Creating a new file is non-destructive; overwriting asks for explicit approval and shows a diff. HTML files update the Live preview.',
+    'Create or overwrite a file in the workspace (or on the paired device when this chat targets one). Creating a file is non-destructive; overwriting asks for approval and shows a diff. HTML files update the Live preview. Use edit_file for a small change to a big file.',
   parameters: {
     type: 'object',
     properties: {

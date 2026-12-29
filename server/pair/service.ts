@@ -1,0 +1,102 @@
+/**
+ * Pairing a phone to one running chat.
+ *
+ * The phone gets a short code, not an account session: opening
+ * https://<host>/p/<code> links that phone to exactly one chat, with the code
+ * expiring on its own. The code lives in memory, so a deploy or a restart drops
+ * every open pairing - which is the behaviour we want for a credential that is
+ * shown on a screen and typed on a phone.
+ *
+ * The grant carries two scopes: view (screen + activity) always, control (send
+ * taps and keys) only when the desktop asked for it.
+ */
+import crypto from 'node:crypto';
+
+export interface PairGrant {
+  code: string;
+  sessionId: string;
+  ownerId: string;
+  control: boolean;
+  createdAt: number;
+  expiresAt: number;
+  lastSeenAt: number;
+}
+
+/** No 0/O/1/I/l: a code is read off a screen and typed on a phone. */
+const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const CODE_LEN = 8;
+const DEFAULT_TTL_MS = 3 * 60 * 60_000;
+
+function makeCode(): string {
+  const bytes = crypto.randomBytes(CODE_LEN);
+  let out = '';
+  for (let i = 0; i < CODE_LEN; i++) out += ALPHABET[bytes[i] % ALPHABET.length];
+  return out;
+}
+
+export class PairService {
+  private grants = new Map<string, PairGrant>();
+  /** Failed lookups per client address, so a code cannot be guessed by brute force. */
+  private misses = new Map<string, { count: number; first: number }>();
+
+  constructor(private ttlMs: number = DEFAULT_TTL_MS) {}
+
+  create(sessionId: string, ownerId: string, control: boolean): PairGrant {
+    this.sweep();
+    // One live code per chat: a new pairing replaces the old one.
+    for (const [code, grant] of this.grants) if (grant.sessionId === sessionId) this.grants.delete(code);
+    const now = Date.now();
+    const grant: PairGrant = {
+      code: makeCode(),
+      sessionId,
+      ownerId,
+      control,
+      createdAt: now,
+      expiresAt: now + this.ttlMs,
+      lastSeenAt: now,
+    };
+    this.grants.set(grant.code, grant);
+    return grant;
+  }
+
+  /** Resolve a code, or null. Records misses per client for the rate limit. */
+  lookup(rawCode: string, clientKey: string): PairGrant | null {
+    this.sweep();
+    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const grant = this.grants.get(code);
+    if (grant) {
+      grant.lastSeenAt = Date.now();
+      this.misses.delete(clientKey);
+      return grant;
+    }
+    const now = Date.now();
+    const entry = this.misses.get(clientKey);
+    if (!entry || now - entry.first > 10 * 60_000) this.misses.set(clientKey, { count: 1, first: now });
+    else entry.count += 1;
+    return null;
+  }
+
+  blocked(clientKey: string): boolean {
+    const entry = this.misses.get(clientKey);
+    return !!entry && entry.count >= 20 && Date.now() - entry.first <= 10 * 60_000;
+  }
+
+  revoke(code: string): void {
+    this.grants.delete(String(code || '').trim().toUpperCase());
+  }
+
+  revokeSession(sessionId: string): void {
+    for (const [code, grant] of this.grants) if (grant.sessionId === sessionId) this.grants.delete(code);
+  }
+
+  listForSession(sessionId: string): PairGrant[] {
+    this.sweep();
+    return [...this.grants.values()].filter((g) => g.sessionId === sessionId);
+  }
+
+  private sweep(): void {
+    const now = Date.now();
+    for (const [code, grant] of this.grants) if (now >= grant.expiresAt) this.grants.delete(code);
+    for (const [key, entry] of this.misses) if (now - entry.first > 10 * 60_000) this.misses.delete(key);
+  }
+}

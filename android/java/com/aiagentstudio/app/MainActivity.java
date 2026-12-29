@@ -10,6 +10,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -87,6 +89,20 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
     private TextView accessState;
     private final List<TextView> navItems = new ArrayList<TextView>();
 
+    private static final int VOICE_MIC_REQUEST = 2002;
+    private static final String JS_SEND = "(function(t){var a=document.querySelector('textarea');if(!a)return 'no-input';var d=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value');d.set.call(a,t);a.dispatchEvent(new Event('input',{bubbles:true}));setTimeout(function(){var b=document.querySelector('.composer .send-btn');if(b)b.click();},180);return 'sent';})";
+    private static final String JS_LAST_REPLY = "(function(){var n=document.querySelectorAll('.assistant-bubble');if(!n.length)return '';var t=n[n.length-1].innerText||'';return t.length>900?t.slice(0,900):t;})()";
+    private View voiceView;
+    private TextView voiceStateLabel;
+    private TextView voiceHeard;
+    private TextView voiceReply;
+    private Button voiceMicButton;
+    private Button voiceHandsFreeButton;
+    private VoiceController voice;
+    private boolean voiceBusy;
+    private String lastSpokenReply = "";
+    private int replyPolls = 0;
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable frameTicker = new Runnable() {
         @Override
@@ -128,11 +144,13 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         screenView = buildScreen();
         logView = buildLog();
         settingsView = buildSettings();
+        voiceView = buildVoice();
         content.addView(webView);
         content.addView(homeView);
         content.addView(screenView);
         content.addView(logView);
         content.addView(settingsView);
+        content.addView(voiceView);
 
         root.addView(bottomNav());
         show("home");
@@ -178,6 +196,7 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         String[][] items = {
                 { "home", "الرئيسية" },
                 { "screen", "الشاشة" },
+                { "voice", "الصوت" },
                 { "log", "النشاط" },
                 { "settings", "الإعدادات" },
                 { "site", "الموقع" },
@@ -207,9 +226,10 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         homeView.setVisibility("home".equals(key) ? View.VISIBLE : View.GONE);
         screenView.setVisibility("screen".equals(key) ? View.VISIBLE : View.GONE);
         logView.setVisibility("log".equals(key) ? View.VISIBLE : View.GONE);
+        voiceView.setVisibility("voice".equals(key) ? View.VISIBLE : View.GONE);
         settingsView.setVisibility("settings".equals(key) ? View.VISIBLE : View.GONE);
         webView.setVisibility("site".equals(key) ? View.VISIBLE : View.GONE);
-        String[] order = { "home", "screen", "log", "settings", "site" };
+        String[] order = { "home", "screen", "voice", "log", "settings", "site" };
         for (int i = 0; i < navItems.size() && i < order.length; i++) {
             boolean active = order[i].equals(key);
             navItems.get(i).setTextColor(active ? ACCENT : MUTED);
@@ -218,6 +238,7 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         if ("home".equals(key)) renderLinkState(DeviceLinkService.status(), DeviceLinkService.deviceId(), DeviceLinkService.message());
         if ("settings".equals(key)) renderAccessState();
         if ("log".equals(key)) renderLog();
+        if ("voice".equals(key)) renderVoiceState("idle");
         if ("screen".equals(key)) {
             ui.removeCallbacks(frameTicker);
             ui.post(frameTicker);
@@ -304,6 +325,271 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         noteCard.addView(note);
         column.addView(noteCard);
         return scroll;
+    }
+
+
+    /* ------------------------------------------------------------------ */
+    /* Voice                                                               */
+    /* ------------------------------------------------------------------ */
+
+    private View buildVoice() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BG);
+        LinearLayout column = column();
+        scroll.addView(column);
+
+        LinearLayout head = card();
+        voiceStateLabel = label("\u062c\u0627\u0647\u0632", 15, ACCENT);
+        voiceStateLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        head.addView(voiceStateLabel);
+        TextView hint = label("\u0627\u0636\u063a\u0637 \u0648\u0627\u062a\u0643\u0644\u0645 \u0628\u0627\u0644\u0639\u0631\u0628\u064a. \u0627\u0644\u0643\u0644\u0627\u0645 \u0628\u064a\u062a\u062d\u0648\u0651\u0644 \u0646\u0635 \u0648\u0627\u0644\u0648\u0643\u064a\u0644 \u0628\u064a\u0634\u062a\u063a\u0644\u060c \u0648\u0627\u0644\u0631\u062f \u0628\u064a\u062a\u0642\u0631\u0627 \u0628\u0635\u0648\u062a. \u0644\u0648 \u0627\u062a\u0643\u0644\u0645\u062a \u0648\u0647\u0648 \u0628\u064a\u062a\u0643\u0644\u0645\u060c \u0628\u064a\u0633\u0643\u062a \u0648\u064a\u0633\u0645\u0639.", 12.5f, MUTED);
+        hint.setPadding(0, dp(6), 0, dp(12));
+        head.addView(hint);
+
+        voiceMicButton = primaryButton("\u0627\u0636\u063a\u0637 \u0648\u0627\u062a\u0643\u0644\u0645");
+        voiceMicButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startVoiceListening(false);
+            }
+        });
+        head.addView(voiceMicButton);
+
+        voiceHandsFreeButton = secondaryButton("\u0648\u0636\u0639 \u0627\u0644\u064a\u062f\u064a\u0646 \u0627\u0644\u062d\u0631\u0651\u0629");
+        LinearLayout.LayoutParams hs = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hs.topMargin = dp(8);
+        voiceHandsFreeButton.setLayoutParams(hs);
+        voiceHandsFreeButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ensureMicThen(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (voice == null) voice = new VoiceController(MainActivity.this, voiceListener);
+                        voice.toggleHandsFree();
+                        renderVoiceState(voice.isHandsFree() ? "listening" : "idle");
+                    }
+                });
+            }
+        });
+        head.addView(voiceHandsFreeButton);
+        column.addView(head);
+
+        LinearLayout heardCard = card();
+        heardCard.addView(label("\u0627\u0644\u0644\u064a \u0633\u0645\u0639\u062a\u0647", 14, FG));
+        voiceHeard = label("\u2014", 13, MUTED);
+        voiceHeard.setPadding(0, dp(6), 0, 0);
+        voiceHeard.setTextIsSelectable(true);
+        heardCard.addView(voiceHeard);
+        column.addView(heardCard);
+
+        LinearLayout replyCard = card();
+        replyCard.addView(label("\u0627\u0644\u0631\u062f \u0628\u0627\u0644\u0635\u0648\u062a", 14, FG));
+        voiceReply = label("\u2014", 13, MUTED);
+        voiceReply.setPadding(0, dp(6), 0, dp(8));
+        voiceReply.setTextIsSelectable(true);
+        replyCard.addView(voiceReply);
+        Button speakTest = secondaryButton("\u0627\u0633\u0645\u0639 \u0622\u062e\u0631 \u0631\u062f \u062a\u0627\u0646\u064a");
+        speakTest.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String text = voiceReply.getText() == null ? "" : voiceReply.getText().toString();
+                if (text.trim().isEmpty() || "\u2014".equals(text.trim())) {
+                    toast("\u0645\u0641\u064a\u0634 \u0631\u062f \u0644\u0633\u0651\u0629");
+                    return;
+                }
+                ensureVoice();
+                voice.speak(text);
+            }
+        });
+        replyCard.addView(speakTest);
+        column.addView(replyCard);
+        return scroll;
+    }
+
+    private final VoiceController.Listener voiceListener = new VoiceController.Listener() {
+        @Override
+        public void onState(final String state) {
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    renderVoiceState(state);
+                }
+            });
+        }
+
+        @Override
+        public void onPartial(final String text) {
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (voiceHeard != null) voiceHeard.setText(text);
+                }
+            });
+        }
+
+        @Override
+        public void onFinal(final String text) {
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (voiceHeard != null) voiceHeard.setText(text);
+                    renderVoiceState("thinking");
+                    sendVoiceToChat(text);
+                }
+            });
+        }
+
+        @Override
+        public void onError(final String message) {
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    toast(message);
+                }
+            });
+        }
+
+        @Override
+        public void onSpeakDone() {
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    renderVoiceState(voice != null && voice.isHandsFree() ? "listening" : "idle");
+                }
+            });
+        }
+    };
+
+    private void ensureVoice() {
+        if (voice == null) voice = new VoiceController(this, voiceListener);
+    }
+
+    private void ensureMicThen(Runnable then) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            then.run();
+            return;
+        }
+        requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, VOICE_MIC_REQUEST);
+        pendingVoiceAction = then;
+    }
+
+    private Runnable pendingVoiceAction;
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != VOICE_MIC_REQUEST) return;
+        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        Runnable action = pendingVoiceAction;
+        pendingVoiceAction = null;
+        if (!granted) {
+            toast("\u0645\u0646 \u063a\u064a\u0631 \u0625\u0630\u0646 \u0627\u0644\u0645\u0627\u064a\u0643 \u0645\u0641\u064a\u0634 \u0635\u0648\u062a");
+            return;
+        }
+        if (action != null) action.run();
+    }
+
+    private void startVoiceListening(final boolean handsFree) {
+        ensureMicThen(new Runnable() {
+            @Override
+            public void run() {
+                ensureVoice();
+                if (voice.isSpeaking()) {
+                    // Talking over the reply: cut it and listen.
+                    voice.stopSpeaking();
+                }
+                voice.startListening(handsFree);
+            }
+        });
+    }
+
+    private void renderVoiceState(String state) {
+        if (voiceStateLabel == null) return;
+        String text;
+        int color;
+        if ("listening".equals(state)) {
+            text = "\u0628\u0633\u0645\u0639\u0643";
+            color = ACCENT;
+        } else if ("thinking".equals(state)) {
+            text = "\u0628\u064a\u0646\u0641\u0651\u0630";
+            color = FG;
+        } else if ("speaking".equals(state)) {
+            text = "\u0628\u064a\u0631\u062f \u0628\u0635\u0648\u062a \u2014 \u0627\u062a\u0643\u0644\u0645 \u0648\u0647\u0648 \u0647\u064a\u0633\u0643\u062a";
+            color = ACCENT;
+        } else {
+            text = "\u062c\u0627\u0647\u0632";
+            color = MUTED;
+        }
+        voiceStateLabel.setText(text);
+        voiceStateLabel.setTextColor(color);
+        if (voiceMicButton != null) {
+            voiceMicButton.setText("listening".equals(state) ? "\u0628\u0633\u0645\u0639\u2026 \u062f\u0648\u0633 \u0644\u0644\u0625\u0646\u0647\u0627\u0621" : "\u0627\u0636\u063a\u0637 \u0648\u0627\u062a\u0643\u0644\u0645");
+        }
+    }
+
+    /** Hands the recognised instruction to the web chat and speaks the answer that comes back. */
+    private void sendVoiceToChat(final String text) {
+        if (voiceBusy) return;
+        voiceBusy = true;
+        replyPolls = 0;
+        show("site");
+        String quoted = quoteJs(text);
+        webView.evaluateJavascript(JS_SEND + "(" + quoted + ")", null);
+        pollForReply();
+    }
+
+    private void pollForReply() {
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                webView.evaluateJavascript(JS_LAST_REPLY, new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        String reply = unquoteJs(value);
+                        if (reply != null && reply.trim().length() > 2 && !reply.equals(lastSpokenReply) && !reply.startsWith("Rate limit") ) {
+                            lastSpokenReply = reply;
+                            voiceBusy = false;
+                            if (voiceReply != null) voiceReply.setText(reply);
+                            ensureVoice();
+                            voice.speak(reply);
+                            return;
+                        }
+                        if (replyPolls++ < 40) {
+                            pollForReply();
+                        } else {
+                            voiceBusy = false;
+                        }
+                    }
+                });
+            }
+        }, 1200);
+    }
+
+    private static String quoteJs(String text) {
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '"': sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+                    else sb.append(c);
+            }
+        }
+        return sb.append('"').toString();
+    }
+
+    private static String unquoteJs(String raw) {
+        if (raw == null || "null".equals(raw)) return null;
+        String s = raw;
+        if (s.startsWith("\"") && s.endsWith("\"") && s.length() >= 2) s = s.substring(1, s.length() - 1);
+        return s.replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\");
     }
 
     private View buildScreen() {
@@ -775,6 +1061,7 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
 
     @Override
     protected void onDestroy() {
+        if (voice != null) voice.shutdown();
         ui.removeCallbacks(frameTicker);
         DeviceLinkService.setListener(null);
         if (pendingFileCallback != null) {

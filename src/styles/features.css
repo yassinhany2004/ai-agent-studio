@@ -85,7 +85,7 @@
 .brand-credit-glow {
   position: absolute;
   inset: -50% -20%;
-  background: radial-gradient(circle at 20% 50%, rgba(167, 139, 250, 0.35), transparent 55%);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   pointer-events: none;
   animation: brand-shimmer 6s ease-in-out infinite alternate;
 }
@@ -283,7 +283,7 @@
   top: -120px;
   inset-inline-end: -60px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(139, 92, 246, 0.45), transparent 65%);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   filter: blur(28px);
   pointer-events: none;
 }
@@ -553,7 +553,7 @@
   width: 340px;
   height: 230px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(139, 92, 246, 0.45), rgba(34, 211, 238, 0.16) 55%, transparent 70%);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   filter: blur(28px);
   pointer-events: none;
 }
@@ -1018,11 +1018,11 @@
   padding: 18px 10px;
   border-radius: 16px;
   border: 1px solid var(--border);
-  background: radial-gradient(circle at 50% 35%, rgba(139, 92, 246, 0.12), transparent 65%), rgba(6, 10, 24, 0.35);
+  background: var(--surface-2);
 }
 
 [data-theme='light'] .games-board-wrap {
-  background: radial-gradient(circle at 50% 35%, rgba(99, 102, 241, 0.09), transparent 65%), var(--surface-2);
+  background: var(--surface-2);
 }
 
 .games-loading {
@@ -1190,12 +1190,12 @@
 }
 
 .c4-disc.x {
-  background: radial-gradient(circle at 32% 28%, #c4b5fd, #7c3aed 70%);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
   box-shadow: 0 3px 10px rgba(124, 58, 237, 0.45);
 }
 
 .c4-disc.o {
-  background: radial-gradient(circle at 32% 28%, #a5f3fc, #0891b2 70%);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   box-shadow: 0 3px 10px rgba(8, 145, 178, 0.45);
 }
 
@@ -1584,7 +1584,7 @@
   aspect-ratio: 16 / 10;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: radial-gradient(circle at 50% 45%, rgba(139, 92, 246, 0.1), transparent 65%), #070b18;
+  background: var(--surface-2);
   overflow: hidden;
   display: grid;
   place-items: center;

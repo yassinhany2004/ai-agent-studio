@@ -104,6 +104,22 @@ export function VoiceBar({ onCommitSend }: VoiceBarProps) {
     };
   }, []);
 
+  // Small support hook: lets a machine without a microphone drive the same
+  // speak/barge-in path the recogniser drives, and read the phase back.
+  useEffect(() => {
+    const w = window as unknown as { __aiasVoice?: Record<string, unknown> };
+    w.__aiasVoice = {
+      speak: (text: string) => loopRef.current?.speak(text),
+      simulateSpeech: (text: string) => loopRef.current?.simulateSpeech(text),
+      stopSpeaking: () => loopRef.current?.stopSpeaking('manual'),
+      getPhase: () => loopRef.current?.getPhase(),
+      getMetrics: () => loopRef.current?.getMetrics(),
+    };
+    return () => {
+      delete w.__aiasVoice;
+    };
+  }, []);
+
   const startPtt = useCallback(async () => {
     setOpen(true);
     await loopRef.current?.startPushToTalk();

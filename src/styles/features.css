@@ -2145,3 +2145,199 @@
     width: 100%;
   }
 }
+
+/* ==========================================================================
+   Pass 5 — phone pairing and the agent activity timeline
+   Flat surfaces only: hairlines, tokens, no gradients, no glow.
+   ========================================================================== */
+
+.chat-screen-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 2px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.chip-btn {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chip-btn:hover {
+  color: var(--fg);
+  border-color: var(--muted);
+}
+
+.chat-screen-stats {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.pair-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pair-code {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  letter-spacing: 0.22em;
+  text-align: center;
+  padding: 12px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--fg);
+}
+
+.pair-url {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  word-break: break-all;
+  text-align: center;
+  color: var(--muted);
+}
+
+.pair-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.pair-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.pair-toggle input {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+}
+
+.pair-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.activity-phases {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.activity-phase {
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  color: var(--muted);
+}
+
+.activity-phase.done {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.activity-phase.now {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.activity-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
+
+.activity-step {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  padding: 0 0 9px 0;
+  padding-inline-start: 0;
+}
+
+.activity-marker {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+.activity-step.st-ok .activity-marker { color: var(--accent); }
+.activity-step.st-error .activity-marker { color: #e0625d; }
+.activity-step.st-running .activity-marker { color: var(--fg); }
+
+.activity-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.activity-icon { flex: 0 0 auto; color: var(--muted); }
+.activity-icon.ph-site { color: #7fb0ff; }
+.activity-icon.ph-terminal { color: #d9a441; }
+.activity-icon.ph-apps { color: var(--accent); }
+
+.activity-name {
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-dur,
+.activity-time {
+  margin-inline-start: auto;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.activity-dur { margin-inline-start: 6px; }
+
+.activity-detail {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

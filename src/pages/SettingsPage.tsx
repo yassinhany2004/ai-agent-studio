@@ -773,6 +773,32 @@ function DevicesSection() {
     }
   };
 
+  const toggleInput = async (d: DevicePublic, on: boolean) => {
+    setBusy(true);
+    try {
+      await api.setDeviceInput(d.id, on);
+      pushToast('success', on ? t('devices.inputEnabledToast', { name: d.name }) : t('devices.inputDisabledToast', { name: d.name }));
+      await load();
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const panicDevice = async (d: DevicePublic) => {
+    setBusy(true);
+    try {
+      await api.panicDevice(d.id);
+      pushToast('success', t('devices.panicked'));
+      await load();
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const disconnect = async (d: DevicePublic) => {
     const ok = await confirm({
       title: t('settings.devices.disconnect'),
@@ -849,6 +875,20 @@ function DevicesSection() {
                 {d.lastSeenAt ? ` · ${t('settings.devices.lastSeen', { when: new Date(d.lastSeenAt).toLocaleString() })}` : ` · ${t('settings.devices.lastSeen', { when: t('settings.devices.never') })}`}
               </span>
             </div>
+            <label className="device-input-toggle" title={t('devices.inputHint')}>
+              <input
+                type="checkbox"
+                checked={!!d.inputEnabled}
+                disabled={busy || !d.online}
+                onChange={(e) => void toggleInput(d, e.target.checked)}
+              />
+              {t('devices.input')}
+            </label>
+            {d.inputEnabled && (
+              <button type="button" className="btn btn-danger btn-sm" onClick={() => void panicDevice(d)} disabled={busy}>
+                {t('devices.panic')}
+              </button>
+            )}
             <button type="button" className="btn btn-ghost btn-sm device-disconnect" onClick={() => void disconnect(d)} disabled={busy}>
               {t('settings.devices.disconnect')}
             </button>

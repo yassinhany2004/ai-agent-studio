@@ -20,8 +20,8 @@
   --sys-space-5: 26px;
   --sys-space-6: 38px;
 
-  --sys-shadow-1: 0 1px 2px rgba(3, 5, 14, 0.45), 0 10px 26px -16px rgba(5, 9, 28, 0.85);
-  --sys-shadow-2: 0 2px 8px rgba(3, 5, 14, 0.5), 0 28px 64px -32px rgba(6, 10, 34, 0.95);
+  --sys-shadow-1: 0 1px 2px rgba(6, 8, 7, 0.45), 0 10px 26px -16px rgba(8, 11, 9, 0.85);
+  --sys-shadow-2: 0 2px 8px rgba(6, 8, 7, 0.5), 0 28px 64px -32px rgba(9, 12, 10, 0.95);
   --sys-shadow-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent), 0 18px 48px -26px color-mix(in srgb, var(--accent) 70%, transparent);
 
   --sys-ease: cubic-bezier(0.22, 0.68, 0.24, 1);
@@ -30,25 +30,28 @@
 }
 
 [data-theme='dark'] {
-  --bg: #070a14;
-  --surface-1: #0a0f1e;
-  --surface-2: #0e1527;
-  --surface-3: #131c31;
-  --border: rgba(255, 255, 255, 0.085);
-  --border-strong: rgba(255, 255, 255, 0.17);
-  --text: #eef1f9;
-  --text-dim: #97a1ba;
+  /* Neutral greys. These were navy (#070a14 / #0a0f1e / #0e1527 / #131c31),
+     and this layer is what the Agents cards and other panels actually paint
+     with, which is why they stayed blue after the base theme went neutral. */
+  --bg: #0c0e0d;
+  --surface-1: #121514;
+  --surface-2: #171b19;
+  --surface-3: #1d2220;
+  --border: rgba(180, 196, 186, 0.12);
+  --border-strong: rgba(180, 196, 186, 0.22);
+  --text: #e9eee9;
+  --text-dim: #a9b4ac;
 }
 
 [data-theme='light'] {
-  --bg: #f5f7fc;
+  --bg: #f5f7f5;
   --surface-1: #ffffff;
-  --surface-2: #f7f9ff;
-  --surface-3: #eef2fb;
-  --border: rgba(16, 24, 48, 0.1);
-  --border-strong: rgba(16, 24, 48, 0.2);
-  --text: #101728;
-  --text-dim: #5a6684;
+  --surface-2: #f7f9f7;
+  --surface-3: #eef2ee;
+  --border: rgba(28, 46, 34, 0.1);
+  --border-strong: rgba(28, 46, 34, 0.2);
+  --text: #131a15;
+  --text-dim: #47534a;
 }
 
 /* ---- shell ------------------------------------------------------------- */

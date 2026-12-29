@@ -3,6 +3,7 @@ import type {
   Attachment,
   ChatMessage,
   PersonaPublic,
+  PluginCommandPublic,
   SessionPublic,
   SkillPublic,
   StoredMessage,
@@ -133,6 +134,29 @@ export function selectSkillsForMessage(
   return out;
 }
 
+/**
+ * A plugin command is a prompt template. When the newest user message starts
+ * with `/plugin:command`, the model receives the expanded prompt instead of the
+ * command line, with `{{arguments}}` (or `$ARGUMENTS`) replaced by whatever the
+ * user typed after it. The stored message is never rewritten.
+ */
+export function expandPluginCommand(
+  text: string,
+  commands: PluginCommandPublic[],
+): { text: string; command: PluginCommandPublic | null } {
+  const raw = String(text || '');
+  const match = /^\s*\/([a-zA-Z0-9._-]+:[a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/.exec(raw);
+  if (!match || !commands.length) return { text: raw, command: null };
+  const command = commands.find((c) => c.name.toLowerCase() === match[1].toLowerCase());
+  if (!command) return { text: raw, command: null };
+  const args = (match[2] || '').trim();
+  let expanded = command.prompt.replace(/\{\{\s*arguments\s*\}\}/gi, args).replace(/\$ARGUMENTS/g, args);
+  if (args && !/\{\{\s*arguments\s*\}\}|\$ARGUMENTS/i.test(command.prompt)) {
+    expanded = `${expanded}\n\nArguments: ${args}`;
+  }
+  return { text: expanded.trim(), command };
+}
+
 function appendTextAttachments(content: string, attachments: Attachment[]): string {
   let out = content || '';
   for (const att of attachments) {
@@ -153,7 +177,14 @@ function appendTextAttachments(content: string, attachments: Attachment[]): stri
 export function buildChatMessages(
   stored: StoredMessage[],
   compactedCount: number,
-  opts: { recentImageTurns?: number; windowMessages?: number; toolResultChars?: number; toolArgChars?: number } = {},
+  opts: {
+    recentImageTurns?: number;
+    windowMessages?: number;
+    toolResultChars?: number;
+    toolArgChars?: number;
+    /** Expanded plugin-command text for the newest user turn (the stored row keeps the command). */
+    overrideLastUserContent?: string;
+  } = {},
 ): { messages: ChatMessage[]; omittedImages: number } {
   const recentImageTurns = opts.recentImageTurns ?? 2;
   // Token budget: the whole history used to be resent on every turn, and in a
@@ -220,6 +251,14 @@ export function buildChatMessages(
       messages.push({ role: 'tool', content, toolCallId: m.toolCallId, name: m.name });
     }
   });
+  if (opts.overrideLastUserContent !== undefined) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') {
+        messages[i] = { ...messages[i], content: opts.overrideLastUserContent };
+        break;
+      }
+    }
+  }
   return { messages, omittedImages };
 }
 
@@ -231,10 +270,16 @@ export interface BuildSystemPromptInput {
   allowedSkills: SkillPublic[];
   loadedSkills: LoadedSkillInfo[];
   toolNames: string[];
+  /** Slash commands contributed by enabled plugins. */
+  pluginCommands?: PluginCommandPublic[];
+  /** Prompt packs contributed by enabled plugins. */
+  pluginPromptPacks?: Array<{ plugin: string; name: string; content: string }>;
 }
 
 export function buildSystemPrompt(input: BuildSystemPromptInput): string {
   const { persona, mode, session, settings, allowedSkills, loadedSkills, toolNames } = input;
+  const pluginCommands = input.pluginCommands || [];
+  const pluginPromptPacks = input.pluginPromptPacks || [];
   const language = resolveLanguage(persona, settings.language);
   const date = new Date().toISOString().slice(0, 10);
   const userName = (settings.userName || 'User').trim() || 'User';
@@ -270,6 +315,26 @@ export function buildSystemPrompt(input: BuildSystemPromptInput): string {
       ? 'Skills are selected automatically for the current message or when the user writes `/skill-slug`.'
       : 'When a task matches a skill above that is not yet loaded, call `load_skill` with its slug. Do not load skills you do not need.';
   parts.push(section('Skills index (progressive disclosure)', `${indexPath}\n\n${skillsNote}`));
+
+  if (pluginCommands.length) {
+    parts.push(
+      section(
+        'Plugin commands',
+        `The user can type these in the composer; when they do, the message arrives already expanded.\n\n${pluginCommands
+          .map((c) => `- \`/${c.name}\`${c.argumentHint ? ` <${c.argumentHint}>` : ''} — ${c.description || 'no description'}`)
+          .join('\n')}`,
+      ),
+    );
+  }
+
+  if (pluginPromptPacks.length) {
+    parts.push(
+      section(
+        'Plugin prompt packs',
+        pluginPromptPacks.map((pack) => `### ${pack.name} (from the ${pack.plugin} plugin)\n${pack.content}`).join('\n\n'),
+      ),
+    );
+  }
 
   if (loadedSkills.length) {
     parts.push(
@@ -321,6 +386,10 @@ export interface BuildContextInput {
   latestUserText?: string;
   /** Skills that were already loaded earlier in this run (do not auto-load again). */
   alreadyLoadedSlugs?: string[];
+  /** Slash commands contributed by enabled plugins. */
+  pluginCommands?: PluginCommandPublic[];
+  /** Prompt packs contributed by enabled plugins. */
+  pluginPromptPacks?: Array<{ plugin: string; name: string; content: string }>;
 }
 
 export function buildAgentContext(input: BuildContextInput): BuiltContext {
@@ -337,7 +406,10 @@ export function buildAgentContext(input: BuildContextInput): BuiltContext {
       }
     }
   }
-  const loadedSkills = selectSkillsForMessage(latestUserText || '', allowedSkills, input.alreadyLoadedSlugs || []);
+  const pluginCommands = input.pluginCommands || [];
+  const pluginPromptPacks = input.pluginPromptPacks || [];
+  const expansion = expandPluginCommand(latestUserText || '', pluginCommands);
+  const loadedSkills = selectSkillsForMessage(expansion.text, allowedSkills, input.alreadyLoadedSlugs || []);
 
   const system = buildSystemPrompt({
     persona,
@@ -347,8 +419,12 @@ export function buildAgentContext(input: BuildContextInput): BuiltContext {
     allowedSkills,
     loadedSkills,
     toolNames,
+    pluginCommands,
+    pluginPromptPacks,
   });
-  const { messages, omittedImages } = buildChatMessages(storedMessages, session.compactedCount);
+  const { messages, omittedImages } = buildChatMessages(storedMessages, session.compactedCount, {
+    overrideLastUserContent: expansion.command ? expansion.text : undefined,
+  });
 
   const usedTokensEstimate = estimatePromptTokens({ system, messages });
   return {

@@ -1,0 +1,38 @@
+{
+  "name": "Hello World",
+  "slug": "hello-world",
+  "version": "1.0.0",
+  "description": "The smallest useful plugin: one slash command, one tool and one prompt pack, and no permissions at all.",
+  "author": "AI Agent Studio",
+  "permissions": [],
+  "commands": [
+    {
+      "name": "hello",
+      "description": "Greet someone and show that a plugin command reached the model.",
+      "argumentHint": "name",
+      "prompt": "Say hello to {{arguments}} in one short sentence, then add one line explaining that this message came from the Hello World plugin command `/hello-world:hello`, which the user typed in the composer."
+    }
+  ],
+  "tools": [
+    {
+      "name": "greet",
+      "description": "Render a greeting for a name. Runs locally from the plugin manifest; it never leaves the server.",
+      "parameters": {
+        "type": "object",
+        "properties": { "name": { "type": "string", "description": "Who to greet." } },
+        "required": ["name"]
+      },
+      "handler": {
+        "type": "template",
+        "output": "Hello {{name}}! This line was produced by the Hello World plugin tool, not by the model."
+      }
+    }
+  ],
+  "promptPacks": [
+    {
+      "name": "plugin-tour",
+      "content": "A plugin is a JSON manifest that adds commands, tools, prompt packs and MCP servers to this workspace. Enabled plugins are listed in Settings → Plugins, and each one shows exactly which permissions it holds."
+    }
+  ],
+  "mcpServers": []
+}

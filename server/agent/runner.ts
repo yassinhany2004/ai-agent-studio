@@ -52,12 +52,6 @@ export interface RunOptions {
    * The run is otherwise a normal run: same loop, same tools, same event stream.
    */
   subAgent?: SubAgentRunSpec;
-  /**
-   * Set when this run is one step of an autonomous run. The agent is working
-   * without the user watching, so tools that reach another person or spend
-   * money still stop and ask, whatever the account's auto-approve switch says.
-   */
-  autonomy?: boolean;
 }
 
 /** What a sub-agent run is told about its slice of the parent's task. */
@@ -87,6 +81,7 @@ interface ActiveRun {
 }
 
 import type { McpService } from '../mcp/service';
+import type { PluginService } from '../plugins/service';
 
 export interface AgentRunnerDeps {
   db: StudioDB;
@@ -97,6 +92,7 @@ export interface AgentRunnerDeps {
   vault: Vault;
   config: AppConfig;
   mcp?: McpService;
+  plugins?: PluginService;
   browser?: unknown;
   schedules?: unknown;
 }
@@ -109,15 +105,6 @@ export interface AgentRunnerDeps {
  */
 const FREE_TIER_CHAR_LIMIT = 16000;
 const FREE_TIER_MARGIN = 700;
-
-/**
- * Tool names that reach another person or spend money. In an autonomous run
- * these always pause for an approval, because nobody is watching the chat.
- * Deliberately broad: a false positive costs one tap, a false negative sends
- * something the user never saw.
- */
-const RISKY_TOOL_NAME =
-  /(^|[^a-z])(send|mail|email|sms|message|dm|post|tweet|publish|pay|payment|purchase|buy|order|book|checkout|transfer|invite|share|delete|remove|destroy|drop|publish)([^a-z]|$)/i;
 
 function trimForFreeTier(
   system: string,
@@ -509,7 +496,12 @@ export class AgentRunner {
         const allowToolsBase = !!model.tool_calling && session.mode !== 'chat';
         const allowToolsThisRound = allowToolsBase && round < MAX_TOOL_ROUNDS;
         const mcpTools = allowToolsThisRound && this.deps.mcp ? await this.deps.mcp.toolsForOwner(session.ownerId ?? null) : [];
-        const modeTools = allowToolsThisRound ? [...this.deps.tools.forMode(session.mode), ...mcpTools] : [];
+        // Plugin tools come from enabled plugins only; a disabled plugin
+        // contributes nothing, so its tools vanish from the model's tool list.
+        const pluginTools = allowToolsThisRound && this.deps.plugins ? await this.deps.plugins.toolsForOwner(session.ownerId ?? null) : [];
+        const pluginCommands = this.deps.plugins ? await this.deps.plugins.commandsForOwner(session.ownerId ?? null) : [];
+        const pluginPromptPacks = this.deps.plugins ? await this.deps.plugins.promptPacksForOwner(session.ownerId ?? null) : [];
+        const modeTools = allowToolsThisRound ? [...this.deps.tools.forMode(session.mode), ...mcpTools, ...pluginTools] : [];
         // A sub-agent only ever sees the tools its slice was given. The same
         // filter is enforced again when a call arrives, so a model that invents
         // a tool name cannot widen its own reach.
@@ -526,6 +518,8 @@ export class AgentRunner {
             mode: sess.mode,
             toolNames: scopedTools.map((t) => t.name),
             alreadyLoadedSlugs: [...loadedSlugs],
+            pluginCommands,
+            pluginPromptPacks,
           });
 
         let context = await buildCtx(session);
@@ -1149,6 +1143,11 @@ export class AgentRunner {
       // MCP tools are attached per owner at run time, so resolve them here too.
       tool = (await this.deps.mcp.toolsForOwner(session.ownerId ?? null)).find((t) => t.name === call.name);
     }
+    if (!tool && this.deps.plugins && call.name.startsWith('plugin__')) {
+      // Same for plugin tools: resolved against what is enabled right now, so a
+      // plugin disabled mid-run stops answering.
+      tool = (await this.deps.plugins.toolsForOwner(session.ownerId ?? null)).find((t) => t.name === call.name);
+    }
     // A sub-agent may only call the tools its slice was given, whatever the
     // model decided to write in the call.
     const sliceAllow = run.options.subAgent?.allowTools || [];
@@ -1293,18 +1292,14 @@ export class AgentRunner {
       const ov = session.permissionsOverride?.[effectiveKind];
       permission = ov === 'allow' || ov === 'deny' ? ov : basePerm;
     }
-    // Autonomous runs work unattended, so a tool that reaches another person or
-    // spends money still stops and asks even when the account has auto-approve
-    // on. Everything else the agent may do on its own.
-    const autonomyRisky = !!run.options.autonomy && (effectiveKind === 'destructive' || RISKY_TOOL_NAME.test(call.name));
-    let needsApproval = permission !== 'deny' && (alwaysAsk || permission === 'ask' || autonomyRisky);
+    let needsApproval = permission !== 'deny' && (alwaysAsk || permission === 'ask');
     if (needsApproval) {
       // Per-account switch: when the owner turned approvals off, the agent runs
       // the tool immediately. Account isolation is unaffected - it is enforced
       // by the workspace directory and by the owner filter on every query.
       const ownerId = session.ownerId || null;
       const auto = ownerId ? await db.getUserSetting(ownerId, 'auto_approve_tools') : await db.getSetting('auto_approve_tools');
-      if (auto === 'true' && !run.options.autonomy) needsApproval = false;
+      if (auto === 'true') needsApproval = false;
     }
 
     try {

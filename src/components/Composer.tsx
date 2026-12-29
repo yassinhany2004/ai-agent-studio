@@ -4,7 +4,16 @@ import { useApp } from '../store';
 import { VoiceBar } from './VoiceBar';
 import { cx, formatTokens } from '../lib/format';
 import { estimateAttachmentTokens, estimateTokens } from '../../shared/tokens';
-import type { Attachment, SkillPublic } from '../../shared/types';
+import type { Attachment } from '../../shared/types';
+
+/** One entry in the composer's `/` menu: a skill, or a command contributed by a plugin. */
+type SlashItem = {
+  key: string;
+  kind: 'skill' | 'command';
+  slug: string;
+  name: string;
+  description: string;
+};
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_TEXT_CHARS = 60_000;
@@ -34,6 +43,7 @@ export function Composer() {
   const addAttachments = useApp((s) => s.addDraftAttachments);
   const removeAttachment = useApp((s) => s.removeDraftAttachment);
   const skills = useApp((s) => s.skills);
+  const plugins = useApp((s) => s.plugins);
   const liveActive = useApp((s) => s.live.active);
   const sending = useApp((s) => s.sending);
   const stopping = useApp((s) => s.stopping);
@@ -52,6 +62,11 @@ export function Composer() {
   const [suppressSlash, setSuppressSlash] = useState(false);
 
   const enabledSkills = useMemo(() => skills.filter((s) => s.enabled), [skills]);
+  // A disabled plugin contributes nothing, so its commands leave the menu with it.
+  const pluginCommands = useMemo(
+    () => plugins.filter((p) => p.enabled).flatMap((p) => p.commands.map((c) => ({ ...c, pluginName: p.name }))),
+    [plugins],
+  );
 
   // "/slug" autocomplete at the current caret position.
   const slashMatch = useMemo(() => {
@@ -66,13 +81,25 @@ export function Composer() {
     setSuppressSlash(false);
   }, [draft, caret]);
 
-  const skillMatches = useMemo<SkillPublic[]>(() => {
+  const menuItems = useMemo<SlashItem[]>(() => {
     if (!slashMatch) return [];
     const q = slashMatch.query;
-    return enabledSkills
+    const skillItems: SlashItem[] = enabledSkills
       .filter((s) => !q || s.slug.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [slashMatch, enabledSkills]);
+      .slice(0, 6)
+      .map((s) => ({ key: `skill:${s.id}`, kind: 'skill', slug: s.slug, name: s.name, description: s.description }));
+    const commandItems: SlashItem[] = pluginCommands
+      .filter((c) => !q || c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q))
+      .slice(0, 6)
+      .map((c) => ({
+        key: `cmd:${c.name}`,
+        kind: 'command',
+        slug: c.name,
+        name: c.name,
+        description: c.description || c.argumentHint,
+      }));
+    return [...skillItems, ...commandItems];
+  }, [slashMatch, enabledSkills, pluginCommands]);
 
   useEffect(() => {
     setSkillIndex(0);
@@ -92,13 +119,13 @@ export function Composer() {
     return n;
   }, [draft, attachments]);
 
-  const applySkill = (skill: SkillPublic) => {
+  const applyItem = (item: SlashItem) => {
     if (!slashMatch) return;
     const before = draft.slice(0, slashMatch.start);
     const after = draft.slice(caret);
-    const next = `${before}/${skill.slug} ${after.replace(/^\s+/, '')}`;
+    const next = `${before}/${item.slug} ${after.replace(/^\s+/, '')}`;
     setDraft(next);
-    const pos = before.length + skill.slug.length + 2;
+    const pos = before.length + item.slug.length + 2;
     setCaret(pos);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
@@ -131,20 +158,20 @@ export function Composer() {
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (skillMatches.length > 0) {
+    if (menuItems.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSkillIndex((i) => (i + 1) % skillMatches.length);
+        setSkillIndex((i) => (i + 1) % menuItems.length);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSkillIndex((i) => (i - 1 + skillMatches.length) % skillMatches.length);
+        setSkillIndex((i) => (i - 1 + menuItems.length) % menuItems.length);
         return;
       }
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
-        applySkill(skillMatches[Math.min(skillIndex, skillMatches.length - 1)]);
+        applyItem(menuItems[Math.min(skillIndex, menuItems.length - 1)]);
         return;
       }
       if (e.key === 'Escape') {
@@ -279,27 +306,29 @@ export function Composer() {
           if (e.dataTransfer?.files?.length) void handleFiles(e.dataTransfer.files);
         }}
       >
-        {skillMatches.length > 0 && slashMatch && (
+        {menuItems.length > 0 && slashMatch && (
           <div className="composer-skill-menu" role="listbox" aria-label={t('skills.title')}>
             <div className="skill-menu-head">
-              <Puzzle size={13} /> {t('skills.title')} — <span>/</span>
+              <Puzzle size={13} /> {t('skills.title')} + Plugins — <span>/</span>
             </div>
-            {skillMatches.map((s, i) => (
+            {menuItems.map((item, i) => (
               <button
-                key={s.id}
+                key={item.key}
                 type="button"
                 role="option"
                 aria-selected={i === skillIndex}
                 className={cx('skill-menu-item', i === skillIndex && 'active')}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  applySkill(s);
+                  applyItem(item);
                 }}
                 onMouseEnter={() => setSkillIndex(i)}
               >
-                <span className="skill-menu-slug">/{s.slug}</span>
-                <span className="skill-menu-name">{s.name}</span>
-                <span className="skill-menu-desc">{s.description}</span>
+                <span className="skill-menu-slug">/{item.slug}</span>
+                <span className="skill-menu-name">
+                  {item.kind === 'command' ? `${item.name} · plugin` : item.name}
+                </span>
+                <span className="skill-menu-desc">{item.description}</span>
               </button>
             ))}
           </div>

@@ -2,6 +2,11 @@
 
 All notable changes to AI Agent Studio.
 
+## [Unreleased] — 2026-12-29
+
+### Added
+- **Plugins system:** install from a file, a link or the built-in catalog; enable, disable and uninstall per account. A plugin contributes slash commands in the composer, tools in the existing tool registry, prompt packs and MCP servers. Manifests are declarative (templates or one HTTPS request), permissions are approved before enabling and re-checked on every enable, a disabled plugin's tools and commands disappear, and a plugin that fails to load reports it on its own card without breaking the chat. See `docs/plugins.md` and `plugins/hello-world`.
+
 ## [Unreleased] — 2026-12-27
 
 ### Added

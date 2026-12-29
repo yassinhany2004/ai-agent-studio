@@ -312,6 +312,69 @@ export interface SkillImportFile {
   encoding?: 'utf8' | 'base64';
 }
 
+/** One slash command a plugin adds. The composer shows `/<name>` and expands the prompt on send. */
+export interface PluginCommandPublic {
+  /** Fully-qualified name: `<plugin-slug>:<command>`. */
+  name: string;
+  command: string;
+  description: string;
+  argumentHint: string;
+  prompt: string;
+}
+
+export interface PluginToolPublic {
+  /** Name the model sees, e.g. `plugin__hello_world__greet`. */
+  name: string;
+  description: string;
+  handler: 'template' | 'http';
+}
+
+export interface PluginMcpPublic {
+  name: string;
+  transport: 'http' | 'stdio';
+  url: string;
+  command: string;
+}
+
+export interface PluginPublic {
+  id: string;
+  slug: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  enabled: boolean;
+  /** Where it came from: `file`, `url` or `catalog`. */
+  source: string;
+  /** What the manifest asks for right now. */
+  permissions: string[];
+  /** What the user approved when they enabled it. */
+  approvedPermissions: string[];
+  /** The manifest asks for something that was never approved, so enabling is blocked until it is. */
+  needsReview: boolean;
+  commands: PluginCommandPublic[];
+  tools: PluginToolPublic[];
+  mcpServers: PluginMcpPublic[];
+  promptPacks: string[];
+  lastError: string | null;
+  installedAt: number;
+  updatedAt: number;
+}
+
+export interface PluginCatalogEntry {
+  id: string;
+  slug: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  permissions: string[];
+  commands: string[];
+  tools: string[];
+  mcpServers: string[];
+  installed: boolean;
+}
+
 export interface PersonaPublic {
   id: string;
   name: string;

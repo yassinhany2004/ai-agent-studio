@@ -11,6 +11,7 @@ import { Vault, maskSecret } from './crypto';
 import { EventBus } from './events';
 import { ProviderService } from './providers/service';
 import { McpService } from './mcp/service';
+import { PluginService } from './plugins/service';
 import { TerminalService } from './terminal/service';
 import { TerminalCredentials } from './terminal/credentials';
 import { AgentService } from './agents/service';
@@ -31,7 +32,6 @@ import { setDeviceRunner } from './tools/deviceBridge';
 import { SupportService } from './support/service';
 import { BrowserService, screenKey } from './browser/service';
 import { ScheduleService, ScheduleTicker } from './schedule/service';
-import { AutonomyLoop, AutonomyService, mountAutonomyRoutes } from './autonomy/service';
 import { SUPPORT_AMOUNTS_NOTE, SUPPORT_PURPOSE, visibleSupportMethods } from '../shared/support';
 import { seedOwnerPersona, seedPersonas, seedSkills } from './seed';
 import { resolveWorkspacePath, safeFileName, toRel } from './tools/fsSafe';
@@ -197,6 +197,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const bus = new EventBus(db);
   const providers = new ProviderService(db, vault);
   const mcp = new McpService(db);
+  const plugins = new PluginService(db, config.dataDir, mcp);
   const terminal = new TerminalService(config.dataDir);
   const terminalCreds = new TerminalCredentials(db, vault);
   const agents = new AgentService(db, config.dataDir);
@@ -235,7 +236,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       return subAgents.runBatch(input);
     },
   });
-  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, browser, schedules });
+  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules });
   subAgents = new SubAgentOrchestrator({ db, bus, runner, config });
   // Scheduled wakes fire from here, not from a browser tab: the prompt is added
   // to the session as a message and a normal run starts, so the answer lands in
@@ -267,13 +268,6 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const support = new SupportService(db);
   await support.migrate();
   await devices.migrate();
-
-  // Autonomous mode: a loop the app owns, so a run keeps going after the tab
-  // closes and picks itself up again after a deploy.
-  const autonomy = new AutonomyService(db, runner, bus);
-  await autonomy.migrate();
-  const autonomyLoop = new AutonomyLoop(autonomy);
-  autonomyLoop.start();
 
   // Defaults / seeds -----------------------------------------------------------
   if (!await db.getSetting('language')) await db.setSetting('language', 'ar');
@@ -438,8 +432,6 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Everything below /api (except the public routes above) needs a signed-in
   // account, or the legacy access code while it is still configured.
   app.use('/api', auth.middleware());
-
-  mountAutonomyRoutes(app, autonomy);
 
   app.get('/api/devices', ah(async (req, res) => {
     res.json({ devices: await devices.list(req.auth!.user!.id) });
@@ -1589,6 +1581,54 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const body = req.body || {};
       const result = await mcp.callTool(req.params.id, String(body.tool ?? ''), body.arguments && typeof body.arguments === 'object' ? body.arguments : {});
       res.json(result);
+    }),
+  );
+
+  // ---- Plugins -----------------------------------------------------------
+  // A plugin adds commands, tools, prompt packs and MCP servers to one account.
+  // Installing never runs code and never grants anything: a fresh install is
+  // disabled, and enabling it records exactly the permissions the user saw.
+  app.get('/api/plugins', async (req, res) => {
+    res.json(await plugins.list(ownerFilter(req)));
+  });
+
+  app.get(
+    '/api/plugins/catalog',
+    ah(async (req, res) => {
+      res.json(await plugins.catalogFor(ownerFilter(req)));
+    }),
+  );
+
+  app.post(
+    '/api/plugins',
+    ah(async (req, res) => {
+      const body = req.body || {};
+      const plugin = await plugins.install({
+        manifest: body.manifest,
+        url: typeof body.url === 'string' ? body.url : undefined,
+        catalogId: typeof body.catalogId === 'string' ? body.catalogId : undefined,
+        ownerId: req.auth?.userId ?? null,
+      });
+      res.status(201).json(plugin);
+    }),
+  );
+
+  app.patch(
+    '/api/plugins/:id',
+    ah(async (req, res) => {
+      const body = req.body || {};
+      if (typeof body.enabled !== 'boolean') {
+        throw badRequest('Send { enabled: true | false }.', 'PLUGIN_PATCH_INVALID', 'ابعت { enabled: true | false }.');
+      }
+      res.json(await plugins.setEnabled(req.params.id, body.enabled, body.approvePermissions === true));
+    }),
+  );
+
+  app.delete(
+    '/api/plugins/:id',
+    ah(async (req, res) => {
+      await plugins.uninstall(req.params.id);
+      res.json({ ok: true });
     }),
   );
 

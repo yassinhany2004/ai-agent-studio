@@ -4,19 +4,20 @@ import { api, apiErrorText, type DevicePublic } from '../api';
 import { useApp } from '../store';
 import type { AuthUser } from '../../shared/types';
 import { ProviderForm } from '../components/ProviderForm';
+import { PluginsPanel } from '../components/PluginsPanel';
 import { ModelEditModal } from '../components/ModelEditModal';
-import { AutonomyCard } from '../components/Autonomy';
 import { cx, formatDateTime } from '../lib/format';
 import { PROTOCOL_LABELS, type ModelPublic, type ProviderPublic, type ReToolStatus, type TestConnectionResult } from '../../shared/types';
 import type { I18nKey } from '../i18n';
 import { ACCENT_CHOICES, BACKDROP_CHOICES } from '../../shared/appearance';
 
-type Tab = 'general' | 'appearance' | 'providers' | 'mcp' | 'optimization';
+type Tab = 'general' | 'appearance' | 'providers' | 'mcp' | 'plugins' | 'optimization';
 
 const TABS: Array<{ key: Tab; label: I18nKey; icon: typeof SettingsIcon }> = [
   { key: 'general', label: 'settings.tab.general', icon: SettingsIcon },
   { key: 'appearance', label: 'settings.tab.appearance', icon: Palette },
   { key: 'mcp', label: 'settings.tab.mcp', icon: Plug },
+  { key: 'plugins', label: 'settings.tab.plugins', icon: Puzzle },
   { key: 'providers', label: 'settings.tab.providers', icon: Server },
   { key: 'optimization', label: 'settings.tab.optimization', icon: Zap },
 ];
@@ -1035,9 +1036,9 @@ export function SettingsPage() {
       </div>
 
       {tab === 'general' && <GeneralTab />}
-      {tab === 'general' && <AutonomyCard />}
       {tab === 'appearance' && <AppearanceTab />}
       {tab === 'mcp' && <McpTab />}
+      {tab === 'plugins' && <PluginsPanel />}
       {tab === 'general' && <AccountsSection />}
       {tab === 'general' && <DevicesSection />}
       {tab === 'providers' && <ProvidersTab />}

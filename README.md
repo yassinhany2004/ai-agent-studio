@@ -80,6 +80,18 @@ read-only: it subscribes to frames and never accepts input.
 - Seeded skills: `apk-re-triage`, `web-app-builder`, `web-design-engineer`, `code-review`.
 - Curated web-design skill packs downloaded from public GitHub repositories are bundled under `design-skills/` (with sources and licenses): `web-design-engineer` (ConardLi/garden-skills), `web-design` (xiaopu-ai/web-design), `refactoring-ui` (edisonmbli/refactoring-ui-skill) and `frontend-design` (anthropics/skills). At seed time their `SKILL.md` files are attached to the built-in `web-design-engineer` skill as four `references/*.md` resources, read on demand through `read_skill_resource` (progressive disclosure preserved).
 
+### Plugins
+
+A plugin is a JSON manifest that adds slash commands to the composer, tools the
+agent can call, prompt packs, and MCP servers connected while it is enabled. A
+tool is declarative — a text template or one HTTPS request — so a plugin never
+runs code on the server, and every plugin declares the permissions it needs
+before it can be enabled. Install from a file, a link, or the built-in catalog in
+**Settings → Plugins**; disabling a plugin removes its commands and tools again.
+
+The format, the permission list and a worked example live in
+[`docs/plugins.md`](docs/plugins.md) and [`plugins/hello-world`](plugins/hello-world).
+
 ### Token optimization
 - Live token estimates per message/session and USD cost from provider usage + model pricing.
 - **Automatic compaction:** triggers when the active conversation exceeds **62%** of the conversation budget, folds older messages at a user-message boundary, keeps ~**34%** most recent context and writes a summary into a persistent **memory block** (max 5000 chars). Uses a small utility model when configured, otherwise a deterministic extractive summary — zero extra requests.

@@ -405,3 +405,30 @@ export const TERMINAL_SCHEMA = `
     PRIMARY KEY (owner_id, harness)
   );
 `;
+
+/**
+ * Installed plugins. The manifest lives in the row, so a plugin survives a
+ * wiped disk (the hosted deployment) without any files on hand. Every column is
+ * TEXT or INTEGER so the same DDL runs on SQLite and Postgres.
+ */
+export const PLUGIN_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS plugins (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT,
+    slug TEXT NOT NULL,
+    name TEXT NOT NULL,
+    version TEXT NOT NULL DEFAULT '1.0.0',
+    description TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    manifest_json TEXT NOT NULL,
+    approved_permissions TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'file',
+    dir_path TEXT NOT NULL DEFAULT '',
+    mcp_ids_json TEXT NOT NULL DEFAULT '[]',
+    last_error TEXT,
+    installed_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_plugins_owner ON plugins(owner_id, slug);
+`;

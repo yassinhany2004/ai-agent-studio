@@ -16,6 +16,7 @@ import type {
   LiveEvent,
   ModelPublic,
   PersonaPublic,
+  PluginPublic,
   ProjectPublic,
   ProviderPublic,
   SessionPublic,
@@ -77,6 +78,7 @@ export interface AppState {
   models: ModelPublic[];
   personas: PersonaPublic[];
   skills: SkillPublic[];
+  plugins: PluginPublic[];
   projects: ProjectPublic[];
   sessions: SessionPublic[];
 
@@ -148,6 +150,7 @@ export interface AppState {
   refreshModels: () => Promise<void>;
   refreshPersonas: () => Promise<void>;
   refreshSkills: () => Promise<void>;
+  refreshPlugins: () => Promise<void>;
   refreshProjects: () => Promise<void>;
   loadUsage: () => Promise<void>;
   setSessionsQuery: (q: string) => void;
@@ -324,6 +327,7 @@ export const useApp = create<AppState>()((set, get) => {
     models: [],
     personas: [],
     skills: [],
+    plugins: [],
     projects: [],
     sessions: [],
 
@@ -367,12 +371,13 @@ export const useApp = create<AppState>()((set, get) => {
           set({ booted: true, bootError: null, locked: true, auth, about });
           return;
         }
-        const [settings, providers, models, personas, skills, projects, sessions] = await Promise.all([
+        const [settings, providers, models, personas, skills, plugins, projects, sessions] = await Promise.all([
           api.getSettings(),
           api.listProviders(),
           api.listModels(),
           api.listPersonas(),
           api.listSkills(),
+          api.listPlugins().catch(() => [] as PluginPublic[]),
           api.listProjects(),
           api.listSessions(),
         ]);
@@ -398,6 +403,7 @@ export const useApp = create<AppState>()((set, get) => {
           models,
           personas,
           skills,
+          plugins,
           projects,
           sessions,
           lang,
@@ -668,6 +674,14 @@ export const useApp = create<AppState>()((set, get) => {
     refreshSkills: async () => {
       try {
         set({ skills: await api.listSkills() });
+      } catch {
+        /* ignore */
+      }
+    },
+
+    refreshPlugins: async () => {
+      try {
+        set({ plugins: await api.listPlugins() });
       } catch {
         /* ignore */
       }

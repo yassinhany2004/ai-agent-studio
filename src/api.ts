@@ -23,6 +23,8 @@ import type {
   ReToolStatus,
   SessionPublic,
   SettingsPublic,
+  PluginCatalogEntry,
+  PluginPublic,
   SkillImportFile,
   SkillPublic,
   StoredMessage,
@@ -33,7 +35,6 @@ import type {
   ReScanResponse,
   ReUploadResponse,
 } from '../shared/types';
-import type { AutonomyRunView, AutonomySettings, AutonomyState } from '../shared/autonomy';
 
 export class ApiError extends Error {
   readonly code: string;
@@ -416,6 +417,18 @@ export const api = {
       `/api/skills/${enc(id)}/resource?path=${enc(path)}`,
     ),
 
+  // ---- Plugins ------------------------------------------------------------
+  listPlugins: () => request<PluginPublic[]>('/api/plugins'),
+  listPluginCatalog: () => request<PluginCatalogEntry[]>('/api/plugins/catalog'),
+  installPlugin: (body: { manifest?: unknown; url?: string; catalogId?: string }) =>
+    request<PluginPublic>('/api/plugins', { method: 'POST', body: JSON.stringify(body) }),
+  setPluginEnabled: (id: string, enabled: boolean, approvePermissions = false) =>
+    request<PluginPublic>(`/api/plugins/${enc(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled, approvePermissions }),
+    }),
+  uninstallPlugin: (id: string) => request<{ ok: boolean }>(`/api/plugins/${enc(id)}`, { method: 'DELETE' }),
+
   // ---- Usage --------------------------------------------------------------
   getUsageDashboard: () => request<UsageDashboard>(`/api/usage/dashboard?tzOffset=${new Date().getTimezoneOffset()}`),
 
@@ -460,15 +473,6 @@ export const api = {
     ),
   reDeleteReport: (base: string, sessionId?: string) =>
     request<{ ok: boolean }>(`/api/re/reports/${enc(base)}${sessionId ? `?sessionId=${enc(sessionId)}` : ''}`, { method: 'DELETE' }),
-
-  // ---- Autonomous mode ----------------------------------------------------
-  autonomyState: () => request<AutonomyState>('/api/autonomy'),
-  saveAutonomySettings: (body: Partial<AutonomySettings>) =>
-    request<{ settings: AutonomySettings }>('/api/autonomy/settings', { method: 'PUT', body: JSON.stringify(body) }),
-  startAutonomy: (body: { goal?: string } = {}) =>
-    request<{ run: AutonomyRunView }>('/api/autonomy/start', { method: 'POST', body: JSON.stringify(body) }),
-  stopAutonomy: (runId?: string) =>
-    request<{ ok: boolean }>('/api/autonomy/stop', { method: 'POST', body: JSON.stringify(runId ? { runId } : {}) }),
 };
 
 export function errorMessage(err: unknown): string {

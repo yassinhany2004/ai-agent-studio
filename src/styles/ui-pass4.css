@@ -1,0 +1,15 @@
+/* ==========================================================================
+   UI pass 4 — modal surfaces.
+   redesign.css:1547 paints a violet radial-gradient (rgba(139,92,246,.12)) over
+   .modal-panel, and the light theme repeats it with indigo. That single rule
+   tinted every modal in the app: the model picker, session settings, the
+   persona editor. Flat surface from the theme, no tint, no glow.
+   ========================================================================== */
+
+.modal-panel {
+  background: var(--bg-elev-2);
+}
+
+[data-theme='light'] .modal-panel {
+  background: var(--bg-elev-2);
+}

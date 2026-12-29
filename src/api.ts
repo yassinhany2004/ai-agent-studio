@@ -232,6 +232,14 @@ export const api = {
   pilotPlan: (body: PilotPlanRequest) =>
     request<PilotPlanResponse>('/api/pilot/plan', { method: 'POST', body: JSON.stringify(body) }),
 
+  // ---- Agent schedules ----------------------------------------------------
+  listSchedules: (sessionId: string) =>
+    request<{ schedules: Array<{ id: string; sessionId: string; prompt: string; kind: 'once' | 'cadence'; nextFireAt: number; intervalMinutes: number; status: string; fires: number }> }>(
+      `/api/sessions/${enc(sessionId)}/schedules`,
+    ),
+  cancelSchedule: (sessionId: string, scheduleId: string) =>
+    request<{ ok: boolean }>(`/api/sessions/${enc(sessionId)}/schedules/${enc(scheduleId)}`, { method: 'DELETE' }),
+
   // ---- Developer support page --------------------------------------------
   getSupport: () => request<SupportPayload>('/api/support'),
   listSupportersAdmin: () => request<{ supporters: SupporterPublic[] }>('/api/support/admin'),

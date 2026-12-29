@@ -460,3 +460,11 @@ textarea.input {
 .bg-fx canvas {
   display: none !important;
 }
+
+/* Settings: five red-filled "missing tool" pills in a row read as a second
+   accent. Neutral chip, red only on the icon. */
+.re-tool-chip.missing {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--border-strong) 60%, transparent);
+  background: var(--surface-2);
+}

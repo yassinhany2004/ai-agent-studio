@@ -495,3 +495,10 @@ textarea.input {
 .mode-switch{background:var(--bg-elev-2)}
 .mode-btn.active.mode-build{background:color-mix(in srgb,var(--accent) 16%,var(--bg-elev-3));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 34%,transparent)}
 .control-btn:hover:not(:disabled){box-shadow:none}
+
+/* third token family (redesign.css): --surface and --assistant-bubble were still navy */
+:root,
+[data-theme='dark'] {
+  --surface: rgba(19, 22, 21, 0.72);
+  --assistant-bubble: rgba(21, 25, 23, 0.72);
+}

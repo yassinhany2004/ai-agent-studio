@@ -559,16 +559,16 @@ export class AgentRunner {
               limit: quota.limit,
               used: quota.used,
               messageAr: accountCap
-                ? `الخطة المجانية تسمح بـ ${FREE_TIER_PER_ACCOUNT_DAILY} ردود يومياً لكل حساب، وحسابك استهلكها. تتجدد الساعة 12 منتصف الليل UTC. للنموذج الكامل أضف مفتاح مزوّد أو استخدم النموذج المحلي المدمج.`
-                : `الخطة المجانية المشتركة خلصت النهاردة: استُهلك ${FREE_TIER_SERVER_CEILING} من ${FREE_TIER_SHARED_DAILY} رد على مستوى الخادم. تتجدد الساعة 12 منتصف الليل UTC. أضف مفتاح مزوّد أو استخدم النموذج المحلي المدمج.`,
+                ? `الخطة المجانية تسمح بـ ${FREE_TIER_PER_ACCOUNT_DAILY} ردود يومياً لكل حساب، وحسابك استهلكها. تتجدد الساعة 12 منتصف الليل UTC. للنموذج الكامل أضف مفتاح مزوّد من عندك.`
+                : `الخطة المجانية المشتركة خلصت النهاردة: استُهلك ${FREE_TIER_SERVER_CEILING} من ${FREE_TIER_SHARED_DAILY} رد على مستوى الخادم. تتجدد الساعة 12 منتصف الليل UTC. أضف مفتاح مزوّد من عندك.`,
               messageEn: accountCap
                 ? `The free trial allows ${FREE_TIER_PER_ACCOUNT_DAILY} replies a day per account, and this account has used them.`
                 : `The shared free trial is used up for today (${FREE_TIER_SERVER_CEILING} of ${FREE_TIER_SHARED_DAILY} replies across this server).`,
             });
             throw new RunnerError(
               accountCap
-                ? `The free trial allows ${FREE_TIER_PER_ACCOUNT_DAILY} replies a day per account, and this account has used them. It resets at 00:00 UTC. Add a provider key or use the built-in local model for unlimited replies.`
-                : `The shared free trial is out of replies for today: ${FREE_TIER_SERVER_CEILING} of its ${FREE_TIER_SHARED_DAILY} daily replies are already used across this server. It resets at 00:00 UTC. Add a provider key or use the built-in local model.`,
+                ? `The free trial allows ${FREE_TIER_PER_ACCOUNT_DAILY} replies a day per account, and this account has used them. It resets at 00:00 UTC. Add your own provider key for unlimited replies.`
+                : `The shared free trial is out of replies for today: ${FREE_TIER_SERVER_CEILING} of its ${FREE_TIER_SHARED_DAILY} daily replies are already used across this server. It resets at 00:00 UTC. Add your own provider key to keep going.`,
               'FREE_TIER_CAP',
             );
           }
@@ -582,9 +582,9 @@ export class AgentRunner {
               code: 'FREE_TIER_TRIMMED',
               dropped: trimmed.dropped,
               messageAr:
-                `الخطة المجانية (تجربة): نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، وبحد أقصى ${FREE_TIER_PER_ACCOUNT_DAILY} لكل حساب، وأدوات الوكيل معطّلة، والسياق مختصر. للنموذج الكامل استخدم النموذج المحلي المدمج أو أضف مفتاح مزوّد.`,
+                `الخطة المجانية (تجربة): نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، وبحد أقصى ${FREE_TIER_PER_ACCOUNT_DAILY} لكل حساب، وأدوات الوكيل معطّلة، والسياق مختصر. للنموذج الكامل أضف مفتاح مزوّد من عندك.`,
               messageEn:
-                `Free trial: about 100 replies a day shared by everyone on this server, at most ${FREE_TIER_PER_ACCOUNT_DAILY} per account, agent tools off, context trimmed. For the full experience use the built-in local model or add a provider key.`,
+                `Free trial: about 100 replies a day shared by everyone on this server, at most ${FREE_TIER_PER_ACCOUNT_DAILY} per account, agent tools off, context trimmed. For the full experience, add your own provider key.`,
             });
           }
         }

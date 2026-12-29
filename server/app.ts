@@ -23,6 +23,7 @@ import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
 import { createToolRegistry } from './tools';
+import { SubAgentOrchestrator } from './agents/subagents';
 import { DeviceService } from './devices/service';
 import { AgentRunner } from './agent/runner';
 import { HttpError, badRequest, conflict, errorResponseBody, notFound } from './errors';
@@ -39,7 +40,6 @@ import { estimateMessageTokens } from '../shared/tokens';
 import { clampNumber } from '../shared/tokens';
 import { MAX_SYSTEM_PROMPT_CHARS } from '../shared/constants';
 import { AuthService } from './accounts';
-import { mountVoiceRoutes } from './voice';
 import { GameService, planScreenPilot } from './games/service';
 import type {
   AboutInfo,
@@ -218,8 +218,24 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   await schedules.migrate();
   const devices = new DeviceService(db);
   setDeviceRunner(devices);
-  const tools = createToolRegistry({ skills, analyzer, terminal, browser, schedules, devices });
+  // SubAgents: the main agent fans work out to parallel workers. The registry
+  // needs the tool, the tool needs the orchestrator, and the orchestrator needs
+  // the runner - so the callback resolves the orchestrator on first use.
+  let subAgents: SubAgentOrchestrator | null = null;
+  const tools = createToolRegistry({
+    skills,
+    analyzer,
+    terminal,
+    browser,
+    schedules,
+    devices,
+    subAgents: (input) => {
+      if (!subAgents) throw new Error('Sub-agents are not available on this instance.');
+      return subAgents.runBatch(input);
+    },
+  });
   const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, browser, schedules });
+  subAgents = new SubAgentOrchestrator({ db, bus, runner, config });
   // Scheduled wakes fire from here, not from a browser tab: the prompt is added
   // to the session as a message and a normal run starts, so the answer lands in
   // the conversation the user already has open.
@@ -414,11 +430,6 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Everything below /api (except the public routes above) needs a signed-in
   // account, or the legacy access code while it is still configured.
   app.use('/api', auth.middleware());
-
-  // ---- Voice mode: speech in, speech out ------------------------------------
-  // Registered with the other authenticated routes: it costs nothing but it
-  // spends the user's own speech quota on the engines the browser already uses.
-  mountVoiceRoutes(app, { dataDir: config.dataDir });
 
   app.get('/api/devices', ah(async (req, res) => {
     res.json({ devices: await devices.list(req.auth!.user!.id) });

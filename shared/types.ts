@@ -208,6 +208,7 @@ export interface ProjectPublic {
 
 export type LiveEventType =
   | 'status'
+  | 'notice'
   | 'run_started'
   | 'run_finished'
   | 'user_message'

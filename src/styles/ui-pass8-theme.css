@@ -86,3 +86,101 @@
   border-color: var(--accent);
   color: var(--text);
 }
+
+/* --------------------------------------------------------------------------
+   Chat composer layout (all themes).
+   The voice controls and the input were two flex siblings that each asked for
+   100% width, so on a phone they split the row in half and the textarea was
+   crushed to ~37px. One full-width composer, voice controls on their own slim
+   row underneath, so the input owns the row it is meant to own.
+   -------------------------------------------------------------------------- */
+.composer-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.composer-wrap > .composer,
+.composer-wrap > .composer-banner {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.composer-wrap > .voice-bar {
+  flex: 1 1 100%;
+  order: 2;
+  min-width: 0;
+}
+
+@media (min-width: 761px) {
+  .composer-wrap > .composer,
+  .composer-wrap > .composer-banner {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .composer-wrap > .voice-bar {
+    flex: 0 0 auto;
+    order: 2;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Onyx surface sweep.
+   These shells were painted before the palette existed: blue-black plates, an
+   indigo ghost button and a saturated green user bubble that ignored the token.
+   In Onyx they go neutral, so the only colour left on the screen is the accent.
+   -------------------------------------------------------------------------- */
+[data-theme='dark'][data-palette='onyx'] .composer-wrap {
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+}
+
+[data-theme='dark'][data-palette='onyx'] .composer {
+  background: var(--bg-elev-2);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-theme='dark'][data-palette='onyx'] .chat-head,
+[data-theme='dark'][data-palette='onyx'] .chat-subbar {
+  background: rgba(10, 10, 11, 0.72);
+}
+
+[data-theme='dark'][data-palette='onyx'] .live-toolbar {
+  background: rgba(12, 12, 14, 0.9);
+}
+
+[data-theme='dark'][data-palette='onyx'] .live-terminal {
+  background: var(--code-bg);
+  color: #cfd3d0;
+}
+
+[data-theme='dark'][data-palette='onyx'] .live-status-card,
+[data-theme='dark'][data-palette='onyx'] .live-tool-card {
+  background: var(--surface);
+}
+
+[data-theme='dark'][data-palette='onyx'] .btn-ghost {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+[data-theme='dark'][data-palette='onyx'] .btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+[data-theme='dark'][data-palette='onyx'] .mode-switch {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+[data-theme='dark'][data-palette='onyx'] .input,
+[data-theme='dark'][data-palette='onyx'] .seg-control.inline {
+  background: var(--bg-elev);
+}
+
+/* His own turns: the deep sage token instead of the hard-coded green. */
+[data-theme='dark'][data-palette='onyx'] .msg-row.user .user-bubble {
+  background: var(--user-bubble) !important;
+  color: var(--user-bubble-text) !important;
+  border-color: rgba(255, 255, 255, 0.09);
+}

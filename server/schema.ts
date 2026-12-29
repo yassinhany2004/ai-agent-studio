@@ -60,6 +60,8 @@ export const SQLITE_SCHEMA = `
     memory TEXT NOT NULL DEFAULT '',
     compacted_count INTEGER NOT NULL DEFAULT 0,
     permissions_override TEXT NOT NULL DEFAULT '{}',
+    sub_agent INTEGER NOT NULL DEFAULT 0,
+    parent_session_id TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
@@ -242,6 +244,8 @@ export const POSTGRES_SCHEMA = `
     memory TEXT NOT NULL DEFAULT '',
     compacted_count INTEGER NOT NULL DEFAULT 0,
     permissions_override TEXT NOT NULL DEFAULT '{}',
+    sub_agent INTEGER NOT NULL DEFAULT 0,
+    parent_session_id TEXT,
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL
   );

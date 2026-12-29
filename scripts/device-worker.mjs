@@ -321,8 +321,13 @@ const PHONE_KEYS = {
 };
 
 async function phoneJob(kind, payload) {
-  const serial = String(payload.__serial || payload.serial || '');
-  if (!serial) return { ok: false, output: 'This phone row has no adb serial. Reconnect the phone from Settings → Devices.', exitCode: null };
+  let serial = String(payload.__serial || payload.serial || '');
+  // Pairing and connecting happen before any phone exists, so they carry no serial.
+  if (!serial && kind !== 'phone_pair' && kind !== 'phone_connect') {
+    const found = await adbDevices();
+    serial = found.list[0] || '';
+    if (!serial) return { ok: false, output: 'No Android phone is connected over adb. Pair one from Settings → Devices first (أضف موبايل).', exitCode: null };
+  }
   const inputGated = kind === 'phone_tap' || kind === 'phone_swipe' || kind === 'phone_type' || kind === 'phone_keys' || kind === 'phone_apps';
   if (inputGated && kind !== 'phone_apps') {
     const stopped = refuseInput(kind.replace('phone_', ''));

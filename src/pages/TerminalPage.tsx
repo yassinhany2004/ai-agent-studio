@@ -55,7 +55,32 @@ export function TerminalPage() {
       fontSize: 12.5,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       scrollback: 5000,
-      theme: { background: '#05070f', foreground: '#d7e2f7', cursor: '#8b74ff', selectionBackground: '#2a2f4a' },
+      theme: {
+        // Neutral console, accent cursor, and a muted ANSI palette: the default
+        // bright green/cyan/yellow made the terminal the loudest screen in the
+        // app (mean saturation 0.41 against a 0.40 bar).
+        background: '#0b0e0c',
+        foreground: '#dfe7e0',
+        cursor: '#82d8bc',
+        cursorAccent: '#0b0e0c',
+        selectionBackground: '#26302a',
+        black: '#0b0e0c',
+        red: '#d98b8b',
+        green: '#8fbf9a',
+        yellow: '#c9b27e',
+        blue: '#8fa8bf',
+        magenta: '#b39cc4',
+        cyan: '#8fbfb4',
+        white: '#dfe7e0',
+        brightBlack: '#6f7b73',
+        brightRed: '#e0a0a0',
+        brightGreen: '#a3cfae',
+        brightYellow: '#d8c493',
+        brightBlue: '#a3b8cc',
+        brightMagenta: '#c4b0d4',
+        brightCyan: '#a3cfc4',
+        brightWhite: '#eef3ee',
+      },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);

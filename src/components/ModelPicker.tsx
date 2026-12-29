@@ -5,7 +5,6 @@ import { api, apiErrorText } from '../api';
 import { useApp } from '../store';
 import { cx, formatNumber, formatTokens } from '../lib/format';
 import type { ModelPublic } from '../../shared/types';
-import { LOCAL_MODELS, localModelSupported } from '../lib/localModel';
 
 function priceLabel(model: ModelPublic): string {
   if (!model.inputPrice && !model.outputPrice) return 'free';
@@ -27,9 +26,6 @@ export function ModelPicker() {
   const openSettings = useApp((s) => s.openSettings);
   const pushToast = useApp((s) => s.pushToast);
   const lang = useApp((s) => s.lang);
-  const localModelId = useApp((s) => s.localModelId);
-  const setLocalModel = useApp((s) => s.setLocalModel);
-  const localReady = localModelSupported();
 
   const [query, setQuery] = useState('');
   const [providerFilter, setProviderFilter] = useState<string>('');
@@ -113,52 +109,6 @@ export function ModelPicker() {
             ))}
           </select>
         </div>
-
-        {localReady && (
-          <div className="mp-local">
-            <div className="mp-manual-title">
-              <Sparkles size={13} /> {lang === 'ar' ? 'نموذج محلي داخل المتصفح — بدون مفتاح' : 'Local model, in your browser — no key'}
-            </div>
-            {LOCAL_MODELS.map((m) => {
-              const selected = localModelId === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  className={cx('mp-item', selected && 'selected')}
-                  onClick={() => {
-                    setLocalModel(m.id);
-                    pushToast('success', lang === 'ar' ? `تم اختيار ${m.label}` : `${m.label} selected`);
-                    close();
-                  }}
-                >
-                  <span className="mp-item-main">
-                    <span className="mp-item-name">{m.label}</span>
-                    <span className="mp-item-id">
-                      {lang === 'ar' ? m.note.ar : m.note.en}
-                    </span>
-                    <span className="mp-item-badges">
-                      <span className="mini-badge">{lang === 'ar' ? 'تنزيل' : 'download'} ~{m.sizeMb} MB</span>
-                      <span className="mini-badge muted">{lang === 'ar' ? 'بدون مفتاح' : 'no API key'}</span>
-                    </span>
-                  </span>
-                  {selected && (
-                    <span className="mp-check">
-                      <Check size={17} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-            {localModelId && (
-              <button type="button" className="link-btn" onClick={() => setLocalModel(null)}>
-                {lang === 'ar' ? 'إيقاف النموذج المحلي' : 'Turn the local model off'}
-              </button>
-            )}
-          </div>
-        )}
 
         {providers.length === 0 ? (
           <div className="mp-empty">

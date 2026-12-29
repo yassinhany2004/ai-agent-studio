@@ -240,8 +240,13 @@ export function buildSystemPrompt(input: BuildSystemPromptInput): string {
   const userName = (settings.userName || 'User').trim() || 'User';
   const template = (persona?.systemPrompt || '').trim() || (language === 'ar' ? DEFAULT_PERSONA_PROMPT_AR : DEFAULT_PERSONA_PROMPT_EN);
   const personaPrompt = renderPersonaPrompt(template, { userName, language, date });
+  const personaName = persona?.name || (language === 'ar' ? 'المساعد العام' : 'General Assistant');
+  const personaLead =
+    language === 'ar'
+      ? 'القسم ده هو شخصيتك: هويتك ونبرتك ولغتك. أي تعليم عام بعده ما يتناقضش معاه.'
+      : 'This section is your persona: your identity, voice and language. No general instruction later in this prompt overrides it.';
 
-  const parts: string[] = [personaPrompt];
+  const parts: string[] = [section(`Your persona: ${personaName}`, `${personaPrompt}\n\n${personaLead}`)];
 
   const langLabel = language === 'ar' ? 'Arabic (العربية)' : 'English';
   parts.push(

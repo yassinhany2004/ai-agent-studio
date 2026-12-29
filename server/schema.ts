@@ -162,6 +162,15 @@ export const SQLITE_SCHEMA = `
     used_at INTEGER
   );
 
+  -- Free-tier replies per account per UTC day (the shared free endpoint has a
+  -- daily ceiling for the whole server, so one account must not spend it).
+  CREATE TABLE IF NOT EXISTS free_tier_usage (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day)
+  );
+
   CREATE TABLE IF NOT EXISTS user_settings (
     user_id TEXT NOT NULL,
     key TEXT NOT NULL,
@@ -333,6 +342,13 @@ export const POSTGRES_SCHEMA = `
     expires_at BIGINT,
     used_by TEXT,
     used_at BIGINT
+  );
+
+  CREATE TABLE IF NOT EXISTS free_tier_usage (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day)
   );
 
   CREATE TABLE IF NOT EXISTS user_settings (

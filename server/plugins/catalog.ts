@@ -64,7 +64,7 @@ export const PLUGIN_CATALOG: CatalogEntry[] = [
       version: '1.0.0',
       description: 'Example plugin that reaches one HTTPS host and attaches one MCP server — it exists to show the permission warnings a plugin must declare.',
       author: 'AI Agent Studio',
-      permissions: ['network:api.github.com', 'mcp'],
+      permissions: ['network:api.github.com', 'network:mcp.deepwiki.com', 'mcp'],
       commands: [
         {
           name: 'repo',

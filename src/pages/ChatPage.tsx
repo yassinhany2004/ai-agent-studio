@@ -1068,6 +1068,8 @@ export function ChatPage() {
         </div>
       ))}
 
+      <FreeTierNotice />
+
       <LocalModelStatus />
 
       {!activeSessionId || activeSession ? (
@@ -1144,6 +1146,22 @@ function LocalModelStatus() {
           <span className="local-status-note">{status.text}</span>
         </>
       )}
+    </div>
+  );
+}
+
+/** Shown when the free endpoint forced a trimmed request. */
+function FreeTierNotice() {
+  const notice = useApp((s) => s.freeNotice);
+  const t = useApp((s) => s.t);
+  const setState = useApp.setState;
+  if (!notice) return null;
+  return (
+    <div className="local-status is-note" role="status">
+      <span className="local-status-label">{notice}</span>
+      <button type="button" className="link-btn" onClick={() => setState({ freeNotice: null })}>
+        {t('common.close')}
+      </button>
     </div>
   );
 }

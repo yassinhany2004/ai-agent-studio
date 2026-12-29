@@ -2341,3 +2341,41 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.phone-pair-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.phone-pair-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.phone-pair-title { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.phone-pair-title strong { font-size: 14px; color: var(--fg); }
+.phone-pair-title small { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+.phone-pair-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+
+.phone-pair-badge.st-connected { color: var(--accent); border-color: var(--accent); }
+.phone-pair-badge.st-error { color: #e0625d; border-color: #e0625d; }
+
+.phone-pair-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.phone-pair-input { max-width: 160px; letter-spacing: 0.3em; text-align: center; font-family: var(--font-mono); }
+.phone-pair-id { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.phone-pair-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.phone-pair-error { margin: 0; font-size: 12px; color: #e0625d; }

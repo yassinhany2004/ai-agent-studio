@@ -37,6 +37,7 @@ import { BrandGlyph, glyphForAvatar } from '../components/BrandGlyph';
 import { useApp, useActiveSession, selectActiveSession } from '../store';
 import type { I18nKey } from '../i18n';
 import { ApprovalCard } from '../components/ApprovalCard';
+import { SubAgentPanel } from '../components/SubAgentPanel';
 import { FirstRunGate } from '../components/WelcomeScreen';
 import { BrandCredit } from '../components/BrandCredit';
 import { api, type DevicePublic } from '../api';
@@ -1060,6 +1061,8 @@ export function ChatPage() {
           </button>
         </div>
       )}
+
+      {live.subagents.length ? <SubAgentPanel batches={live.subagents} /> : null}
 
       {live.pendingApprovals.map((a) => (
         <div key={a.approvalId} className="approval-dock">

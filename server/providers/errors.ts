@@ -112,9 +112,9 @@ export function errorCodeToMessages(code: string | undefined, status?: number, d
     case 'FREE_QUOTA':
       return {
         messageEn:
-          'The free trial is out of replies for today. It allows about 100 replies a day, shared by everyone using this server, and it resets at 00:00 UTC. Switch to the built-in local model (no key, runs in your browser) or add a provider key.',
+          'The free trial is out of replies for today. It allows about 100 replies a day, shared by everyone using this server, and it resets at 00:00 UTC. Add your own provider key to keep going.',
         messageAr:
-          'انتهت ردود الخطة المجانية لليوم. الحد نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، ويتجدّد عند 00:00 بتوقيت UTC. استخدم النموذج المحلي المدمج (بلا مفتاح، يعمل في متصفحك) أو أضف مفتاح مزوّد.',
+          'انتهت ردود الخطة المجانية لليوم. الحد نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، ويتجدّد عند 00:00 بتوقيت UTC. أضف مفتاح مزوّد من عندك للمتابعة.',
       };
     case 'BAD_REQUEST':
       return {

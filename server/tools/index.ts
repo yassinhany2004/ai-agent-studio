@@ -14,7 +14,7 @@ import type { BrowserService } from '../browser/service';
 import type { ScheduleService } from '../schedule/service';
 import type { DeviceService } from '../devices/service';
 import { createDeviceControlTools } from './deviceControlTools';
-import { createPhoneTools } from './phoneTools';
+import { createPhoneTools } from './androidTools';
 import { createBrowserTools } from './browserTools';
 import { createScheduleTools } from './scheduleTools';
 

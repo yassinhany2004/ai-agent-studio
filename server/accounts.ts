@@ -26,7 +26,7 @@ const SCRYPT_KEYLEN = 64;
  * flipped true only in a short-lived commit that is reverted as soon as the
  * owner's password is set. AI_AGENT_STUDIO_OWNER_RECOVERY=1 turns it on too.
  */
-const OWNER_RECOVERY_BUILD_FLAG = true;
+const OWNER_RECOVERY_BUILD_FLAG = false;
 const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 10 * 60 * 1000;
 
@@ -113,6 +113,8 @@ declare module 'express-serve-static-core' {
 
 export interface AuthOptions {
   accessCode?: string;
+  /** Operator proof for owner recovery: the deployment master key, never a user secret. */
+  operatorKey?: string;
   secureCookies?: boolean;
   /** Audit sink: the admin panel records sign-ins, failed attempts and recoveries. */
   audit?: (kind: 'signin' | 'signin_failed' | 'owner_recovery', entry: { userId?: string | null; detail: string; meta?: Record<string, unknown> }) => void;
@@ -121,6 +123,7 @@ export interface AuthOptions {
 export class AuthService {
   private readonly db: StudioDB;
   private readonly accessCode: string;
+  private readonly operatorKey: string;
   private readonly secureCookies: boolean;
   private readonly audit?: AuthOptions['audit'];
   private readonly failures = new Map<string, { count: number; resetAt: number }>();
@@ -128,6 +131,7 @@ export class AuthService {
   constructor(db: StudioDB, options: AuthOptions = {}) {
     this.db = db;
     this.accessCode = String(options.accessCode || '').trim();
+    this.operatorKey = String(options.operatorKey || '').trim();
     this.secureCookies = !!options.secureCookies;
     this.audit = options.audit;
   }
@@ -380,7 +384,8 @@ export class AuthService {
    */
   get ownerRecoveryEnabled(): boolean {
     const flag = OWNER_RECOVERY_BUILD_FLAG || String(process.env.AI_AGENT_STUDIO_OWNER_RECOVERY || '').trim() === '1';
-    return flag && this.accessCodeEnabled;
+    const hasProof = this.accessCode.length > 0 || this.operatorKey.length > 0;
+    return flag && hasProof;
   }
 
   async recoverOwner(input: { email: string; code: string; password: string; ip: string }): Promise<
@@ -391,7 +396,8 @@ export class AuthService {
     if (password.length < 8) return { error: 'weak' };
     const code = String(input.code || '');
     const email = String(input.email || '').trim().toLowerCase().slice(0, 200);
-    const codeOk = code.length > 0 && safeEqual(code, this.accessCode);
+    const proofs = [this.accessCode, this.operatorKey].filter((secret) => secret.length > 0);
+    const codeOk = code.length > 0 && proofs.some((secret) => safeEqual(code, secret));
     const user = codeOk && email ? await this.db.getUserByEmail(email) : null;
     if (!codeOk || !user || !user.is_owner) {
       this.audit?.('owner_recovery', {

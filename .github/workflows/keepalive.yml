@@ -1,0 +1,27 @@
+# Keeps the free Render web service warm so the first open is instant.
+# A free Render service spins down after 15 minutes without inbound traffic
+# and takes about a minute to spin back up. One request every 10 minutes
+# prevents that. Public repo, so these minutes are free.
+name: keep-alive
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Request the app
+        run: |
+          url="https://ai-agent-studio-fbws.onrender.com/"
+          out=$(curl -sS -o /dev/null -w '%{http_code} %{time_total}' --max-time 90 --retry 0 "$url")
+          echo "GET $url -> $out  (http_code time_total_seconds)"
+          case "$out" in
+            200*) echo "app is up" ;;
+            *) echo "app did not answer 200"; exit 1 ;;
+          esac

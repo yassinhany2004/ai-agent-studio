@@ -768,6 +768,14 @@ export const useApp = create<AppState>()((set, get) => {
       if (personaModel && state.models.some((m) => m.providerId === personaModel.providerId && m.modelId === personaModel.modelId)) {
         model = personaModel;
       }
+      // The account's primary provider wins for a new chat unless this device
+      // already picked a model by hand.
+      const primaryModel = state.settings?.defaultProviderId && state.settings?.defaultModelId
+        ? { providerId: state.settings.defaultProviderId, modelId: state.settings.defaultModelId }
+        : null;
+      if (!state.draftModel && primaryModel && state.models.some((m) => m.providerId === primaryModel.providerId && m.modelId === primaryModel.modelId)) {
+        model = primaryModel;
+      }
       if (!model || !state.models.some((m) => m.providerId === model!.providerId && m.modelId === model!.modelId)) {
         model = pickDefaultModel(state.models);
       }

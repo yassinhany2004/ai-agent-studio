@@ -13,11 +13,15 @@ import { Background3D } from './Background3D';
  */
 export type BgMood = 'aurora' | 'nebula' | 'grid' | 'ember';
 
+// One accent, two tones of it. Every mood used to be its own hue pair
+// (indigo/cyan, violet/pink, blue/slate, orange/rose), which is what put four
+// competing accents behind every screen. The moods now differ by light
+// placement only, never by hue.
 const ACCENTS: Record<BgMood, { a: string; b: string }> = {
-  aurora: { a: '#6366f1', b: '#22d3ee' },
-  nebula: { a: '#a855f7', b: '#ec4899' },
-  grid: { a: '#3b82f6', b: '#94a3b8' },
-  ember: { a: '#fb923c', b: '#f43f5e' },
+  aurora: { a: '#7FA98C', b: '#4E6F5C' },
+  nebula: { a: '#7FA98C', b: '#4E6F5C' },
+  grid: { a: '#7FA98C', b: '#4E6F5C' },
+  ember: { a: '#7FA98C', b: '#4E6F5C' },
 };
 
 export function BackgroundFX({

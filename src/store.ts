@@ -6,10 +6,12 @@ import { DEFAULT_APPEARANCE, normalizeAppearance, type Appearance } from '../sha
 import type { Lang } from './i18n';
 import { makeT } from './i18n';
 import { applyLiveEvent, deriveLive, emptyLive, type LiveSnapshot } from './lib/live';
+import { checkVerifier, deriveKey, isSealed, makeVerifier, openText, randomSalt, sealText } from './lib/seal';
 import { estimateMessageTokens, estimateTokens, formatTokens } from '../shared/tokens';
 import type {
   AboutInfo,
   AgentMode,
+  PrivacyStatus,
   Attachment,
   AuthStatus,
   EventFilter,
@@ -29,7 +31,33 @@ import { DEFAULT_PROJECT_ID } from '../shared/constants';
 import { BRAND_FALLBACK } from './brand';
 
 export type View = 'chat' | 'agents' | 'terminal' | 're' | 'skills' | 'personas' | 'usage' | 'settings' | 'games' | 'pilot' | 'support';
-export type SettingsTab = 'general' | 'appearance' | 'providers' | 'mcp' | 'optimization';
+export type SettingsTab = 'general' | 'appearance' | 'providers' | 'mcp' | 'plugins' | 'optimization' | 'privacy';
+
+/**
+ * The chat key. It exists only in this tab's memory: it is derived from the
+ * passphrase in the browser and is never put in the store's persisted state, in
+ * a cookie or in a request body. A reload asks for the passphrase again.
+ */
+let chatKey: CryptoKey | null = null;
+
+/** Opens the sealed strings in a stored transcript. Unreadable rows stay locked. */
+async function openMessages(list: StoredMessage[]): Promise<StoredMessage[]> {
+  if (!chatKey || !list.some((m) => isSealed(m.content))) return list;
+  const key = chatKey;
+  return Promise.all(
+    list.map(async (m) => {
+      if (!isSealed(m.content)) return m;
+      const opened = await openText(key, m.content);
+      return { ...m, content: opened ?? '', meta: { ...(m.meta || {}), sealed: true, unreadable: opened === null } };
+    }),
+  );
+}
+
+/** Seals text for storage when a key is present; otherwise returns the text as-is. */
+async function sealForStorage(text: string): Promise<string> {
+  if (!chatKey) return text;
+  return sealText(chatKey, text);
+}
 export type ToastKind = 'info' | 'success' | 'error' | 'warning';
 
 export interface Toast {
@@ -106,6 +134,15 @@ export interface AppState {
   usage: UsageDashboard | null;
   usageLoading: boolean;
 
+  /** Locked-storage state. `locked` = the account has a lock; `unlocked` = key in this tab. */
+  privacy: {
+    loaded: boolean;
+    locked: boolean;
+    unlocked: boolean;
+    since: number | null;
+  };
+  privacyStatus: PrivacyStatus | null;
+
   t: ReturnType<typeof makeT>;
 
   // Lifecycle & preferences
@@ -145,6 +182,11 @@ export interface AppState {
 
   // Data loading
   refreshSessions: () => Promise<void>;
+  loadPrivacy: () => Promise<void>;
+  enableLock: (passphrase: string) => Promise<boolean>;
+  unlockPrivacy: (passphrase: string) => Promise<boolean>;
+  lockNow: () => void;
+  disableLock: () => Promise<void>;
   refreshSettings: () => Promise<void>;
   refreshProviders: () => Promise<void>;
   refreshModels: () => Promise<void>;
@@ -158,7 +200,7 @@ export interface AppState {
 
   // Sessions & live
   selectSession: (id: string) => Promise<void>;
-  newChat: (opts?: { personaId?: string; mode?: AgentMode; projectId?: string }) => Promise<SessionPublic | null>;
+  newChat: (opts?: { personaId?: string; mode?: AgentMode; projectId?: string; private?: boolean }) => Promise<SessionPublic | null>;
   closeActiveSession: () => void;
   updateSession: (patch: Parameters<typeof api.updateSession>[1]) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
@@ -355,6 +397,8 @@ export const useApp = create<AppState>()((set, get) => {
 
     usage: null,
     usageLoading: false,
+    privacy: { loaded: false, locked: false, unlocked: false, since: null },
+    privacyStatus: null,
 
     t: makeT(initialLang),
 
@@ -371,6 +415,7 @@ export const useApp = create<AppState>()((set, get) => {
           set({ booted: true, bootError: null, locked: true, auth, about });
           return;
         }
+        void get().loadPrivacy();
         const [settings, providers, models, personas, skills, plugins, projects, sessions] = await Promise.all([
           api.getSettings(),
           api.listProviders(),
@@ -731,7 +776,8 @@ export const useApp = create<AppState>()((set, get) => {
       seenEventSeqs = new Set<number>();
       closeSSE();
       try {
-        const [session, messages, evRes] = await Promise.all([api.getSession(id), api.getMessages(id), api.getEvents(id, 0, 4000)]);
+        const [session, stored, evRes] = await Promise.all([api.getSession(id), api.getMessages(id), api.getEvents(id, 0, 4000)]);
+        const messages = await openMessages(stored);
         if (get().activeSessionId !== id || sessionSwitchToken !== token) return;
         const events = evRes.events || [];
         for (const ev of events) if (ev.seq > 0) seenEventSeqs.add(ev.seq);
@@ -773,6 +819,77 @@ export const useApp = create<AppState>()((set, get) => {
       }
     },
 
+    loadPrivacy: async () => {
+      try {
+        const status = await api.privacyStatus();
+        set({
+          privacyStatus: status,
+          privacy: { loaded: true, locked: status.locked, unlocked: !!chatKey, since: status.since },
+        });
+      } catch {
+        set((s) => ({ privacy: { ...s.privacy, loaded: true } }));
+      }
+    },
+
+    enableLock: async (passphrase) => {
+      const lang = get().lang;
+      if (passphrase.trim().length < 8) {
+        get().pushToast('warning', get().t('privacy.passShort'));
+        return false;
+      }
+      try {
+        const salt = randomSalt();
+        const key = await deriveKey(passphrase, salt);
+        const verifier = await makeVerifier(key);
+        await api.setLock({ salt, verifier });
+        chatKey = key;
+        await get().loadPrivacy();
+        get().pushToast('success', get().t('privacy.lockedToast'));
+        return true;
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, lang));
+        return false;
+      }
+    },
+
+    unlockPrivacy: async (passphrase) => {
+      const status = get().privacyStatus || (await api.privacyStatus().catch(() => null));
+      if (!status || !status.salt || !status.verifier) return false;
+      try {
+        const key = await deriveKey(passphrase, status.salt);
+        if (!(await checkVerifier(key, status.verifier))) {
+          get().pushToast('error', get().t('privacy.wrongPass'));
+          return false;
+        }
+        chatKey = key;
+        set((s) => ({ privacy: { ...s.privacy, loaded: true, locked: true, unlocked: true, since: status.since } }));
+        get().pushToast('success', get().t('privacy.unlockedToast'));
+        await get().refreshMessages();
+        return true;
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+        return false;
+      }
+    },
+
+    lockNow: () => {
+      chatKey = null;
+      set((s) => ({ privacy: { ...s.privacy, unlocked: false } }));
+      void get().refreshMessages();
+      get().pushToast('info', get().t('privacy.relockedToast'));
+    },
+
+    disableLock: async () => {
+      try {
+        const res = await api.clearLock();
+        chatKey = null;
+        await get().loadPrivacy();
+        get().pushToast('warning', res.warning || get().t('privacy.disabledToast'));
+      } catch (err) {
+        get().pushToast('error', apiErrorText(err, get().lang));
+      }
+    },
+
     newChat: async (opts = {}) => {
       const state = get();
       const t = state.t;
@@ -802,6 +919,7 @@ export const useApp = create<AppState>()((set, get) => {
           projectId: opts.projectId || state.projectFilter || undefined,
           providerId: model?.providerId || null,
           modelId: model?.modelId || null,
+          private: opts.private === true,
         });
         set((s) => ({ sessions: [session, ...s.sessions.filter((x) => x.id !== session.id)], view: 'chat', sidebarOpen: false }));
         await get().selectSession(session.id);
@@ -892,7 +1010,7 @@ export const useApp = create<AppState>()((set, get) => {
       const id = get().activeSessionId;
       if (!id) return;
       try {
-        const messages = await api.getMessages(id);
+        const messages = await openMessages(await api.getMessages(id));
         if (get().activeSessionId !== id) return;
         set({ messages });
       } catch {
@@ -960,6 +1078,19 @@ export const useApp = create<AppState>()((set, get) => {
           }
           patch.streamingText = '';
           patch.streamingRunId = null;
+          // A locked chat stores the reply as ciphertext produced here: the server
+          // streamed it but never had a copy it could keep.
+          if (chatKey && String(ev.data?.content || '')) {
+            const text = String(ev.data?.content || '');
+            void (async () => {
+              try {
+                const cipher = await sealForStorage(text);
+                await api.sealMessage(evSessionId, { role: 'assistant', cipher, tokensEst: estimateTokens(text) });
+              } catch {
+                /* the reply is still on screen; storing it is best effort */
+              }
+            })();
+          }
           break;
         }
         case 'user_message': {
@@ -1097,7 +1228,8 @@ export const useApp = create<AppState>()((set, get) => {
         void (async () => {
           const id = evSessionId;
           try {
-            const [messages, sessions, session] = await Promise.all([api.getMessages(id), api.listSessions(), api.getSession(id)]);
+            const [storedMessages, sessions, session] = await Promise.all([api.getMessages(id), api.listSessions(), api.getSession(id)]);
+            const messages = await openMessages(storedMessages);
             if (get().activeSessionId !== id) {
               set({ sessions });
               return;
@@ -1198,7 +1330,21 @@ export const useApp = create<AppState>()((set, get) => {
           if (!session) return false;
           sessionId = session.id;
         }
-        const res = await api.sendMessage(sessionId, { content: clean, attachments, language: get().lang });
+        const locked = !!chatKey;
+        const body: Parameters<typeof api.sendMessage>[1] = { content: clean, attachments, language: get().lang };
+        if (locked) {
+          // The sealed copy is what goes to disk; the plaintext below is used for
+          // this one run and never stored. The transcript travels with it because
+          // the server cannot read what it saved.
+          body.contentCipher = await sealForStorage(clean);
+          body.history = [
+            ...get().messages
+              .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content)
+              .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+            { role: 'user' as const, content: clean },
+          ];
+        }
+        const res = await api.sendMessage(sessionId, body);
         set({ draft: '', draftAttachments: [] });
         // Mark the session active immediately so the composer switches to Stop even before the SSE event lands.
         // The SSE run_started/status events will confirm.

@@ -34,6 +34,7 @@ import type {
   PendingApproval,
   ReScanResponse,
   ReUploadResponse,
+  PrivacyStatus,
 } from '../shared/types';
 import type { AutonomyRunView, AutonomySettings, AutonomyState } from '../shared/autonomy';
 
@@ -331,6 +332,7 @@ export const api = {
     providerId?: string | null;
     modelId?: string | null;
     tokenBudget?: number;
+    private?: boolean;
   }) => request<SessionPublic>('/api/sessions', { method: 'POST', body: JSON.stringify(body) }),
   getSession: (id: string) => request<SessionPublic>(`/api/sessions/${enc(id)}`),
   updateSession: (
@@ -349,11 +351,32 @@ export const api = {
   ) => request<SessionPublic>(`/api/sessions/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteSession: (id: string) => request<{ ok: boolean }>(`/api/sessions/${enc(id)}`, { method: 'DELETE' }),
   getMessages: (id: string) => request<StoredMessage[]>(`/api/sessions/${enc(id)}/messages`),
-  sendMessage: (id: string, body: { content: string; attachments?: Attachment[]; language?: 'en' | 'ar'; local?: boolean }) =>
+  sendMessage: (
+    id: string,
+    body: {
+      content: string;
+      attachments?: Attachment[];
+      language?: 'en' | 'ar';
+      local?: boolean;
+      /** Locked accounts: the sealed copy that goes to disk. */
+      contentCipher?: string;
+      /** Locked accounts: the decrypted transcript, used for this run only. */
+      history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    },
+  ) =>
     request<{ ok: boolean; runId?: string; local?: boolean; message: StoredMessage }>(`/api/sessions/${enc(id)}/messages`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  sealMessage: (id: string, body: { role: 'user' | 'assistant'; cipher: string; tokensEst?: number; meta?: Record<string, unknown> }) =>
+    request<{ ok: boolean; message: StoredMessage }>(`/api/sessions/${enc(id)}/seal`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  privacyStatus: () => request<PrivacyStatus>('/api/privacy/status'),
+  setLock: (body: { salt: string; verifier: string }) =>
+    request<{ ok: boolean; locked: boolean }>('/api/privacy/lock', { method: 'POST', body: JSON.stringify(body) }),
+  clearLock: () => request<{ ok: boolean; locked: boolean; warning?: string }>('/api/privacy/lock', { method: 'DELETE' }),
   localReply: (id: string, body: { content: string; model?: string }) =>
     request<{ ok: boolean; message: StoredMessage }>(`/api/sessions/${enc(id)}/local-reply`, {
       method: 'POST',

@@ -39,6 +39,7 @@ import { estimateMessageTokens } from '../shared/tokens';
 import { clampNumber } from '../shared/tokens';
 import { MAX_SYSTEM_PROMPT_CHARS } from '../shared/constants';
 import { AuthService } from './accounts';
+import { mountVoiceRoutes } from './voice';
 import { GameService, planScreenPilot } from './games/service';
 import type {
   AboutInfo,
@@ -413,6 +414,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Everything below /api (except the public routes above) needs a signed-in
   // account, or the legacy access code while it is still configured.
   app.use('/api', auth.middleware());
+
+  // ---- Voice mode: speech in, speech out ------------------------------------
+  // Registered with the other authenticated routes: it costs nothing but it
+  // spends the user's own speech quota on the engines the browser already uses.
+  mountVoiceRoutes(app, { dataDir: config.dataDir });
 
   app.get('/api/devices', ah(async (req, res) => {
     res.json({ devices: await devices.list(req.auth!.user!.id) });

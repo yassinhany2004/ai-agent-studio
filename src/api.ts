@@ -196,6 +196,7 @@ export interface DevicePublic {
   name: string;
   platform: string;
   online: boolean;
+  inputEnabled: boolean;
   createdAt: number;
   lastSeenAt: number | null;
 }
@@ -253,6 +254,9 @@ export const api = {
   listDevices: () => request<{ devices: DevicePublic[] }>('/api/devices'),
   createDevicePairingCode: () => request<{ code: string; expiresAt: number }>('/api/devices/pairing-code', { method: 'POST' }),
   revokeDevice: (id: string) => request<{ ok: boolean }>(`/api/devices/${enc(id)}`, { method: 'DELETE' }),
+  setDeviceInput: (id: string, inputEnabled: boolean) =>
+    request<{ ok: boolean; inputEnabled: boolean }>(`/api/devices/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ inputEnabled }) }),
+  panicDevice: (id: string) => request<{ ok: boolean }>(`/api/devices/${enc(id)}/panic`, { method: 'POST', body: JSON.stringify({}) }),
 
   // ---- Settings -----------------------------------------------------------
   getSettings: () => request<SettingsPublic>('/api/settings'),

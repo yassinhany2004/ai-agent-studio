@@ -336,6 +336,17 @@ export class AutonomyService {
       const cost = await this.sessionCost(run.session_id);
       const delta = Math.max(0, cost - run.cost_usd);
       const toolCalls = await this.countToolCalls(run.session_id, open.started_at);
+      if (!lastText.trim()) {
+        // No answer at all: the step failed (a refused provider, a crash). Say so
+        // in the log and stop the run instead of burning the remaining steps.
+        const failure = await this.lastErrorText(run.session_id, open.started_at);
+        await this.db.sql
+          .prepare('UPDATE autonomy_steps SET status = ?, summary = ?, tool_calls = ?, cost_usd = ?, ended_at = ? WHERE id = ?')
+          .run('error', failure || 'The step ended without an answer.', toolCalls, delta, now, open.id);
+        await this.db.sql.prepare('UPDATE autonomy_runs SET cost_usd = ? WHERE id = ?').run(cost, run.id);
+        await this.finish(run, 'error', 'error');
+        return;
+      }
       const blocked = lastText.includes(AUTONOMY_BLOCKED);
       const stepStatus: AutonomyStepStatus = blocked ? 'blocked' : 'done';
       await this.db.sql
@@ -437,6 +448,20 @@ export class AutonomyService {
       await this.bus.emit(run.session_id, 'notice', { autonomy: true, runId: run.id, message });
     } catch {
       /* an event that cannot be stored must not stop the run */
+    }
+  }
+
+  /** The last error the runner emitted during this step, for the step log. */
+  private async lastErrorText(sessionId: string, since: number): Promise<string> {
+    try {
+      const row = await this.db.sql
+        .prepare("SELECT data FROM events WHERE session_id = ? AND type = 'error' AND ts >= ? ORDER BY id DESC LIMIT 1")
+        .get<{ data: string }>(sessionId, since);
+      if (!row?.data) return '';
+      const parsed = JSON.parse(row.data) as { message?: string; code?: string };
+      return `Run failed: ${parsed.message || parsed.code || 'unknown error'}`.slice(0, 600);
+    } catch {
+      return '';
     }
   }
 

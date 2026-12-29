@@ -13,6 +13,7 @@ import {
   Eye,
   FileDiff,
   FileText,
+  Monitor,
   FolderOpen,
   Loader2,
   Pause,
@@ -36,6 +37,7 @@ import { api } from '../api';
 import type { EventFilter, LiveEvent, LiveEventType } from '../../shared/types';
 import type { I18nKey } from '../i18n';
 import { FilesPanel } from './FilesPanel';
+import { ChatScreen } from './ChatScreen';
 
 const FILTERS: Array<{ key: EventFilter; label: I18nKey }> = [
   { key: 'all', label: 'live.filter.all' },
@@ -507,6 +509,9 @@ export function LivePanel() {
         <button type="button" role="tab" aria-selected={rightTab === 'files'} className={cx('right-tab', rightTab === 'files' && 'active')} onClick={() => setRightTab('files')}>
           <FolderOpen size={15} /> {t('live.tab.files')}
         </button>
+        <button type="button" role="tab" aria-selected={rightTab === 'screen'} className={cx('right-tab', rightTab === 'screen' && 'active')} onClick={() => setRightTab('screen')}>
+          <Monitor size={15} /> {t('screen.tab')}
+        </button>
         <button
           type="button"
           className="right-close-mobile"
@@ -518,7 +523,9 @@ export function LivePanel() {
         </button>
       </div>
 
-      {rightTab === 'files' ? (
+      {rightTab === 'screen' ? (
+        <ChatScreen />
+      ) : rightTab === 'files' ? (
         <FilesPanel />
       ) : (
         <>

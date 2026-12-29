@@ -47,6 +47,22 @@ export interface ApprovalDecision {
 
 export interface RunOptions {
   language?: 'en' | 'ar';
+  /**
+   * Set when this run is one worker of a fan-out started by the SubAgents layer.
+   * The run is otherwise a normal run: same loop, same tools, same event stream.
+   */
+  subAgent?: SubAgentRunSpec;
+}
+
+/** What a sub-agent run is told about its slice of the parent's task. */
+export interface SubAgentRunSpec {
+  batchId: string;
+  index: number;
+  total: number;
+  label: string;
+  task: string;
+  /** Tool names this worker may call. Empty means the whole set for its mode. */
+  allowTools?: string[];
 }
 
 interface PendingEntry {
@@ -145,9 +161,41 @@ function parseOverride(raw: string | undefined): Record<string, string> {
   }
 }
 
+/**
+ * Narrows a run's tool set to the names a sub-agent slice was given. An empty or
+ * missing allow-list means "everything this mode offers", which is what a normal
+ * (non-sub-agent) run always gets.
+ */
+function scopeTools<T extends { name: string }>(tools: T[], allow: string[] | undefined): T[] {
+  const wanted = (allow || []).map((n) => String(n || '').trim()).filter(Boolean);
+  if (!wanted.length) return tools;
+  const set = new Set(wanted);
+  return tools.filter((t) => set.has(t.name));
+}
+
+/**
+ * The instructions a sub-agent run gets on top of the normal system prompt. It
+ * says what the worker owns, that it cannot ask anything mid-run, and which
+ * tools it may use - so the answer comes back as a result, not a conversation.
+ */
+function subAgentPreamble(spec: SubAgentRunSpec, toolNames: string[]): string {
+  const tools = toolNames.length ? toolNames.join(', ') : '(no tools - answer from what you already have)';
+  return [
+    '## Sub-agent role (this run)',
+    `You are sub-agent ${spec.index + 1} of ${spec.total}, working one slice of a task a main agent split up.`, 
+    `Your slice: ${spec.task.trim()}`,
+    '',
+    'Rules for this run:',
+    '- Answer with the result itself: findings, the answer, numbers, names, sources, file paths. No preamble, no restating the task.',
+    '- You cannot ask the main agent anything mid-run. If something is missing, take the most reasonable assumption, state it in one line, and continue.',
+    `- Use only these tools: ${tools}. Anything else is out of scope.`,
+    '- Other sub-agents are working the other slices at the same time. Never speak for them and do not redo their part.',
+    '- Be brief. The main agent has to merge your answer with the others.',
+  ].join('\n');
+}
+
 /** Truncates very large string values in tool args before they are written to the event log. */
-export function sanitizeArgsForEvent(args: Record<string, any>, maxString = 2500): Record<string, any> {
-  const out: Record<string, any> = {};
+export function sanitizeArgsForEvent(args: Record<string, any>, maxString = 2500): Record<string, any> {  const out: Record<string, any> = {};
   for (const [key, value] of Object.entries(args || {})) {
     if (typeof value === 'string') {
       out[key] = value.length > maxString ? `${value.slice(0, maxString)}… [${value.length} chars total]` : value;
@@ -447,7 +495,11 @@ export class AgentRunner {
         const allowToolsThisRound = allowToolsBase && round < MAX_TOOL_ROUNDS;
         const mcpTools = allowToolsThisRound && this.deps.mcp ? await this.deps.mcp.toolsForOwner(session.ownerId ?? null) : [];
         const modeTools = allowToolsThisRound ? [...this.deps.tools.forMode(session.mode), ...mcpTools] : [];
-        const toolSchemas: ToolDefinition[] = allowToolsThisRound ? this.deps.tools.schemas(modeTools) : [];
+        // A sub-agent only ever sees the tools its slice was given. The same
+        // filter is enforced again when a call arrives, so a model that invents
+        // a tool name cannot widen its own reach.
+        const scopedTools = scopeTools(modeTools, run.options.subAgent?.allowTools);
+        const toolSchemas: ToolDefinition[] = allowToolsThisRound ? this.deps.tools.schemas(scopedTools) : [];
 
         const buildCtx = async (sess: SessionPublic) =>
           buildAgentContext({
@@ -457,11 +509,14 @@ export class AgentRunner {
             allSkills: await this.deps.skills.listSkills(),
             settings,
             mode: sess.mode,
-            toolNames: modeTools.map((t) => t.name),
+            toolNames: scopedTools.map((t) => t.name),
             alreadyLoadedSlugs: [...loadedSlugs],
           });
 
         let context = await buildCtx(session);
+        if (run.options.subAgent) {
+          context = { ...context, system: `${context.system}\n\n${subAgentPreamble(run.options.subAgent, scopedTools.map((t) => t.name))}` };
+        }
 
         // ---- Auto-compaction of older turns into the memory block ----------
         const contextWindow = Math.max(4096, model.context_window || 128_000);
@@ -1079,6 +1134,31 @@ export class AgentRunner {
       // MCP tools are attached per owner at run time, so resolve them here too.
       tool = (await this.deps.mcp.toolsForOwner(session.ownerId ?? null)).find((t) => t.name === call.name);
     }
+    // A sub-agent may only call the tools its slice was given, whatever the
+    // model decided to write in the call.
+    const sliceAllow = run.options.subAgent?.allowTools || [];
+    if (tool && sliceAllow.length && !sliceAllow.includes(tool.name)) {
+      try {
+        bus.emit(sessionId, 'tool_call', {
+          runId: run.runId,
+          callId: call.id,
+          name: call.name,
+          args: safeArgs,
+          title: call.name,
+          summary: 'Not in this sub-agent\'s tool set.',
+          kind: 'read',
+          status: 'denied',
+          requiresApproval: false,
+        });
+      } catch {
+        /* ignore */
+      }
+      await this.recordToolResult(run, call, `Error: tool "${call.name}" is not part of this sub-agent's slice. Available: ${sliceAllow.join(', ')}.`, {
+        isError: true,
+        durationMs: Date.now() - started,
+      });
+      return;
+    }
     if (!tool) {
       const available = tools.forMode(session.mode).map((t) => t.name).join(', ') || '(none)';
       try {
@@ -1136,6 +1216,7 @@ export class AgentRunner {
     const allowed = getAllowedSkills(persona, allSkills);
     const runtime: ToolRuntime = {
       sessionId,
+      runId: run.runId,
       callId: call.id,
       ownerId: session.ownerId ?? null,
       workspaceDir: session.workspaceDir,

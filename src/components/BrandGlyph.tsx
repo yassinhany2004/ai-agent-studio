@@ -42,9 +42,12 @@ export function BrandGlyph({ name = 'mark', size = 24, className, ...rest }: Bra
   const defs = (
     <defs>
       <linearGradient id={gradient} x1="3" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#a48fff" />
-        <stop offset="0.55" stopColor="#8b74ff" />
-        <stop offset="1" stopColor="#22d3ee" />
+        {/* One accent: every glyph used to carry its own violet-to-cyan
+            gradient, which put a second and third accent on every screen that
+            showed an avatar. currentColor keeps the shape, drops the hues. */}
+        <stop stopColor="currentColor" />
+        <stop offset="0.55" stopColor="currentColor" />
+        <stop offset="1" stopColor="currentColor" />
       </linearGradient>
     </defs>
   );

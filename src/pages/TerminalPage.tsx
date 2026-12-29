@@ -36,6 +36,7 @@ export function TerminalPage() {
   const [pending, setPending] = useState<{ command: string; reason?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [harness, setHarness] = useState<'codex' | 'opencode'>('codex');
+  const [jail, setJail] = useState<{ enabled: boolean; abi: number | null; reason: string } | null>(null);
   const [mirror, setMirror] = useState('');
 
   const deviceAuth = useMemo(() => {
@@ -127,6 +128,7 @@ export function TerminalPage() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((info) => {
         setCwd(info.cwd || '');
+        if (info.sandbox) setJail(info.sandbox);
         setTimeout(resize, 250);
       })
       .catch(() => pushToast('error', L('Could not open a terminal', 'تعذّر فتح الطرفية')));
@@ -216,14 +218,19 @@ export function TerminalPage() {
             <h1>{L('Terminal', 'الطرفية')}</h1>
             <p className="hint">
               {L(
-                'A real shell in this agent’s workspace. Commands that can destroy, publish or write outside it ask first.',
-                'صدفة حقيقية داخل مساحة عمل هذا الوكيل. الأوامر التي قد تُتلف أو تنشر أو تكتب خارجها تطلب موافقة أولًا.',
+                'A real shell in this agent’s workspace, jailed by the kernel to that folder: other workspaces, the database and the app’s secrets are not readable from it. Commands that can destroy or publish still ask first.',
+                'صدفة حقيقية داخل مساحة عمل هذا الوكيل، ومعزولة على مستوى النواة على هذا المجلد وحده: مساحات العمل الأخرى وقاعدة البيانات وأسرار التطبيق غير قابلة للقراءة منها. الأوامر التي قد تُتلف أو تنشر ما زالت تطلب موافقة أولًا.',
               )}
             </p>
           </div>
         </div>
         <div className="terminal-head-actions">
           <span className={cx('terminal-status', connected ? 'ok' : 'off')}>{connected ? L('connected', 'متصل') : L('offline', 'غير متصل')}</span>
+          {jail && (
+            <span className={cx('terminal-status', jail.enabled ? 'ok' : 'off')} title={jail.reason}>
+              {jail.enabled ? L(`sandboxed (landlock ${jail.abi})`, `معزولة (Landlock ${jail.abi})`) : L('not sandboxed', 'غير معزولة')}
+            </span>
+          )}
           <select
             className="select terminal-harness"
             value={harness}

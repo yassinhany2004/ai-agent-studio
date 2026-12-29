@@ -563,8 +563,10 @@ export class AgentRunner {
             await this.emit(run, 'notice', {
               code: 'FREE_TIER_TRIMMED',
               dropped: trimmed.dropped,
-              messageAr: 'الخطة المجانية: تم تقليص السياق وأدوات الوكيل معطّلة في هذه الجلسة. أضف مفتاح مزوّد لتشغيل الأدوات.',
-              messageEn: 'Free tier: the context was trimmed and agent tools are off in this session. Add a provider key to run tools.',
+              messageAr:
+                'الخطة المجانية (تجربة): نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، وأدوات الوكيل معطّلة، والسياق مختصر. للنموذج الكامل استخدم النموذج المحلي المدمج أو أضف مفتاح مزوّد.',
+              messageEn:
+                'Free trial: about 100 replies a day shared by everyone on this server, agent tools off, context trimmed. For the full experience use the built-in local model or add a provider key.',
             });
           }
         }

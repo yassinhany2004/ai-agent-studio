@@ -167,10 +167,11 @@ Write-Output "$($b.Width)x$($b.Height)"`, 25_000);
     try { unlinkSync(file); } catch { /* temp */ }
     return { ok: true, output: `Screenshot ${res.out.trim()}`, image: bytes.toString('base64'), exitCode: 0 };
   }
-  // Linux / macOS: ImageMagick's import for the root window, then scrot as backup.
+  // Linux: scrot talks to X11 directly (some ImageMagick builds ship without the
+  // X11 delegate), so it goes first and import is the backup.
   const file = `/tmp/aias-shot-${Date.now()}.png`;
-  let res = await run('import', ['-window', 'root', file]);
-  if (res.code !== 0 || !existsSync(file)) res = await run('scrot', ['-o', file]);
+  let res = await run('scrot', ['-o', file]);
+  if (res.code !== 0 || !existsSync(file)) res = await run('import', ['-window', 'root', file]);
   if (!existsSync(file)) {
     return { ok: false, output: `Could not capture the screen. Is a display available (DISPLAY=${process.env.DISPLAY || 'unset'})? ${res.err || res.out}`, exitCode: 1 };
   }
@@ -261,14 +262,24 @@ async function windowAction(payload) {
     }
     return { ok: true, output: titles.length ? titles.join('\n') : 'No visible windows.', exitCode: 0 };
   }
+  let rows = [];
   const res = await run('wmctrl', ['-l'], 12_000);
-  if (res.code !== 0) return { ok: false, output: `Could not list windows: ${res.err || res.out}. Is wmctrl installed and a window manager running?`, exitCode: res.code };
-  const rows = res.out.trim().split('\n').filter(Boolean).map((line) => {
-    const parts = line.split(/\s+/);
-    const id = parts[0];
-    const title = line.replace(/^\S+\s+\S+\s+\S+\s+/, '');
-    return { id, title };
-  });
+  if (res.code === 0 && res.out.trim()) {
+    rows = res.out.trim().split('\n').filter(Boolean).map((line) => {
+      const id = line.split(/\s+/)[0];
+      const title = line.replace(/^\S+\s+\S+\s+\S+\s+/, '');
+      return { id, title };
+    });
+  } else {
+    // No window manager (or no _NET_CLIENT_LIST): ask X directly.
+    const ids = await run('xdotool', ['search', '--onlyvisible', '--name', '.*'], 12_000);
+    for (const id of ids.out.trim().split('\n').filter(Boolean)) {
+      const name = await run('xdotool', ['getwindowname', id], 5_000);
+      const title = (name.out || '').trim();
+      if (title) rows.push({ id, title });
+    }
+    if (!rows.length) return { ok: false, output: `Could not list windows: ${res.err || 'no windows visible'}. Is a display available (DISPLAY=${process.env.DISPLAY || 'unset'})?`, exitCode: 1 };
+  }
   if (action === 'focus') {
     const want = String(payload.name || '').toLowerCase();
     const hit = rows.find((w) => w.title.toLowerCase().includes(want));

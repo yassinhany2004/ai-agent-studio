@@ -308,6 +308,7 @@ export class StudioDB {
     }
     await this.ensureOwnershipColumns();
     await this.ensureBigIntTimestamps();
+    await this.ensureSubAgentColumns();
     const now = Date.now();
     const existing = await this.sql.prepare('SELECT id FROM projects WHERE id = ?').get(DEFAULT_PROJECT_ID);
     if (!existing) {
@@ -686,15 +687,16 @@ export class StudioDB {
           `SELECT DISTINCT s.* FROM sessions s
            LEFT JOIN messages m ON m.session_id = s.id
            WHERE (s.title LIKE ? OR m.content LIKE ?) AND (?::text IS NULL OR s.owner_id = ? OR s.owner_id IS NULL)
+             AND COALESCE(s.sub_agent, 0) = 0
            ORDER BY s.updated_at DESC LIMIT 300`,
         )
         .all(like, like, ownerId || null, ownerId || null) as unknown as SessionRow[];
     } else {
       rows = (ownerId
         ? await this.sql
-            .prepare('SELECT * FROM sessions WHERE owner_id = ? OR owner_id IS NULL ORDER BY updated_at DESC LIMIT 300')
+            .prepare('SELECT * FROM sessions WHERE (owner_id = ? OR owner_id IS NULL) AND COALESCE(sub_agent, 0) = 0 ORDER BY updated_at DESC LIMIT 300')
             .all(ownerId)
-        : await this.sql.prepare('SELECT * FROM sessions ORDER BY updated_at DESC LIMIT 300').all()) as unknown as SessionRow[];
+        : await this.sql.prepare('SELECT * FROM sessions WHERE COALESCE(sub_agent, 0) = 0 ORDER BY updated_at DESC LIMIT 300').all()) as unknown as SessionRow[];
     }
     return Promise.all(rows.map((r) => this.buildSessionPublic(r)));
   }
@@ -1223,8 +1225,7 @@ export class StudioDB {
   }
 
   /** Adds owner_id to stores created before accounts existed. */
-  private async ensureOwnershipColumns(): Promise<void> {
-    const tables = ['projects', 'sessions', 'providers'];
+  private async ensureOwnershipColumns(): Promise<void> {    const tables = ['projects', 'sessions', 'providers'];
     for (const table of tables) {
       if (this.dialect === 'postgres') {
         await this.sql.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS owner_id TEXT`);
@@ -1232,6 +1233,28 @@ export class StudioDB {
       }
       try {
         await this.sql.exec(`ALTER TABLE ${table} ADD COLUMN owner_id TEXT`);
+      } catch {
+        /* column already present */
+      }
+    }
+  }
+
+  /**
+   * Sub-agent sessions are real sessions (they run through the same runner, and
+   * their spend stays in the usage ledger) but they are not chats the user
+   * started, so the sidebar leaves them out.
+   */
+  private async ensureSubAgentColumns(): Promise<void> {
+    for (const statement of [
+      'ALTER TABLE sessions ADD COLUMN sub_agent INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE sessions ADD COLUMN parent_session_id TEXT',
+    ]) {
+      try {
+        if (this.dialect === 'postgres') {
+          await this.sql.exec(statement.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS'));
+        } else {
+          await this.sql.exec(statement);
+        }
       } catch {
         /* column already present */
       }

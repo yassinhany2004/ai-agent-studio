@@ -1127,18 +1127,22 @@ function LocalModelStatus() {
       ? lang === 'ar'
         ? `تعذّر تحميل النموذج المحلي${status.error ? `: ${status.error}` : '.'}`
         : `Could not load the local model${status.error ? `: ${status.error}` : '.'}`
-      : status.state === 'idle'
+      : status.state === 'generating'
         ? lang === 'ar'
-          ? 'النموذج المحلي جاهز للاستخدام — يُحمَّل عند أول رسالة.'
-          : 'Local model selected — it loads on your first message.'
-        : lang === 'ar'
-          ? `تحميل النموذج المحلي ${pct}%`
-          : `Loading the local model ${pct}%`;
+          ? `جارٍ التوليد على جهازك… ${status.text || ''}`
+          : `Generating on your device… ${status.text || ''}`
+        : status.state === 'idle'
+          ? lang === 'ar'
+            ? 'النموذج المحلي جاهز للاستخدام — يُحمَّل عند أول رسالة.'
+            : 'Local model selected — it loads on your first message.'
+          : lang === 'ar'
+            ? `تحميل النموذج المحلي ${pct}%`
+            : `Loading the local model ${pct}%`;
 
   return (
     <div className={cx('local-status', (unsupported || failed) && 'is-bad')} role="status">
       <span className="local-status-label">{label}</span>
-      {!unsupported && !failed && status.state !== 'idle' && (
+      {!unsupported && !failed && status.state !== 'idle' && status.state !== 'generating' && (
         <>
           <span className="local-status-bar" aria-hidden="true">
             <span style={{ width: `${pct}%` }} />

@@ -48,6 +48,14 @@ export interface ApprovalDecision {
 export interface RunOptions {
   language?: 'en' | 'ar';
   /**
+   * The conversation as the browser holds it, already decrypted there. Locked
+   * chats pass this because the server cannot read what it stored; the run
+   * treats it as the transcript and never touches the sealed rows.
+   */
+  history?: ChatMessage[];
+  /** Sealed session: replies are streamed to the client, which stores them sealed. */
+  locked?: boolean;
+  /**
    * Set when this run is one worker of a fan-out started by the SubAgents layer.
    * The run is otherwise a normal run: same loop, same tools, same event stream.
    */
@@ -368,7 +376,9 @@ export class AgentRunner {
 
   private async emit(run: ActiveRun, type: LiveEventType, data: Record<string, any>): Promise<void> {
     try {
-      await this.deps.bus.emit(run.sessionId, type, { runId: run.runId, ...data });
+      // A sealed run's events carry plaintext, so they are broadcast to the open
+      // tab and never written to the events table.
+      await this.deps.bus.emit(run.sessionId, type, { runId: run.runId, ...data }, { ephemeral: run.options.locked === true });
     } catch {
       /* the session may have been deleted mid-run; events are best-effort */
     }
@@ -505,6 +515,22 @@ export class AgentRunner {
           );
         }
         const { provider, model } = resolved;
+        // A locked chat's transcript arrives from the browser each turn; this is
+        // the only copy the server holds, and it dies with the run.
+        const memoryLog: StoredMessage[] = (run.options.history || []).map((m, i) => ({
+          id: -(i + 1),
+          sessionId,
+          role: m.role,
+          content: m.content || '',
+          attachments: m.attachments || [],
+          toolCalls: m.toolCalls,
+          toolCallId: m.toolCallId,
+          name: m.name,
+          tokensEst: estimateTokens(m.content || ''),
+          usage: null,
+          meta: {},
+          createdAt: Date.now(),
+        }));
         let freeTierNoticeSent = false;
         const settings = await this.buildSettings(run.options.language);
 
@@ -527,7 +553,7 @@ export class AgentRunner {
           buildAgentContext({
             session: sess,
             persona,
-            storedMessages: await db.getMessages(sessionId),
+            storedMessages: run.options.history ? memoryLog : await db.getMessages(sessionId),
             allSkills: await this.deps.skills.listSkills(),
             settings,
             mode: sess.mode,
@@ -548,8 +574,10 @@ export class AgentRunner {
         const toolsTokens = toolSchemas.length ? estimateTokens(JSON.stringify(toolSchemas)) + 10 : 0;
         const systemTokens = estimateTokens(context.system) + 4;
         const conversationBudget = Math.max(1500, contextWindow - maxTokens - systemTokens - toolsTokens - 1200);
-        const storedNow = await db.getMessages(sessionId);
-        const plan = planCompaction({ messages: storedNow, compactedCount: session.compactedCount, conversationBudget });
+        const storedNow = run.options.locked ? memoryLog : await db.getMessages(sessionId);
+        const plan = run.options.locked
+          ? { shouldCompact: false, compactedCount: session.compactedCount } as ReturnType<typeof planCompaction>
+          : planCompaction({ messages: storedNow, compactedCount: session.compactedCount, conversationBudget });
         if (plan.shouldCompact) {
           this.emitStatus(run, 'compacting', { from: session.compactedCount, to: plan.compactedCount });
           const oldMessages = storedNow.slice(session.compactedCount, plan.compactedCount);
@@ -721,17 +749,35 @@ export class AgentRunner {
         }
 
         // ---- Persist assistant message --------------------------------------
-        const assistantRow = await db.addMessage({
-          sessionId,
-          role: 'assistant',
-          content: result.text,
-          toolCalls: result.toolCalls.length ? result.toolCalls : undefined,
-          tokensEst: estimateTokens(result.text),
-          usage: result.usage,
-          meta: { runId: run.runId, round, modelId: model.model_id },
-        });
+        const assistantRow = run.options.locked
+          ? null
+          : await db.addMessage({
+              sessionId,
+              role: 'assistant',
+              content: result.text,
+              toolCalls: result.toolCalls.length ? result.toolCalls : undefined,
+              tokensEst: estimateTokens(result.text),
+              usage: result.usage,
+              meta: { runId: run.runId, round, modelId: model.model_id },
+            });
+        if (run.options.locked) {
+          // The browser seals this text and posts it back; the server never has a
+          // plaintext copy to store.
+          memoryLog.push({
+            id: -(memoryLog.length + 1),
+            sessionId,
+            role: 'assistant',
+            content: result.text,
+            attachments: [],
+            toolCalls: result.toolCalls.length ? result.toolCalls : undefined,
+            tokensEst: estimateTokens(result.text),
+            usage: result.usage ?? null,
+            meta: {},
+            createdAt: Date.now(),
+          });
+        }
         await this.emit(run, 'assistant_message', {
-          messageId: assistantRow.id,
+          messageId: assistantRow?.id ?? 0,
           content: result.text,
           toolCalls: result.toolCalls,
           usage: result.usage,
@@ -1046,6 +1092,19 @@ export class AgentRunner {
     const metaClean: Record<string, any> = { ...meta };
     delete metaClean.liveOutput;
     let row: StoredMessage | null = null;
+    if (run.options.locked) {
+      // A sealed chat keeps tool output in memory for this run only: it is the
+      // most sensitive text the agent handles and there is nowhere safe to put it.
+      bus.emit(run.sessionId, 'tool_result', {
+        runId: run.runId,
+        callId: call.id,
+        name: call.name,
+        output: (liveOutput ?? content).slice(0, MAX_TOOL_OUTPUT_LIVE_CHARS),
+        isError: !!meta.isError,
+        durationMs: meta.durationMs,
+      }, { ephemeral: true }).catch(() => undefined);
+      return null;
+    }
     try {
       row = await db.addMessage({
         sessionId: run.sessionId,
@@ -1481,7 +1540,7 @@ export class AgentRunner {
     const { db, providers } = this.deps;
     try {
       const session = await db.getSession(run.sessionId);
-      if (!session || session.title) return;
+      if (!session || session.title || run.options.locked) return;
       const messages = await db.getMessages(run.sessionId);
       const firstUser = messages.find((m) => m.role === 'user' && (m.content || '').trim());
       if (!firstUser) return;

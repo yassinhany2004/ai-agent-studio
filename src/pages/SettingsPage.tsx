@@ -1181,14 +1181,14 @@ function AppearanceTab() {
         <div className="appearance-field">
           <span className="appearance-label">{L('Theme', 'السمة')}</span>
           <div className="seg-row">
-            {(['light', 'dark', 'system'] as const).map((mode) => (
+            {(['onyx', 'dark', 'light', 'system'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 className={cx('seg', appearance.theme === mode && 'active')}
                 onClick={() => void setAppearance({ theme: mode })}
               >
-                {mode === 'light' ? L('Light', 'فاتح') : mode === 'dark' ? L('Dark', 'داكن') : L('System', 'النظام')}
+                {mode === 'onyx' ? L('Onyx', 'أونيكس') : mode === 'light' ? L('Light', 'فاتح') : mode === 'dark' ? L('Dark', 'داكن') : L('System', 'النظام')}
               </button>
             ))}
           </div>

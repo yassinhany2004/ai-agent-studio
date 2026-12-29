@@ -11,7 +11,7 @@
  * No config file. The pairing token is written to ~/.aias-device.json (0600).
  */
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, unlinkSync, mkdirSync } from 'node:fs';
 import { homedir, hostname, platform } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -147,6 +147,284 @@ function run(cmd, args, timeoutMs = 15_000) {
 
 function ps(script, timeoutMs = 20_000) {
   return run('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], timeoutMs);
+}
+
+/* ------------------------------------------------------------------ *
+ * Android over adb
+ *
+ * The worker is the only thing that talks to the phone: it finds or
+ * downloads platform-tools, pairs with the phone's wireless-debugging
+ * code, and drives it with plain `adb` commands. Nothing here needs a
+ * native build step, and the phone never has to be reachable from the
+ * internet — adb connect runs from this machine.
+ * ------------------------------------------------------------------ */
+
+const ADB_HOME = join(homedir(), '.aias-platform-tools');
+let ADB = '';
+
+function adbExeName() {
+  return process.platform === 'win32' ? 'adb.exe' : 'adb';
+}
+
+function adbDownloadUrl() {
+  const plat = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'darwin' : 'linux';
+  return `https://dl.google.com/android/repository/platform-tools-latest-${plat}.zip`;
+}
+
+async function unzipFile(zip, dest) {
+  if (process.platform === 'win32') {
+    return ps(`Expand-Archive -LiteralPath '${zip.replace(/'/g, "''")}' -DestinationPath '${dest.replace(/'/g, "''")}' -Force; Write-Output "ok"`, 180_000);
+  }
+  return run('unzip', ['-oq', zip, '-d', dest], 180_000);
+}
+
+/**
+ * Find adb: PATH first, then our own copy, then download platform-tools.
+ * Returns { path } on success or { error } with something a person can act on.
+ */
+async function ensureAdb(onProgress = () => {}) {
+  if (ADB) return { path: ADB };
+  const onPath = await run(adbExeName(), ['version'], 8_000);
+  if (onPath.code === 0) {
+    ADB = adbExeName();
+    return { path: ADB };
+  }
+  const bundled = join(ADB_HOME, 'platform-tools', adbExeName());
+  if (existsSync(bundled)) {
+    const check = await run(bundled, ['version'], 8_000);
+    if (check.code === 0) {
+      ADB = bundled;
+      return { path: ADB };
+    }
+  }
+  onProgress('Downloading Android platform-tools (about 12 MB, one time)…');
+  try {
+    mkdirSync(ADB_HOME, { recursive: true });
+    const zip = join(ADB_HOME, 'platform-tools.zip');
+    const res = await fetch(adbDownloadUrl());
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    writeFileSync(zip, buf);
+    const un = await unzipFile(zip, ADB_HOME);
+    if (un.code !== 0) throw new Error(un.err || un.out || 'unzip failed');
+    if (process.platform !== 'win32') {
+      await run('chmod', ['-R', 'u+x', join(ADB_HOME, 'platform-tools')], 20_000);
+    }
+    try { unlinkSync(zip); } catch { /* keep */ }
+    const check = await run(bundled, ['version'], 10_000);
+    if (check.code !== 0) throw new Error(check.err || check.out || 'adb did not run');
+    ADB = bundled;
+    return { path: ADB };
+  } catch (err) {
+    return {
+      error:
+        `Could not download Android platform-tools (${String(err?.message || err)}). ` +
+        `Install adb yourself and put it on PATH, or unzip platform-tools into ${join(ADB_HOME, 'platform-tools')}. ` +
+        'Get it from https://developer.android.com/tools/releases/platform-tools',
+    };
+  }
+}
+
+/** Run adb and return {code,out,err}; a missing adb is a readable message. */
+async function adb(serial, args, timeoutMs = 30_000) {
+  const found = await ensureAdb();
+  if (found.error) return { code: -1, out: '', err: found.error };
+  const full = serial ? ['-s', serial, ...args] : args;
+  return run(found.path, full, timeoutMs);
+}
+
+/** adb exec-out returns raw bytes; keep them out of the utf8 path. */
+function adbBinary(serial, args, timeoutMs = 40_000) {
+  return new Promise(async (resolvePromise) => {
+    const found = await ensureAdb();
+    if (found.error) return resolvePromise({ code: -1, buf: Buffer.alloc(0), err: found.error });
+    const full = serial ? ['-s', serial, ...args] : args;
+    const chunks = [];
+    let err = '';
+    const child = spawn(found.path, full, { windowsHide: true });
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, timeoutMs);
+    child.stdout.on('data', (c) => chunks.push(Buffer.from(c)));
+    child.stderr.on('data', (c) => { err += c.toString(); });
+    child.on('error', (e) => { clearTimeout(timer); resolvePromise({ code: -1, buf: Buffer.alloc(0), err: String(e?.message || e) }); });
+    child.on('close', (code) => { clearTimeout(timer); resolvePromise({ code, buf: Buffer.concat(chunks), err }); });
+  });
+}
+
+async function adbDevices() {
+  const res = await adb('', ['devices'], 15_000);
+  if (res.code !== 0) return { error: res.err || res.out || 'adb devices failed', list: [] };
+  const list = res.out
+    .split('\n')
+    .slice(1)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => l.split(/\s+/))
+    .filter((p) => p.length >= 2 && p[1] === 'device')
+    .map((p) => p[0]);
+  return { list };
+}
+
+async function phoneInfo(serial) {
+  const model = await adb(serial, ['shell', 'getprop', 'ro.product.model'], 15_000);
+  const maker = await adb(serial, ['shell', 'getprop', 'ro.product.manufacturer'], 15_000);
+  const size = await adb(serial, ['shell', 'wm', 'size'], 15_000);
+  const name = `${(maker.out || '').trim()} ${(model.out || '').trim()}`.trim() || serial;
+  return { serial, name, screen: (size.out || '').trim() };
+}
+
+let TOKEN = '';
+
+/** Tell the studio about a phone so it gets its own row next to the computer. */
+async function registerPhone(serial) {
+  if (!TOKEN) return;
+  const info = await phoneInfo(serial);
+  const res = await fetch(`${server}/api/device/phones`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify({ serial, name: info.name }),
+  }).catch(() => null);
+  if (res && res.ok) console.log(`Phone registered in the studio: ${info.name} (${serial}).`);
+  else console.log(`Phone connected (${info.name}) but the studio did not take the registration.`);
+}
+
+/** Re-register phones that are already connected when the worker starts. */
+async function syncPhones() {
+  const d = await adbDevices();
+  if (d.error) return;
+  for (const serial of d.list) await registerPhone(serial);
+}
+
+function adbEscapeText(text) {
+  // `input text` goes through the device shell: escape what it would eat and
+  // turn spaces into %s, which is how input text spells a space.
+  return String(text)
+    .replace(/([\\"'`$&|;<>()*?[\]{}#!~^])/g, '\\$1')
+    .replace(/ /g, '%s')
+    .replace(/\n/g, '%s');
+}
+
+const PHONE_KEYS = {
+  back: '4',
+  home: '3',
+  recent: '187',
+  recents: '187',
+  appswitch: '187',
+  enter: '66',
+  power: '26',
+  wake: '224',
+  sleep: '223',
+  volumeup: '24',
+  volumedown: '25',
+  camera: '27',
+  menu: '82',
+  notification: '83',
+};
+
+async function phoneJob(kind, payload) {
+  const serial = String(payload.__serial || payload.serial || '');
+  if (!serial) return { ok: false, output: 'This phone row has no adb serial. Reconnect the phone from Settings → Devices.', exitCode: null };
+  const inputGated = kind === 'phone_tap' || kind === 'phone_swipe' || kind === 'phone_type' || kind === 'phone_keys' || kind === 'phone_apps';
+  if (inputGated && kind !== 'phone_apps') {
+    const stopped = refuseInput(kind.replace('phone_', ''));
+    if (stopped) return stopped;
+  }
+
+  if (kind === 'phone_shot') {
+    const shot = await adbBinary(serial, ['exec-out', 'screencap', '-p'], 45_000);
+    if (shot.code !== 0 || !shot.buf.length || shot.buf[0] !== 0x89) {
+      return { ok: false, output: `Could not capture the phone screen: ${shot.err || 'empty image'}. Is the phone unlocked and still connected (adb devices)?`, exitCode: shot.code || 1 };
+    }
+    return { ok: true, output: `Phone screenshot ${Math.round(shot.buf.length / 1024)} KB`, image: shot.buf.toString('base64'), exitCode: 0 };
+  }
+
+  if (kind === 'phone_tap') {
+    const x = Math.round(Number(payload.x) || 0);
+    const y = Math.round(Number(payload.y) || 0);
+    const res = await adb(serial, ['shell', 'input', 'tap', String(x), String(y)], 20_000);
+    return { ok: res.code === 0, output: res.code === 0 ? `Tapped ${x},${y} on the phone` : `Phone tap failed: ${res.err || res.out}`, exitCode: res.code };
+  }
+
+  if (kind === 'phone_swipe') {
+    const nums = [payload.x1, payload.y1, payload.x2, payload.y2].map((v) => Math.round(Number(v) || 0));
+    const ms = Math.min(10_000, Math.max(50, Math.round(Number(payload.durationMs) || 300)));
+    const res = await adb(serial, ['shell', 'input', 'swipe', ...nums.map(String), String(ms)], 25_000);
+    return { ok: res.code === 0, output: res.code === 0 ? `Swiped ${nums[0]},${nums[1]} → ${nums[2]},${nums[3]} (${ms}ms)` : `Phone swipe failed: ${res.err || res.out}`, exitCode: res.code };
+  }
+
+  if (kind === 'phone_type') {
+    const text = String(payload.text || '');
+    if (!text) return { ok: false, output: 'Nothing to type.', exitCode: 1 };
+    if (/[^\x20-\x7E]/.test(text)) {
+      // `input text` only speaks ASCII. Arabic and other scripts need the
+      // ADBKeyboard IME, which is a one-time install on the phone.
+      const bc = await adb(serial, ['shell', 'am', 'broadcast', '-a', 'ADB_INPUT_TEXT', '--es', 'msg', text], 25_000);
+      if (/Broadcast completed/i.test(bc.out || '')) return { ok: true, output: `Typed ${text.length} characters (via ADBKeyboard)`, exitCode: 0 };
+      return {
+        ok: false,
+        output: `"${text.slice(0, 40)}" is not ASCII, and Android's built-in input command only types ASCII. Install the ADBKeyboard app on the phone and set it as the input method, then this works: https://github.com/senzhk/ADBKeyBoard`,
+        exitCode: 1,
+      };
+    }
+    const res = await adb(serial, ['shell', 'input', 'text', adbEscapeText(text)], 30_000);
+    return { ok: res.code === 0, output: res.code === 0 ? `Typed ${text.length} characters on the phone` : `Phone type failed: ${res.err || res.out}`, exitCode: res.code };
+  }
+
+  if (kind === 'phone_keys') {
+    const raw = String(payload.key || 'back').trim().toLowerCase();
+    const code = PHONE_KEYS[raw] || (/^\d+$/.test(raw) ? raw : '');
+    if (!code) return { ok: false, output: `Unknown key "${raw}". Use back, home, recent, enter, power, volumeup, volumedown, or a raw Android keycode.`, exitCode: 1 };
+    const res = await adb(serial, ['shell', 'input', 'keyevent', code], 20_000);
+    return { ok: res.code === 0, output: res.code === 0 ? `Pressed ${raw} (keycode ${code})` : `Phone key failed: ${res.err || res.out}`, exitCode: res.code };
+  }
+
+  if (kind === 'phone_apps') {
+    const pkg = String(payload.package || '').trim();
+    if (!pkg) {
+      const res = await adb(serial, ['shell', 'pm', 'list', 'packages', '-3'], 25_000);
+      if (res.code !== 0) return { ok: false, output: `Could not list phone apps: ${res.err || res.out}`, exitCode: res.code };
+      const rows = (res.out || '').split('\n').map((l) => l.trim().replace(/^package:/, '')).filter(Boolean).sort();
+      return { ok: true, output: rows.length ? rows.join('\n') : 'No user-installed apps on this phone.', exitCode: 0 };
+    }
+    let res = await adb(serial, ['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], 30_000);
+    if (res.code !== 0 || /No activities found|monkey aborted/i.test(res.out || '')) {
+      const alt = await adb(serial, ['shell', 'cmd', 'package', 'resolve-activity', '--brief', pkg], 20_000);
+      const activity = (alt.out || '').split('\n').map((l) => l.trim()).filter((l) => l.includes('/')).pop();
+      if (activity) res = await adb(serial, ['shell', 'am', 'start', '-n', activity], 30_000);
+    }
+    return { ok: res.code === 0, output: res.code === 0 ? `Launched ${pkg}` : `Could not launch ${pkg}: ${res.err || res.out}`, exitCode: res.code };
+  }
+
+  if (kind === 'phone_pair') {
+    const addr = String(payload.address || '').trim();
+    const code = String(payload.code || '').trim();
+    if (!addr || !code) return { ok: false, output: 'Give the pairing address (ip:port shown under "Pair device with pairing code") and the 6-digit code.', exitCode: 1 };
+    const res = await adb('', ['pair', addr, code], 90_000);
+    const text = `${res.out || ''}${res.err || ''}`.trim();
+    const ok = /Successfully paired/i.test(text);
+    return { ok, output: ok ? `Paired with ${addr}. Now connect to the other address (the one under "IP address & Port").` : `adb pair ${addr} failed: ${text || `exit ${res.code}`}`, exitCode: res.code };
+  }
+
+  if (kind === 'phone_connect') {
+    const addr = String(payload.address || '').trim();
+    if (!addr) return { ok: false, output: 'Give the connect address (ip:port from "IP address & Port").', exitCode: 1 };
+    const res = await adb('', ['connect', addr], 60_000);
+    const text = `${res.out || ''}${res.err || ''}`.trim();
+    if (!/connected to|already connected/i.test(text)) return { ok: false, output: `adb connect ${addr} failed: ${text || `exit ${res.code}`}`, exitCode: res.code || 1 };
+    const d = await adbDevices();
+    const serial = d.list.find((s) => s === addr) || d.list.find((s) => addr.startsWith(s.split(':')[0])) || d.list[0] || '';
+    if (!serial) return { ok: false, output: `adb connected to ${addr} but no device showed up. Check the phone still has wireless debugging on.`, exitCode: 1 };
+    await registerPhone(serial);
+    const info = await phoneInfo(serial);
+    return { ok: true, output: `Connected to ${info.name} (${serial})${info.screen ? ` · ${info.screen}` : ''}. It is now a phone row in Settings → Devices.`, exitCode: 0 };
+  }
+
+  if (kind === 'phone_info') {
+    const info = await phoneInfo(serial);
+    const d = await adbDevices();
+    return { ok: true, output: `${info.name}\nserial ${info.serial}${info.screen ? `\n${info.screen}` : ''}\nconnected: ${d.list.join(', ') || 'none'}`, exitCode: 0 };
+  }
+
+  return { ok: false, output: `Unknown phone job: ${kind}`, exitCode: null };
 }
 
 const WIN_MOUSE = `Add-Type -MemberDefinition '[DllImport("user32.dll")]public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")]public static extern void mouse_event(int dwFlags,int dx,int dy,int dwData,int dwExtraInfo);' -Name U -Namespace W;`;
@@ -319,6 +597,9 @@ function handleJob(job) {
       return { ok: false, output: String(err?.message || err), exitCode: null };
     }
   }
+  if (kind === 'phone_shot' || kind === 'phone_tap' || kind === 'phone_swipe' || kind === 'phone_type' || kind === 'phone_keys' || kind === 'phone_apps' || kind === 'phone_pair' || kind === 'phone_connect' || kind === 'phone_info') {
+    return phoneJob(kind, payload || {});
+  }
   if (kind === 'screen_shot') return captureScreen();
   if (kind === 'mouse') return mouseAction(payload || {});
   if (kind === 'keys') return keyAction(payload || {});
@@ -335,6 +616,7 @@ function handleJob(job) {
 }
 
 async function connect(token) {
+  TOKEN = token;
   const res = await fetch(`${server}/api/device/stream`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
   });
@@ -360,6 +642,7 @@ async function connect(token) {
       const data = line.slice(5).trim();
       if (event === 'hello') {
         console.log(`Connected to ${server}. Waiting for jobs…`);
+        syncPhones().catch(() => undefined);
         continue;
       }
       if (event === 'panic') {
@@ -397,11 +680,50 @@ async function connect(token) {
   }
 }
 
+/**
+ * Phone commands from the worker terminal, so the pairing code never has to
+ * be pasted into the studio:
+ *   phone pair 192.168.1.20:37123 123456
+ *   phone connect 192.168.1.20:40001
+ *   phone list
+ */
+async function runPhoneCommand(line) {
+  const parts = line.split(/\s+/).slice(1);
+  const sub = (parts.shift() || 'list').toLowerCase();
+  if (sub === 'list') {
+    const found = await ensureAdb();
+    if (found.error) return console.log(found.error);
+    const d = await adbDevices();
+    console.log(d.error ? d.error : `adb devices: ${d.list.join(', ') || 'none connected'}`);
+    return;
+  }
+  if (sub === 'pair') {
+    const [address, code] = parts;
+    const res = await phoneJob('phone_pair', { address, code });
+    console.log(res.output);
+    return;
+  }
+  if (sub === 'connect') {
+    const [address] = parts;
+    const res = await phoneJob('phone_connect', { address });
+    console.log(res.output);
+    return;
+  }
+  if (sub === 'download') {
+    const found = await ensureAdb((m) => console.log(m));
+    console.log(found.error || `adb ready: ${found.path}`);
+    return;
+  }
+  console.log('Usage: phone list | phone pair <ip:port> <code> | phone connect <ip:port> | phone download');
+}
+
 function watchKeyboardStop() {
   if (!process.stdin.isTTY) return;
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (chunk) => {
-    if (/^\s*(stop|s)\s*$/i.test(String(chunk))) panic('stopped from the worker terminal');
+    const line = String(chunk).trim();
+    if (/^(stop|s)$/i.test(line)) panic('stopped from the worker terminal');
+    else if (/^phone\b/i.test(line)) runPhoneCommand(line).catch((err) => console.log(String(err?.message || err)));
   });
   process.on('SIGINT', () => {
     panic('Ctrl+C in the worker terminal');

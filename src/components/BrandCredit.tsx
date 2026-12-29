@@ -1,6 +1,5 @@
 import { Code2, ExternalLink, Heart, Layers, ShieldCheck, Sparkles } from 'lucide-react';
 import { useApp } from '../store';
-import { monogramOf } from '../brand';
 import { Modal } from './Modal';
 import { cx } from '../lib/format';
 
@@ -9,8 +8,10 @@ export function BrandMark({ size = 'md', className }: { size?: 'sm' | 'md' | 'lg
   const about = useApp((s) => s.about);
   return (
     <span className={cx('brand-mark', `brand-mark-${size}`, className)} aria-hidden="true">
-      <span className="brand-mark-ring" />
-      <span className="brand-mark-core">{monogramOf(about.developer)}</span>
+      <span className="brand-mark-core">
+        {/* The same mark as the tab and the manifest, not a second logo. */}
+        <img src="/icons/favicon.svg" alt="" width={20} height={20} />
+      </span>
     </span>
   );
 }

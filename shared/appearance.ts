@@ -2,7 +2,7 @@
  * Per-account appearance. Everything here is a CSS variable or a boolean flag:
  * no option introduces a new rendering path.
  */
-export type ThemeMode = 'light' | 'dark' | 'system';
+export type ThemeMode = 'light' | 'dark' | 'system' | 'onyx';
 export type Density = 'comfortable' | 'compact';
 export type BackdropId =
   | 'off'
@@ -46,13 +46,13 @@ export const BACKDROP_CHOICES: Array<{ id: BackdropId; en: string; ar: string }>
 
 export const DEFAULT_APPEARANCE: Appearance = {
   accent: '#82d8bc',
-  theme: 'dark',
+  theme: 'onyx',
   backdrop: 'off',
   scene3d: false,
   density: 'comfortable',
 };
 
-const THEMES: ThemeMode[] = ['light', 'dark', 'system'];
+const THEMES: ThemeMode[] = ['light', 'dark', 'system', 'onyx'];
 const DENSITIES: Density[] = ['comfortable', 'compact'];
 const BACKDROPS: BackdropId[] = ['off', 'neon-street', 'dusk-rooftop', 'calm-room', 'day-sky', 'aurora', 'nebula', 'grid', 'ember'];
 

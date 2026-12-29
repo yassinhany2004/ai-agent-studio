@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogIn, Mail, Ticket, User, UserPlus } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogIn, Mail, User, UserPlus } from 'lucide-react';
 import { useApp } from '../store';
 import { BrandMark } from './BrandCredit';
 import { cx } from '../lib/format';
@@ -9,9 +9,9 @@ type Mode = 'login' | 'signup' | 'code';
 /**
  * Sign-in screen for hosted deployments.
  *
- * The first visit on a fresh deployment creates the admin account; after that
- * an account needs an invite from the admin (or the legacy access code while
- * it is still configured).
+ * Registration is open: anyone can create an account with an email and a
+ * password, and the first account on a fresh deployment becomes the admin. The
+ * legacy access code still works while it is configured.
  */
 export function LockScreen() {
   const t = useApp((s) => s.t);
@@ -27,7 +27,6 @@ export function LockScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [invite, setInvite] = useState('');
   const [code, setCode] = useState('');
   const [show, setShow] = useState(false);
 
@@ -42,7 +41,7 @@ export function LockScreen() {
     }
     if (mode === 'signup') {
       if (!email.trim() || password.length < 8) return;
-      await signupAccount({ email: email.trim(), password, name: name.trim(), inviteCode: invite.trim() || undefined });
+      await signupAccount({ email: email.trim(), password, name: name.trim() });
       return;
     }
     if (!email.trim() || !password) return;
@@ -54,7 +53,7 @@ export function LockScreen() {
     mode === 'signup'
       ? setupMode
         ? t('auth.createAdminHint')
-        : t('auth.inviteHint')
+        : t('auth.signupHint')
       : mode === 'code'
         ? t('lock.subtitle')
         : t('auth.signInHint');
@@ -117,21 +116,6 @@ export function LockScreen() {
                   {show ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
-              {mode === 'signup' && !setupMode && (
-                <div className="lock-input-wrap">
-                  <Ticket size={17} className="lock-input-icon" />
-                  <input
-                    type="text"
-                    className="lock-input"
-                    value={invite}
-                    onChange={(e) => setInvite(e.target.value.toUpperCase())}
-                    placeholder={t('auth.inviteCode')}
-                    autoComplete="off"
-                    dir="ltr"
-                    disabled={authBusy}
-                  />
-                </div>
-              )}
             </>
           )}
 
@@ -169,7 +153,7 @@ export function LockScreen() {
         <div className="lock-hint">
           {mode === 'login' && !setupMode && (
             <button type="button" className="lock-link" onClick={() => setMode('signup')}>
-              {t('auth.haveInvite')}
+              {t('auth.noAccount')}
             </button>
           )}
           {mode === 'signup' && !setupMode && (

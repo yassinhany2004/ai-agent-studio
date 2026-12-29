@@ -28,7 +28,7 @@
   font-weight: 800;
   letter-spacing: -0.06em;
   color: #fff;
-  background: linear-gradient(140deg, #a78bfa 0%, #6d5cf6 44%, #22d3ee 100%);
+  background: var(--accent);
   box-shadow: 0 8px 28px rgba(139, 92, 246, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.45);
   isolation: isolate;
 }
@@ -59,8 +59,10 @@
   position: absolute;
   inset: -4px;
   border-radius: inherit;
-  border: 1px solid rgba(167, 139, 250, 0.45);
-  opacity: 0.75;
+  /* No halo: the ring was violet and glowed; now it is the accent at low
+     alpha, or nothing at all. */
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  opacity: 0.5;
   pointer-events: none;
 }
 
@@ -76,7 +78,7 @@
   gap: 10px;
   padding: 7px 14px 7px 8px;
   border-radius: 99px;
-  background: linear-gradient(120deg, rgba(139, 92, 246, 0.16), rgba(34, 211, 238, 0.1));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   border: 1px solid rgba(167, 139, 250, 0.28);
   box-shadow: var(--glass-highlight);
   overflow: hidden;

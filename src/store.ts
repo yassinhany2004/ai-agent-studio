@@ -66,7 +66,9 @@ export interface AppState {
   sidebarOpen: boolean;
   sidebarCollapsed: boolean;
   liveOpen: boolean;
-  rightTab: 'live' | 'files';
+  rightTab: 'live' | 'files' | 'screen';
+  /** Follow the agent's browser: open the Screen panel by itself when a page goes live. */
+  screenAutoFollow: boolean;
   liveFilter: EventFilter;
   confirmReq: ConfirmRequest | null;
   toasts: Toast[];
@@ -130,7 +132,8 @@ export interface AppState {
   setSidebarCollapsed: (v: boolean) => void;
   setLiveOpen: (open: boolean) => void;
   toggleLiveOpen: () => void;
-  setRightTab: (tab: 'live' | 'files') => void;
+  setRightTab: (tab: 'live' | 'files' | 'screen') => void;
+  setScreenAutoFollow: (on: boolean) => void;
   setLiveFilter: (f: EventFilter) => void;
 
   // Notifications & dialogs
@@ -310,6 +313,7 @@ export const useApp = create<AppState>()((set, get) => {
     // overlay there, and opening into it would hide the conversation.
     liveOpen: typeof window !== 'undefined' ? window.innerWidth >= 1100 : true,
     rightTab: 'live',
+    screenAutoFollow: true,
     liveFilter: 'all',
     confirmReq: null,
     toasts: [],
@@ -565,6 +569,7 @@ export const useApp = create<AppState>()((set, get) => {
       set({ liveOpen: next, ...(next ? { rightTab: 'live' as const } : {}) });
     },
     setRightTab: (tab) => set({ rightTab: tab, liveOpen: true }),
+    setScreenAutoFollow: (on) => set({ screenAutoFollow: on }),
     setLiveFilter: (f) => set({ liveFilter: f }),
 
     // ---------------------------------------------------------------------
@@ -889,6 +894,13 @@ export const useApp = create<AppState>()((set, get) => {
 
       const live = applyLiveEvent(state.live, ev);
       const patch: Partial<AppState> = { live };
+
+      // The agent opened a page: bring the screen up by itself, unless the user
+      // turned auto-follow off.
+      if (ev.type === 'browser_active' && state.screenAutoFollow) {
+        patch.liveOpen = true;
+        patch.rightTab = 'screen';
+      }
 
       switch (ev.type) {
         case 'run_started': {

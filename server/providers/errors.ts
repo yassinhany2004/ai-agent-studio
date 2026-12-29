@@ -5,6 +5,7 @@ export type ProviderErrorCode =
   | 'NO_KEY'
   | 'NOT_FOUND'
   | 'RATE_LIMIT'
+  | 'FREE_QUOTA'
   | 'BAD_REQUEST'
   | 'SERVER'
   | 'NETWORK'
@@ -54,6 +55,11 @@ export function extractErrorMessage(bodyText: string): string {
 export function errorFromResponse(status: number, bodyText: string, apiKey?: string): ProviderError {
   const detail = scrubSecret(extractErrorMessage(bodyText), apiKey);
   const suffix = detail ? ` ${detail}` : '';
+  // The free endpoint runs out of a shared daily quota; say that instead of a
+  // bare 429/503 the user cannot act on.
+  if (/free limit reached|replies a day|classic api is at its limit/i.test(detail)) {
+    return new ProviderError('FREE_QUOTA', `Free trial quota reached.${suffix}`, status, detail);
+  }
   if (status === 401 || status === 403) {
     return new ProviderError('AUTH', `Authentication failed (HTTP ${status}). Check the API key and permissions.${suffix}`, status, detail);
   }
@@ -102,6 +108,13 @@ export function errorCodeToMessages(code: string | undefined, status?: number, d
       return {
         messageEn: `Rate limit or quota exceeded. Try again later.${d}`,
         messageAr: `تم تجاوز حد الطلبات أو الحصة. حاول لاحقًا.${d}`,
+      };
+    case 'FREE_QUOTA':
+      return {
+        messageEn:
+          'The free trial is out of replies for today. It allows about 100 replies a day, shared by everyone using this server, and it resets at 00:00 UTC. Switch to the built-in local model (no key, runs in your browser) or add a provider key.',
+        messageAr:
+          'انتهت ردود الخطة المجانية لليوم. الحد نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، ويتجدّد عند 00:00 بتوقيت UTC. استخدم النموذج المحلي المدمج (بلا مفتاح، يعمل في متصفحك) أو أضف مفتاح مزوّد.',
       };
     case 'BAD_REQUEST':
       return {

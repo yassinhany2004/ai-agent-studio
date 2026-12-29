@@ -135,7 +135,9 @@ function cleanGeneratedTitle(raw: string): string {
 }
 
 export function fallbackTitle(source: string): string {
-  const clean = String(source || '')
+  // Fallback titles are cut straight from the user's message, so they used to
+  // keep bracketed tags the model wrote ([G], [thinking]…). Strip them here too.
+  const clean = stripTitleArtifacts(String(source || ''))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/[#>*_~]+/g, ' ')

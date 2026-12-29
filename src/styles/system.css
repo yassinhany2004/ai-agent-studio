@@ -523,3 +523,9 @@ textarea.input {
 
 /* free tier notice */
 .local-status.is-note{border-color:color-mix(in srgb,var(--accent) 34%,transparent)}
+
+/* persona card menu: the popover must sit above the shared menu scrim. Its own
+   z-index is below the scrim, and the card's hover lift (transform) creates a
+   stacking context that traps the menu underneath it, so clicks hit the scrim. */
+.persona-menu-wrap .menu-pop{z-index:90}
+.persona-card:has(.menu-pop){position:relative;z-index:90}

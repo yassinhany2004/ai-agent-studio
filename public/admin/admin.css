@@ -228,7 +228,8 @@ input, select {
   min-width: 0;
 }
 input:focus, select:focus { border-color: var(--border-strong); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07); }
-label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--text-2); }
+label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--text-2); min-width: 0; }
+label.field input, label.field select { width: 100%; }
 label.field .hint { color: var(--text-3); font-size: 11.5px; }
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -301,4 +302,84 @@ label.field .hint { color: var(--text-3); font-size: 11.5px; }
   .nav { flex-direction: row; flex-wrap: wrap; }
   .side-foot { margin: 0; flex-direction: row; }
   .main { padding: 18px 14px 50px; }
+}
+
+/* ==========================================================================
+   Phone (≈390px). The tables are the surface he will actually open, so each
+   row becomes a card: every cell keeps its column name from data-label, and
+   nothing scrolls sideways.
+   ========================================================================== */
+
+@media (max-width: 700px) {
+  .main { padding: 16px 12px 48px; }
+  .topbar { gap: 10px; margin-bottom: 14px; }
+  .topbar h1 { font-size: 17px; }
+  .topbar .sub { font-size: 12px; }
+  .kpi-card { padding: 12px 14px; }
+  .kpi-card .value { font-size: 20px; }
+  .grid.two { grid-template-columns: 1fr; }
+  .section { margin-top: 16px; }
+
+  .side { padding: 14px 12px; gap: 10px; }
+  .nav { width: 100%; gap: 6px; }
+  .nav button { padding: 7px 10px; font-size: 13px; }
+  .side-foot { width: 100%; flex-direction: column; align-items: stretch; gap: 6px; }
+  .side-foot .who { overflow-wrap: anywhere; font-size: 12px; }
+  .side-foot .row { justify-content: space-between; }
+  .side-foot #build { font-size: 10.5px; overflow-wrap: anywhere; color: var(--text-3); }
+  .section-head { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .section-head h2 { font-size: 14.5px; }
+  .section-head .note { font-size: 11.5px; }
+  .topbar .sub { max-width: 100%; }
+
+  /* Rows as cards. */
+  table.stacked { display: block; }
+  table.stacked thead { display: none; }
+  table.stacked tbody { display: block; }
+  table.stacked tbody tr {
+    display: block;
+    margin: 10px;
+    padding: 6px 0;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-elev-2);
+  }
+  table.stacked tbody tr:hover { background: var(--bg-elev-2); }
+  table.stacked tbody td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 6px 12px;
+    border: 0;
+    text-align: end;
+    word-break: break-word;
+  }
+  table.stacked tbody td::before {
+    content: attr(data-label);
+    color: var(--text-3);
+    font-size: 11.5px;
+    flex: 0 0 40%;
+    text-align: start;
+    white-space: normal;
+  }
+  table.stacked tbody td.mono,
+  table.stacked tbody td.wrap-anywhere { white-space: normal; }
+  table.stacked tbody td:empty { display: none; }
+  table.stacked tbody td > div { text-align: end; }
+  table.stacked tbody td:last-child {
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    margin-top: 4px;
+    padding-top: 10px;
+  }
+  table.stacked tbody td:last-child::before { content: ''; flex: 0 0 0; }
+  table.stacked tbody td:last-child .btn { width: 100%; }
+
+  .bars { height: 92px; padding: 10px 10px 0; }
+  .bars .bar .cap { font-size: 9px; }
+  .limit-form { grid-template-columns: 1fr; padding: 12px; gap: 10px; }
+  .limit-form .actions { justify-content: stretch; }
+  .limit-form .actions .btn { width: 100%; }
+  .login-card { padding: 20px; }
 }

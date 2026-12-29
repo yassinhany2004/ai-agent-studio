@@ -40,6 +40,28 @@
       .replace(/'/g, '&#39;');
   }
 
+  /**
+   * Label every cell with its column heading so the same table can stack into
+   * cards on a phone. Runs after each render; cheap and idempotent.
+   */
+  function decorateTables() {
+    var tables = document.querySelectorAll('table');
+    for (var t = 0; t < tables.length; t++) {
+      var table = tables[t];
+      var headers = [];
+      var ths = table.querySelectorAll('thead th');
+      for (var h = 0; h < ths.length; h++) headers.push(ths[h].textContent.trim());
+      var rows = table.querySelectorAll('tbody tr');
+      for (var r = 0; r < rows.length; r++) {
+        var cells = rows[r].children;
+        for (var c = 0; c < cells.length; c++) {
+          if (!cells[c].getAttribute('data-label')) cells[c].setAttribute('data-label', headers[c] || '');
+        }
+      }
+      table.classList.add('stacked');
+    }
+  }
+
   function num(value) {
     var n = Number(value || 0);
     return n.toLocaleString('en-US');
@@ -274,6 +296,7 @@
       .join('');
     $('top-users').innerHTML =
       '<table><thead><tr><th>المستخدم</th><th>طلبات</th><th>توكنز</th><th>تكلفة</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    decorateTables();
   }
 
   function renderTopProviders() {
@@ -300,6 +323,7 @@
       .join('');
     $('top-providers').innerHTML =
       '<table><thead><tr><th>المزود</th><th>طلبات</th><th>توكنز</th><th>تكلفة</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    decorateTables();
   }
 
   // ----------------------------------------------------------------- users
@@ -374,6 +398,7 @@
       '<table><thead><tr><th>المستخدم</th><th>الدور</th><th>أنشئ</th><th>آخر ظهور</th><th>دخول</th><th>محادثات</th><th>رسائل</th><th>توكنز</th><th>تكلفة</th><th>تخزين</th><th>طلبات اليوم</th><th>الطرفية</th><th></th></tr></thead><tbody>' +
       rows +
       '</tbody></table>';
+    decorateTables();
   }
 
   // ----------------------------------------------------------------- usage
@@ -501,6 +526,7 @@
       '<table><thead><tr><th>الغرض</th><th>طلبات</th><th>توكنز</th><th>تكلفة</th></tr></thead><tbody>' +
       (purposeRows || '<tr><td colspan="4" class="muted">مفيش بيانات.</td></tr>') +
       '</tbody></table>';
+    decorateTables();
   }
 
   // -------------------------------------------------------------- sessions
@@ -561,6 +587,7 @@
           .join('') +
         '</tbody></table>';
     }
+    decorateTables();
   }
 
   // ---------------------------------------------------------------- limits
@@ -669,6 +696,7 @@
         })
         .join('') +
       '</tbody></table>';
+    decorateTables();
   }
 
   // ---------------------------------------------------------------- events

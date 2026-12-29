@@ -365,6 +365,12 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     sendPage(res, 'login.html');
   };
 
+  // The entry path, kept separate on purpose: a device already signed into the
+  // studio with an ordinary account can still reach the admin sign-in instead of
+  // having to sign out of the app first. It carries no data - only the form.
+  app.get('/admin/login', (_req, res) => {
+    sendPage(res, 'login.html');
+  });
   app.get('/admin', (req, res, next) => {
     void page(req as AdminRequest, res).catch(next);
   });

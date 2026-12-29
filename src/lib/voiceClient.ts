@@ -420,6 +420,24 @@ export class VoiceLoop {
     });
   }
 
+  /**
+   * Test hook: feeds the loop exactly what the recogniser feeds it when it hears
+   * a result. Used to prove the barge-in wiring on a machine with no microphone.
+   */
+  simulateSpeech(text: string): void {
+    const spoken = String(text || '').trim();
+    if (!spoken) return;
+    this.pending = spoken;
+    this.lastAudioAt = Date.now();
+    this.handlers.onPartial(spoken);
+    if (this.speaking) {
+      this.stopSpeaking('barge');
+      this.setPhase('listening');
+      return;
+    }
+    this.armCommitTimer();
+  }
+
   /** Finish listening now (a tap on the mic while talking). */
   commitNow(): void {
     if (this.pending.trim()) {

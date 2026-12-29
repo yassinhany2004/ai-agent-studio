@@ -21,7 +21,7 @@ export function createTerminalTool(terminal: TerminalService): AgentTool {
   return {
     name: 'terminal_run',
     description:
-      'Run a shell command in this agent’s terminal (the same shell the Terminal view shows, inside the agent workspace) and return its output. Use it for real work: inspecting files, running tests, git, build tools and the coding harnesses (codex, opencode). Commands that can destroy, publish or write outside the workspace require the user’s approval first.',
+      'Run a shell command on the machine these tools act on: the agent workspace on the server, or the paired device when this chat targets one. Use it to execute programs, tests, git, package managers and the coding harnesses (codex, opencode). Do NOT use it to browse a website (use browser_open/browser_click) or to read a file you only need to look at (use read_file). Commands that can destroy, publish or write outside the workspace require the user\'s approval first.',
     parameters: {
       type: 'object',
       properties: {

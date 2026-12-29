@@ -20,6 +20,7 @@ import {
   Loader2,
   MessageSquare,
   MonitorSmartphone,
+  Smartphone,
   Pencil,
   Play,
   Puzzle,
@@ -403,7 +404,7 @@ function DeviceMenu() {
         title={t('chat.targetMenu')}
         aria-expanded={open}
       >
-        <Laptop size={15} />
+        {current?.kind === 'phone' ? <Smartphone size={15} /> : <Laptop size={15} />}
         <span className="control-label">{current ? current.name : t('chat.targetServer')}</span>
         <ChevronDown size={14} />
       </button>
@@ -431,7 +432,8 @@ function DeviceMenu() {
             >
               <span className={cx('device-dot', d.online && 'online')} aria-hidden />
               <span className="menu-item-label">
-                {d.name}
+                {d.kind === 'phone' ? <Smartphone size={13} /> : <Laptop size={13} />} {d.name}
+                {d.kind === 'phone' && <span className="device-sub"> · {t('settings.devices.kindPhone')}</span>}
                 {!d.online && <span className="device-sub"> · {t('chat.deviceOffline')}</span>}
               </span>
             </button>

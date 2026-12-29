@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createTwoFilesPatch } from 'diff';
 import { resolveWorkspacePath, insideDir, toRel } from './fsSafe';
 import { ToolError, type AgentTool, type ToolPreview, type ToolRuntime } from './types';
+import { runOnDevice } from './deviceBridge';
 
 const IGNORED_DIRS = new Set(['node_modules', '.git', '.studio', 'dist', 'dist-server', '.next', '.cache']);
 const MAX_READ_LINES = 400;
@@ -135,6 +136,9 @@ export const listFilesTool: AgentTool = {
     return { title: 'List files', summary: `List ${args?.recursive ? 'files recursively' : 'files'} in "${args?.path || '.'}"` };
   },
   async execute(args, ctx) {
+    if (ctx.deviceId) {
+      return await runOnDevice(ctx, 'file_list', { path: strArg(args, 'path', false) || '.', recursive: !!args?.recursive });
+    }
     const p = resolveWorkspacePath(ctx.workspaceDir, strArg(args, 'path', false) || '.', { allowRoot: true });
     if (!p.exists) throw new ToolError(`Folder not found: ${p.rel || '.'}`);
     if (!fs.statSync(p.abs).isDirectory()) throw new ToolError(`Not a folder: ${p.rel}`);
@@ -167,6 +171,9 @@ export const readFileTool: AgentTool = {
     return { title: 'Read file', summary: `Read "${args?.path || ''}"${start}` };
   },
   async execute(args, ctx) {
+    if (ctx.deviceId) {
+      return await runOnDevice(ctx, 'file_read', { path: strArg(args, 'path') });
+    }
     const p = resolveWorkspacePath(ctx.workspaceDir, strArg(args, 'path'));
     if (!p.exists) throw new ToolError(`File not found: ${p.rel}`);
     if (fs.statSync(p.abs).isDirectory()) throw new ToolError(`"${p.rel}" is a directory, not a file.`);
@@ -201,6 +208,9 @@ export const writeFileTool: AgentTool = {
   async preview(args, ctx): Promise<ToolPreview> {
     const content = strArg(args, 'content');
     if (Buffer.byteLength(content, 'utf8') > MAX_WRITE_BYTES) throw new ToolError(`Content is too large (max ${humanSize(MAX_WRITE_BYTES)}).`);
+    if (ctx.deviceId) {
+      return { title: 'Write file on device', summary: `Write ${humanSize(Buffer.byteLength(content, 'utf8'))} to "${strArg(args, 'path')}" on the paired device`, kind: 'write' as const, alwaysAsk: true };
+    }
     const p = resolveWorkspacePath(ctx.workspaceDir, strArg(args, 'path'));
     if (p.exists && fs.statSync(p.abs).isDirectory()) throw new ToolError(`"${p.rel}" is a directory; choose a file path.`);
     const existed = p.exists;
@@ -238,6 +248,9 @@ export const writeFileTool: AgentTool = {
   async execute(args, ctx) {
     const content = strArg(args, 'content');
     if (Buffer.byteLength(content, 'utf8') > MAX_WRITE_BYTES) throw new ToolError(`Content is too large (max ${humanSize(MAX_WRITE_BYTES)}).`);
+    if (ctx.deviceId) {
+      return await runOnDevice(ctx, 'file_write', { path: strArg(args, 'path'), content });
+    }
     const p = resolveWorkspacePath(ctx.workspaceDir, strArg(args, 'path'));
     const existed = p.exists;
     if (existed && fs.statSync(p.abs).isDirectory()) throw new ToolError(`"${p.rel}" is a directory.`);

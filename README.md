@@ -231,6 +231,8 @@ node scripts/smoke.mjs   # production-build smoke test on a free port with a tem
 
 ---
 
-## License / status
+## License
 
-Internal project, version 1.0.0. See `CHANGELOG.md` and `PROJECT_TASKS.md` for the build record and `README_AR.md` for the Arabic guide.
+Licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+Version 1.0.0. See `CHANGELOG.md` and `PROJECT_TASKS.md` for the build record and `README_AR.md` for the Arabic guide.

@@ -469,14 +469,14 @@ textarea.input {
   background: var(--surface-2);
 }
 /* ---- first run: one screen, one action ---- */
-.welcome-screen{display:flex;justify-content:center;padding:clamp(24px,6vh,64px) 24px 40px}
+.welcome-screen{display:flex;justify-content:center;padding:clamp(12px,3vh,32px) 24px 20px}
 .welcome-inner{width:100%;max-width:620px}
 .welcome-kicker{display:inline-flex;align-items:center;gap:6px;margin:0 0 16px;padding:4px 10px;border-radius:999px;
   font-size:12px;color:var(--accent-strong,var(--accent));background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.welcome-title{margin:0 0 10px;font-size:29px;line-height:1.35;font-weight:600;color:var(--text);letter-spacing:-.01em}
-.welcome-sub{margin:0 0 24px;max-width:52ch;font-size:15px;line-height:1.7;color:var(--text-muted,#9aa39d)}
-.welcome-rows{list-style:none;margin:0 0 28px;padding:0;border-top:1px solid var(--border)}
-.welcome-row{display:flex;gap:12px;padding:13px 0;border-bottom:1px solid var(--border)}
+.welcome-title{margin:0 0 8px;font-size:26px;line-height:1.35;font-weight:600;color:var(--text);letter-spacing:-.01em}
+.welcome-sub{margin:0 0 18px;max-width:52ch;font-size:15px;line-height:1.7;color:var(--text-muted,#9aa39d)}
+.welcome-rows{list-style:none;margin:0 0 22px;padding:0;border-top:1px solid var(--border)}
+.welcome-row{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--border)}
 .welcome-row-icon{flex:0 0 auto;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;
   color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .welcome-row-text{display:grid;gap:2px}

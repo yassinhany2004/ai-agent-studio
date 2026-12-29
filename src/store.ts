@@ -180,6 +180,9 @@ export interface AppState {
   setDraftPersonaId: (id: string) => void;
   setNewChatMode: (mode: AgentMode) => void;
   selectModelForCurrent: (providerId: string, modelId: string) => Promise<void>;
+  /** When set, replies are generated in the browser by the built-in local model. */
+  localModelId: string | null;
+  setLocalModel: (id: string | null) => void;
   sendMessage: (text: string, attachments: Attachment[]) => Promise<boolean>;
   stopRun: () => Promise<void>;
   resolveApproval: (approvalId: string, decision: 'approve' | 'deny', remember?: boolean) => Promise<void>;
@@ -187,6 +190,7 @@ export interface AppState {
 
 const LS_THEME = 'aias.theme';
 const LS_MODEL = 'aias.model';
+const LS_LOCAL = 'aias.localmodel';
 
 function readLS(key: string): string | null {
   try {
@@ -342,6 +346,7 @@ export const useApp = create<AppState>()((set, get) => {
     draft: '',
     draftAttachments: [],
     draftModel: null,
+    localModelId: readLS(LS_LOCAL) || null,
     draftPersonaId: null,
     newChatMode: 'build',
     sending: false,
@@ -1132,6 +1137,11 @@ export const useApp = create<AppState>()((set, get) => {
 
     setNewChatMode: (mode) => set({ newChatMode: mode }),
 
+    setLocalModel: (id) => {
+      set({ localModelId: id });
+      writeLS(LS_LOCAL, id || '');
+    },
+
     selectModelForCurrent: async (providerId, modelId) => {
       get().setDraftModel({ providerId, modelId });
       const id = get().activeSessionId;
@@ -1157,6 +1167,43 @@ export const useApp = create<AppState>()((set, get) => {
           const session = await get().newChat();
           if (!session) return false;
           sessionId = session.id;
+        }
+        const localModelId = get().localModelId;
+        if (localModelId) {
+          // The built-in model runs here in the browser: the server only stores
+          // the turns, so the studio works with no provider key at all.
+          await api.sendMessage(sessionId, { content: clean, attachments, local: true });
+          set({ draft: '', draftAttachments: [] });
+          const history = get()
+            .messages.filter((m) => m.role === 'user' || m.role === 'assistant')
+            .slice(-6)
+            .map((m) => ({ role: m.role as 'user' | 'assistant', content: String(m.content || '').slice(0, 2000) }));
+          const lang = get().lang;
+          const turns: LocalTurn[] = [
+            {
+              role: 'system',
+              content:
+                lang === 'ar'
+                  ? 'أنت مساعد مختصر يعمل داخل تطبيق على جهاز المستخدم. أجب بالعربية بوضوح وإيجاز. لا تدّعي أبداً أنك نفّذت أدوات أو أوامر أو قرأت ملفات.'
+                  : 'You are a concise assistant running inside an app on the user device. Answer clearly and briefly. Never claim to have run tools, commands or read files.',
+            },
+            ...history,
+            { role: 'user', content: clean },
+          ];
+          set({ streamingText: '', streamingRunId: 'local' });
+          try {
+            const reply = await runLocalCompletion(turns, {
+              modelId: localModelId,
+              onDelta: (_chunk, full) => set({ streamingText: full }),
+            });
+            set({ streamingText: '', streamingRunId: null });
+            if (reply.trim()) await api.localReply(sessionId, { content: reply.trim(), model: localModelId });
+          } catch (err) {
+            set({ streamingText: '', streamingRunId: null });
+            get().pushToast('error', apiErrorText(err, get().lang));
+            return false;
+          }
+          return true;
         }
         const res = await api.sendMessage(sessionId, { content: clean, attachments, language: get().lang });
         set({ draft: '', draftAttachments: [] });

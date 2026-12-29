@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, MonitorOff, MousePointerClick, RefreshCw } from 'lucide-react';
+import { Copy, Loader2, MonitorOff, MousePointerClick, RefreshCw, Smartphone } from 'lucide-react';
 import { useActiveSession, useApp } from '../store';
+import { Modal } from './Modal';
 
 /**
  * The agent's live screen inside a chat.
@@ -9,59 +10,186 @@ import { useActiveSession, useApp } from '../store';
  * to that same session (one per chat, shared with the browser tools) and shows
  * its frames. When the agent closes the browser the panel says so instead of
  * leaving a stale picture on screen.
+ *
+ * Two things keep this usable on a weak phone:
+ * 1. The frame is painted straight into the <img> inside requestAnimationFrame,
+ *    never through React state. A slow device skips frames instead of queueing
+ *    a re-render for each one.
+ * 2. The stream is requested at a profile (low / medium / high) that starts from
+ *    what the device reports and then steps with the measured bitrate the
+ *    server sends back. The server does the throttling; this panel just tells it
+ *    which profile it wants by reconnecting.
  */
+
+type Profile = 'low' | 'medium' | 'high';
+const PROFILES: Profile[] = ['low', 'medium', 'high'];
+
+interface Stats {
+  fps: number;
+  kbps: number;
+  profile: string;
+  encoding?: string;
+  viewers?: number;
+  dropped?: number;
+}
+
+function deviceProfile(): Profile {
+  if (typeof navigator === 'undefined') return 'medium';
+  const conn = (navigator as any).connection || {};
+  const effective = String(conn.effectiveType || '');
+  const memory = Number((navigator as any).deviceMemory || 4);
+  const cores = Number(navigator.hardwareConcurrency || 4);
+  if (effective === 'slow-2g' || effective === '2g' || effective === '3g') return 'low';
+  if (memory <= 2 || cores <= 2) return 'low';
+  return 'medium';
+}
+
 export function ChatScreen() {
   const t = useApp((s) => s.t);
   const activeSession = useActiveSession();
   const autoFollow = useApp((s) => s.screenAutoFollow);
   const setAutoFollow = useApp((s) => s.setScreenAutoFollow);
-  const [frame, setFrame] = useState('');
   const [state, setState] = useState<'idle' | 'connecting' | 'live' | 'closed' | 'error'>('idle');
   const [label, setLabel] = useState('');
   const [message, setMessage] = useState('');
   const [takeover, setTakeover] = useState(false);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [profile, setProfile] = useState<Profile>(() => deviceProfile());
+  const [autoQuality, setAutoQuality] = useState(true);
+  const [pair, setPair] = useState<{ code: string; url: string; expiresAt: number; control: boolean } | null>(null);
+  const [pairBusy, setPairBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
   const esRef = useRef<EventSource | null>(null);
   const frameRef = useRef<HTMLImageElement | null>(null);
+  const pendingRef = useRef<string>('');
+  const rafRef = useRef<number>(0);
+  const retryRef = useRef<number>(0);
+  const retryTimer = useRef<number>(0);
+  const profileRef = useRef<Profile>(profile);
+  const autoRef = useRef<boolean>(true);
+  const unmounted = useRef(false);
 
   const sessionId = activeSession?.id || '';
 
-  const connect = useCallback(() => {
-    if (!sessionId) return;
-    esRef.current?.close();
-    setState('connecting');
-    setMessage('');
-    const es = new EventSource(`/api/sessions/${encodeURIComponent(sessionId)}/screen/stream`);
-    esRef.current = es;
-    es.addEventListener('ready', (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data);
-        setLabel(String(data.title || data.url || ''));
-      } catch {
-        /* header only */
-      }
-      setState('live');
+  profileRef.current = profile;
+  autoRef.current = autoQuality;
+
+  const paint = useCallback(() => {
+    if (rafRef.current) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = 0;
+      const data = pendingRef.current;
+      if (!data || !frameRef.current) return;
+      pendingRef.current = '';
+      frameRef.current.src = `data:image/jpeg;base64,${data}`;
     });
-    es.addEventListener('frame', (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data);
-        if (data?.d) {
-          setFrame(data.d);
-          setState('live');
+  }, []);
+
+  const connect = useCallback(
+    (next?: Profile) => {
+      if (!sessionId) return;
+      const wanted = next || profileRef.current;
+      esRef.current?.close();
+      setState('connecting');
+      setMessage('');
+      const es = new EventSource(`/api/sessions/${encodeURIComponent(sessionId)}/screen/stream?profile=${wanted}`);
+      esRef.current = es;
+      es.addEventListener('ready', (ev) => {
+        try {
+          const data = JSON.parse((ev as MessageEvent).data);
+          setLabel(String(data.title || data.url || ''));
+        } catch {
+          /* header only */
         }
-      } catch {
-        /* skip a malformed frame */
-      }
-    });
-    es.addEventListener('error', () => {
-      setState((prev) => (prev === 'live' ? 'closed' : 'error'));
-      setFrame('');
-      setMessage(t('screen.noBrowser'));
-    });
-    es.onerror = () => {
-      setState((prev) => (prev === 'live' ? 'closed' : 'error'));
-      setFrame('');
+        retryRef.current = 0;
+        setState('live');
+      });
+      es.addEventListener('frame', (ev) => {
+        try {
+          const data = JSON.parse((ev as MessageEvent).data);
+          if (data?.d) {
+            pendingRef.current = data.d;
+            if (document.hidden) return;
+            paint();
+          }
+        } catch {
+          /* skip a malformed frame */
+        }
+      });
+      es.addEventListener('stats', (ev) => {
+        try {
+          const data = JSON.parse((ev as MessageEvent).data) as Stats;
+          setStats(data);
+          if (!autoRef.current) return;
+          const idx = PROFILES.indexOf(profileRef.current);
+          const heavy = data.kbps > 320 || (data.dropped || 0) > 40;
+          const light = data.kbps > 0 && data.kbps < 90 && data.fps >= 3;
+          if (heavy && idx > 0) {
+            const lower = PROFILES[idx - 1];
+            profileRef.current = lower;
+            setProfile(lower);
+            connect(lower);
+          } else if (light && idx < PROFILES.length - 1) {
+            const higher = PROFILES[idx + 1];
+            profileRef.current = higher;
+            setProfile(higher);
+            connect(higher);
+          }
+        } catch {
+          /* ignore a bad stats line */
+        }
+      });
+      es.addEventListener('closed', (ev) => {
+        let reason = '';
+        try {
+          reason = JSON.parse((ev as MessageEvent).data)?.reason || '';
+        } catch {
+          /* ignore */
+        }
+        es.close();
+        esRef.current = null;
+        pendingRef.current = '';
+        setStats(null);
+        if (reason === 'no_browser' || reason === 'The agent closed the browser.') {
+          setState('closed');
+        } else {
+          setState('closed');
+        }
+      });
+      es.onerror = () => {
+        if (unmounted.current) return;
+        es.close();
+        esRef.current = null;
+        // Reconnect with a backoff instead of spinning: the browser may simply
+        // not be open yet, and the panel says so after a few tries.
+        retryRef.current += 1;
+        if (retryRef.current > 6) {
+          setState('closed');
+          setMessage(t('screen.noBrowser'));
+          return;
+        }
+        const wait = Math.min(12_000, 900 * retryRef.current);
+        setState('connecting');
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = window.setTimeout(() => {
+          if (!unmounted.current) connect();
+        }, wait);
+      };
+    },
+    [sessionId, t, paint],
+  );
+
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      window.clearTimeout(retryTimer.current);
+      if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+      esRef.current?.close();
+      esRef.current = null;
     };
-  }, [sessionId, t]);
+  }, []);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -102,7 +230,7 @@ export function ChatScreen() {
         if (last?.type === 'browser_closed') {
           esRef.current?.close();
           esRef.current = null;
-          setFrame('');
+          pendingRef.current = '';
           setState('closed');
         }
       }
@@ -127,7 +255,47 @@ export function ChatScreen() {
     return { x, y };
   };
 
+  const openPairing = async (withControl: boolean) => {
+    if (!sessionId) return;
+    setPairBusy(true);
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/pair`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ control: withControl }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      setPair({ code: data.code, url: data.url, expiresAt: data.expiresAt, control: !!data.control });
+      setCopied(false);
+    } catch {
+      setMessage(t('screen.pairFailed'));
+    } finally {
+      setPairBusy(false);
+    }
+  };
+
+  const copyPairLink = async () => {
+    if (!pair) return;
+    try {
+      await navigator.clipboard.writeText(pair.url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const cycleQuality = () => {
+    const next = PROFILES[(PROFILES.indexOf(profile) + 1) % PROFILES.length];
+    setAutoQuality(false);
+    setProfile(next);
+    profileRef.current = next;
+    connect(next);
+  };
+
   if (!sessionId) return null;
+
+  const statsLabel = stats ? `${stats.profile} · ${stats.fps}fps · ${stats.kbps}KB/s` : '';
 
   return (
     <div className="chat-screen">
@@ -144,18 +312,26 @@ export function ChatScreen() {
           <input type="checkbox" checked={takeover} onChange={(e) => setTakeover(e.target.checked)} />
           {t('screen.takeover')}
         </label>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => void openPairing(takeover)}
+          title={t('screen.pairHint')}
+          disabled={pairBusy}
+        >
+          <Smartphone size={13} /> {t('screen.pair')}
+        </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => connect()} title={t('screen.reconnect')}>
           <RefreshCw size={13} />
         </button>
       </div>
 
       <div className="chat-screen-body">
-        {state === 'live' && frame && (
+        {state === 'live' && (
           <img
             ref={frameRef}
             className="chat-screen-frame"
             alt={label}
-            src={`data:image/jpeg;base64,${frame}`}
             style={{ cursor: takeover ? 'crosshair' : 'default' }}
             onClick={(e) => {
               const point = framePoint(e);
@@ -184,6 +360,50 @@ export function ChatScreen() {
           </div>
         )}
       </div>
+
+      <div className="chat-screen-foot">
+        <button type="button" className="chip-btn" onClick={cycleQuality} title={t('screen.qualityHint')}>
+          {autoQuality ? t('screen.qualityAuto') : t('screen.qualityFixed', { profile })}
+        </button>
+        <span className="chat-screen-stats">{statsLabel}</span>
+        {stats?.viewers !== undefined && <span className="chat-screen-stats">{t('screen.viewers', { n: stats.viewers })}</span>}
+      </div>
+
+      {pair && (
+        <Modal
+          title={t('screen.pairTitle')}
+          subtitle={t('screen.pairSubtitle')}
+          onClose={() => setPair(null)}
+          size="sm"
+        >
+          <div className="pair-box">
+            <div className="pair-code" dir="ltr">
+              {pair.code}
+            </div>
+            <div className="pair-url" dir="ltr">
+              {pair.url}
+            </div>
+            <div className="pair-actions">
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => void copyPairLink()}>
+                <Copy size={13} /> {copied ? t('screen.pairCopied') : t('screen.pairCopy')}
+              </button>
+              <a className="btn btn-ghost btn-sm" href={pair.url} target="_blank" rel="noopener noreferrer">
+                {t('screen.pairOpen')}
+              </a>
+            </div>
+            <label className="pair-toggle">
+              <input
+                type="checkbox"
+                checked={pair.control}
+                onChange={(e) => void openPairing(e.target.checked)}
+                disabled={pairBusy}
+              />
+              {t('screen.pairControl')}
+            </label>
+            <p className="pair-note">{t('screen.pairNote', { minutes: Math.max(1, Math.round((pair.expiresAt - Date.now()) / 60000)) })}</p>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

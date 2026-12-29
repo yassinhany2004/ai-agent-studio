@@ -38,6 +38,7 @@ import type { EventFilter, LiveEvent, LiveEventType } from '../../shared/types';
 import type { I18nKey } from '../i18n';
 import { FilesPanel } from './FilesPanel';
 import { ChatScreen } from './ChatScreen';
+import { ActivityTimeline } from './ActivityTimeline';
 
 const FILTERS: Array<{ key: EventFilter; label: I18nKey }> = [
   { key: 'all', label: 'live.filter.all' },
@@ -204,6 +205,8 @@ function LiveBody({ snap, isReplay }: { snap: LiveSnapshot; isReplay: boolean })
           )}
         </div>
       )}
+
+      <ActivityTimeline snap={snap} />
 
       {snap.skills.length > 0 && (
         <div className="live-section">

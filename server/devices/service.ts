@@ -1,0 +1,291 @@
+/**
+ * Paired local devices.
+ *
+ * The app can only touch a machine the user runs the worker on. The worker is an
+ * outbound client: it holds one long-lived SSE stream to the server, so nothing
+ * on his machine is reachable unless the worker is running and paired.
+ *
+ * Security model: short-lived single-use pairing code; device token stored only
+ * as a SHA-256 hash and never shown again; revoking closes the stream and fails
+ * its jobs at once; every job passes the same approval gate as a cloud tool.
+ */
+import crypto from 'node:crypto';
+import type { Response } from 'express';
+
+export const DEVICES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT 'My machine',
+    platform TEXT NOT NULL DEFAULT '',
+    token_hash TEXT NOT NULL DEFAULT '',
+    pairing_code TEXT,
+    code_expires_at BIGINT,
+    created_at BIGINT NOT NULL,
+    last_seen_at BIGINT,
+    revoked_at BIGINT
+  );
+  CREATE TABLE IF NOT EXISTS device_jobs (
+    id TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    call_id TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending',
+    output TEXT NOT NULL DEFAULT '',
+    exit_code INTEGER,
+    created_at BIGINT NOT NULL,
+    finished_at BIGINT
+  );
+`;
+
+export interface DeviceRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  platform: string;
+  token_hash: string;
+  pairing_code: string | null;
+  code_expires_at: number | null;
+  created_at: number;
+  last_seen_at: number | null;
+  revoked_at: number | null;
+}
+
+export interface DevicePublic {
+  id: string;
+  name: string;
+  platform: string;
+  online: boolean;
+  createdAt: number;
+  lastSeenAt: number | null;
+}
+
+export type DeviceJobKind = 'terminal' | 'file_read' | 'file_write' | 'file_list';
+
+export interface DeviceJobResult {
+  ok: boolean;
+  output: string;
+  exitCode?: number | null;
+  error?: string;
+}
+
+interface Pending {
+  resolve: (result: DeviceJobResult) => void;
+  timer: NodeJS.Timeout;
+  deviceId: string;
+}
+
+function uid(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(12).toString('hex')}`;
+}
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+function pairingCode(): string {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const part = () => Array.from({ length: 4 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+  return `${part()}-${part()}`;
+}
+
+export class DeviceService {
+  private readonly streams = new Map<string, Response>();
+  private readonly pending = new Map<string, Pending>();
+
+  constructor(private readonly db: any) {}
+
+  async migrate(): Promise<void> {
+    await this.db.sql.exec(DEVICES_SCHEMA);
+    try {
+      await this.db.sql.exec('ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_id TEXT');
+    } catch {
+      try {
+        await this.db.sql.exec('ALTER TABLE sessions ADD COLUMN device_id TEXT');
+      } catch {
+        /* already present */
+      }
+    }
+  }
+
+  async createPairingCode(ownerId: string): Promise<{ code: string; expiresAt: number }> {
+    const id = uid('dev');
+    const now = Date.now();
+    const value = pairingCode();
+    const expiresAt = now + 10 * 60 * 1000;
+    await this.db.sql
+      .prepare('INSERT INTO devices (id, owner_id, name, platform, token_hash, pairing_code, code_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, ownerId, 'Waiting for pairing', '', '', value, expiresAt, now);
+    return { code: value, expiresAt };
+  }
+
+  async pair(input: { code: string; name?: string; platform?: string }): Promise<{ deviceId: string; token: string; name: string } | null> {
+    const normalized = String(input.code || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!normalized) return null;
+    const row = (await this.db.sql
+      .prepare('SELECT * FROM devices WHERE pairing_code = ? AND revoked_at IS NULL')
+      .get(normalized)) as DeviceRow | undefined;
+    if (!row || !row.code_expires_at || row.code_expires_at < Date.now()) return null;
+    const token = crypto.randomBytes(32).toString('hex');
+    const name = (input.name || '').trim().slice(0, 60) || 'My machine';
+    await this.db.sql
+      .prepare('UPDATE devices SET token_hash = ?, pairing_code = NULL, code_expires_at = NULL, name = ?, platform = ?, last_seen_at = ? WHERE id = ?')
+      .run(hashToken(token), name, (input.platform || '').slice(0, 60), Date.now(), row.id);
+    return { deviceId: row.id, token, name };
+  }
+
+  async list(ownerId: string): Promise<DevicePublic[]> {
+    const rows = (await this.db.sql
+      .prepare("SELECT * FROM devices WHERE owner_id = ? AND revoked_at IS NULL AND token_hash <> '' ORDER BY created_at DESC")
+      .all(ownerId)) as DeviceRow[];
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      platform: r.platform,
+      online: this.streams.has(r.id),
+      createdAt: r.created_at,
+      lastSeenAt: r.last_seen_at,
+    }));
+  }
+
+  async revoke(ownerId: string, deviceId: string): Promise<boolean> {
+    const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ? AND owner_id = ?').get(deviceId, ownerId)) as DeviceRow | undefined;
+    if (!row) return false;
+    await this.db.sql.prepare('UPDATE devices SET revoked_at = ? WHERE id = ?').run(Date.now(), deviceId);
+    const stream = this.streams.get(deviceId);
+    if (stream) {
+      try {
+        stream.write('event: revoked\ndata: {}\n\n');
+        stream.end();
+      } catch {
+        /* already gone */
+      }
+      this.streams.delete(deviceId);
+    }
+    for (const [jobId, p] of [...this.pending]) {
+      if (p.deviceId !== deviceId) continue;
+      clearTimeout(p.timer);
+      this.pending.delete(jobId);
+      p.resolve({ ok: false, output: 'The device was disconnected.', error: 'DEVICE_REVOKED' });
+    }
+    return true;
+  }
+
+  async byToken(token: string): Promise<DeviceRow | null> {
+    if (!token) return null;
+    const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL').get(hashToken(token))) as DeviceRow | undefined;
+    return row || null;
+  }
+
+  async touch(deviceId: string): Promise<void> {
+    await this.db.sql.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(Date.now(), deviceId);
+  }
+
+  isOnline(deviceId: string): boolean {
+    return this.streams.has(deviceId);
+  }
+
+  openStream(deviceId: string, res: Response): void {
+    const previous = this.streams.get(deviceId);
+    if (previous && previous !== res) {
+      try {
+        previous.end();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.streams.set(deviceId, res);
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.write(`event: hello\ndata: ${JSON.stringify({ deviceId })}\n\n`);
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(heartbeat);
+      }
+    }, 20_000);
+    heartbeat.unref?.();
+    const cleanup = () => {
+      clearInterval(heartbeat);
+      if (this.streams.get(deviceId) === res) this.streams.delete(deviceId);
+    };
+    res.on('close', cleanup);
+    res.on('error', cleanup);
+    void this.touch(deviceId);
+  }
+
+  async run(
+    deviceId: string,
+    kind: DeviceJobKind,
+    payload: Record<string, unknown>,
+    opts: { sessionId?: string; callId?: string; timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<DeviceJobResult> {
+    const stream = this.streams.get(deviceId);
+    if (!stream) return { ok: false, output: 'The paired device is not connected. Start the worker on that machine.', error: 'DEVICE_OFFLINE' };
+    const jobId = uid('job');
+    await this.db.sql
+      .prepare('INSERT INTO device_jobs (id, device_id, session_id, call_id, kind, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(jobId, deviceId, opts.sessionId || '', opts.callId || '', kind, JSON.stringify(payload), 'sent', Date.now());
+
+    const timeoutMs = Math.max(1_000, Math.min(180_000, opts.timeoutMs ?? 60_000));
+    const result = await new Promise<DeviceJobResult>((resolve) => {
+      const finish = (r: DeviceJobResult) => {
+        const entry = this.pending.get(jobId);
+        if (entry) {
+          clearTimeout(entry.timer);
+          this.pending.delete(jobId);
+        }
+        resolve(r);
+      };
+      const timer = setTimeout(() => {
+        this.cancel(jobId);
+        finish({ ok: false, output: `The device did not answer within ${Math.round(timeoutMs / 1000)}s.`, error: 'DEVICE_TIMEOUT' });
+      }, timeoutMs);
+      timer.unref?.();
+      this.pending.set(jobId, { resolve, timer, deviceId });
+      if (opts.signal) {
+        const onAbort = () => {
+          this.cancel(jobId);
+          finish({ ok: false, output: '(stopped by the user)', error: 'ABORTED' });
+        };
+        if (opts.signal.aborted) onAbort();
+        else opts.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      try {
+        stream.write(`event: job\ndata: ${JSON.stringify({ id: jobId, kind, payload })}\n\n`);
+      } catch {
+        finish({ ok: false, output: 'The device connection dropped.', error: 'DEVICE_OFFLINE' });
+      }
+    });
+
+    await this.db.sql
+      .prepare('UPDATE device_jobs SET status = ?, output = ?, exit_code = ?, finished_at = ? WHERE id = ?')
+      .run(result.ok ? 'ok' : 'error', String(result.output || '').slice(0, 20_000), result.exitCode ?? null, Date.now(), jobId);
+    return result;
+  }
+
+  private cancel(jobId: string): void {
+    const pending = this.pending.get(jobId);
+    const stream = pending ? this.streams.get(pending.deviceId) : null;
+    if (!stream) return;
+    try {
+      stream.write(`event: cancel\ndata: ${JSON.stringify({ id: jobId })}\n\n`);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async submitResult(deviceId: string, jobId: string, result: DeviceJobResult): Promise<boolean> {
+    const entry = this.pending.get(jobId);
+    if (!entry || entry.deviceId !== deviceId) return false;
+    clearTimeout(entry.timer);
+    this.pending.delete(jobId);
+    entry.resolve(result);
+    return true;
+  }
+}

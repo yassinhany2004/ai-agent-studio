@@ -163,6 +163,34 @@ export interface ReReportSummary {
   };
 }
 
+export interface SupportMethodPublic {
+  id: string;
+  kind: 'handle' | 'link';
+  labelEn: string;
+  labelAr: string;
+  handle: string;
+  handleLabelEn: string;
+  handleLabelAr: string;
+  noteEn: string;
+  noteAr: string;
+  presets: number[];
+  currencyEn: string;
+  currencyAr: string;
+}
+
+export interface SupporterPublic {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface SupportPayload {
+  methods: SupportMethodPublic[];
+  purpose: { en: string; ar: string };
+  amountsNote: { en: string; ar: string };
+  supporters: SupporterPublic[];
+}
+
 export interface DevicePublic {
   id: string;
   name: string;
@@ -203,6 +231,15 @@ export const api = {
   // ---- Screen Pilot (vision planning; frames are not stored server-side) --
   pilotPlan: (body: PilotPlanRequest) =>
     request<PilotPlanResponse>('/api/pilot/plan', { method: 'POST', body: JSON.stringify(body) }),
+
+  // ---- Developer support page --------------------------------------------
+  getSupport: () => request<SupportPayload>('/api/support'),
+  listSupportersAdmin: () => request<{ supporters: SupporterPublic[] }>('/api/support/admin'),
+  addSupporter: (body: { name: string; note?: string }) =>
+    request<{ supporter: SupporterPublic }>('/api/support/supporters', { method: 'POST', body: JSON.stringify(body) }),
+  setSupporterHidden: (id: string, hidden: boolean) =>
+    request<{ ok: boolean }>(`/api/support/supporters/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ hidden }) }),
+  removeSupporter: (id: string) => request<{ ok: boolean }>(`/api/support/supporters/${enc(id)}`, { method: 'DELETE' }),
 
   // ---- Paired local devices ----------------------------------------------
   listDevices: () => request<{ devices: DevicePublic[] }>('/api/devices'),

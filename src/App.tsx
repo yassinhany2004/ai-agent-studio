@@ -12,6 +12,7 @@ import { Toasts, ConfirmHost } from './components/Toasts';
 import { LockScreen } from './components/LockScreen';
 import { AboutModal, BrandCredit } from './components/BrandCredit';
 import { ChatPage } from './pages/ChatPage';
+import { AutonomyStopBar } from './components/Autonomy';
 /* The chat is the first screen, so it ships eagerly. Every other view is split
    into its own chunk: a phone should not download and parse the terminal, the
    games and the RE lab before it can show a conversation. */
@@ -264,6 +265,7 @@ export function App() {
         <AboutModal />
         <Toasts />
         <ConfirmHost />
+        <AutonomyStopBar />
       </div>
     </>
   );

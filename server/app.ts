@@ -21,6 +21,7 @@ import { CdpClient } from './screen/cdp';
 import { ScreenHub } from './screen/hub';
 import { PairService } from './pair/service';
 import { mountPairRoutes } from './pair/routes';
+import type { VoiceOptions } from './voice';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -315,9 +316,26 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.use(transportSecurity(config));
   app.use(express.json({ limit: '30mb' }));
 
-  // ---- Pairing a phone to one chat ------------------------------------------
-  // Registered here, above the /api account wall, because a phone authorises
-  // with the pairing code and never holds the account cookie.
+  // ---- Pairing a browser to one chat: the web companion ----------------------
+  // Registered here, above the /api account wall, because a phone or another
+  // computer authorises with the pairing code and never holds the account
+  // cookie. Everything the companion can do is a callback below, so the rules
+  // the desktop routes apply - a locked account, a running agent, a chat with
+  // no model - are applied once, in one place, for both surfaces.
+  const pairVoice: VoiceOptions = { dataDir: config.dataDir };
+  const pairSettings = (ownerId: string) => {
+    const scoped = !!ownerId && ownerId !== 'owner';
+    return {
+      get: async (key: string) => (scoped ? db.getUserSetting(ownerId, key) : db.getSetting(key)),
+    };
+  };
+  const pairLocked = async (ownerId: string): Promise<boolean> => {
+    const scope = pairSettings(ownerId);
+    const enabled = (await scope.get('privacy_lock_enabled')) === '1';
+    const salt = (await scope.get('privacy_lock_salt')) || '';
+    const verifier = (await scope.get('privacy_lock_verifier')) || '';
+    return enabled && !!salt && !!verifier;
+  };
   mountPairRoutes(app, {
     pair,
     hub: screenHub,
@@ -329,6 +347,76 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       return session ? { id: session.id, title: session.title, active: runner.isRunning(session.id) } : null;
     },
     distDir: config.distDir,
+    voice: pairVoice,
+    // The conversation on the phone. A locked account hands back "locked"
+    // instead of ciphertext: the key lives in the browser on the computer, so a
+    // paired phone has no way to read or write that chat, and pretending
+    // otherwise would show it a wall of base64.
+    history: async (sessionId, ownerId) => {
+      const session = await db.getSession(sessionId);
+      if (!session) return { ok: false, error: 'session_gone', messages: [] };
+      if (await pairLocked(session.ownerId ?? ownerId)) return { ok: true, locked: true, messages: [] };
+      const rows = await db.getMessages(sessionId);
+      const messages = rows
+        .filter((m) => m.role === 'user' || m.role === 'assistant')
+        .filter((m) => !isSealedText(m.content))
+        .filter((m) => !!String(m.content || '').trim())
+        .slice(-100)
+        .map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: String(m.content || '').slice(0, 8000),
+          at: m.createdAt,
+          ...(m.name ? { name: m.name } : {}),
+        }));
+      return { ok: true, locked: false, messages };
+    },
+    say: async (sessionId, ownerId, contentRaw) => {
+      const session = await db.getSession(sessionId);
+      if (!session) return { ok: false, error: 'session_gone' };
+      if (runner.isRunning(session.id)) return { ok: false, error: 'run_active' };
+      const content = String(contentRaw || '').replace(/\r\n/g, '\n').slice(0, 20_000);
+      if (!content.trim()) return { ok: false, error: 'empty' };
+      if (await pairLocked(session.ownerId ?? ownerId)) return { ok: false, error: 'locked' };
+      let providerId = session.providerId;
+      let modelId = session.modelId;
+      let usable = false;
+      if (providerId && modelId) {
+        try {
+          await providers.resolveModelForRun(providerId, modelId);
+          usable = true;
+        } catch {
+          usable = false;
+        }
+      }
+      if (!usable) {
+        const persona = await db.getPersona(session.personaId) || null;
+        const def = await resolveDefaultModelForPersona(persona);
+        if (!def) return { ok: false, error: 'no_model' };
+        await db.updateSessionRow(session.id, { providerId: def.providerId, modelId: def.modelId });
+        providerId = def.providerId;
+        modelId = def.modelId;
+      }
+      const message = await db.addMessage({
+        sessionId: session.id,
+        role: 'user',
+        content,
+        attachments: [],
+        tokensEst: estimateMessageTokens({ role: 'user', content, attachments: [] }),
+      });
+      await bus.emit(session.id, 'user_message', {
+        messageId: message.id,
+        content,
+        attachments: [],
+        model: { providerId, modelId },
+        from: 'companion',
+      });
+      const { runId } = await runner.startRun(session.id, {});
+      return { ok: true, messageId: message.id, runId };
+    },
+    stop: (sessionId) => runner.stop(sessionId),
+    approvals: (sessionId) => runner.getPendingApprovals(sessionId),
+    decide: (sessionId, approvalId, approve) => runner.resolveApproval(sessionId, approvalId, { approved: approve, remember: false }),
   });
 
   // ---------------------------------------------------------------------------

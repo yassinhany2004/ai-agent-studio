@@ -36,7 +36,7 @@ export const LOCAL_MODELS: LocalModelOption[] = [
 
 export const DEFAULT_LOCAL_MODEL = LOCAL_MODELS[0].id;
 
-export type LocalEngineState = 'idle' | 'checking' | 'downloading' | 'ready' | 'unsupported' | 'error';
+export type LocalEngineState = 'idle' | 'checking' | 'downloading' | 'generating' | 'ready' | 'unsupported' | 'error';
 
 export interface LocalEngineStatus {
   state: LocalEngineState;
@@ -150,7 +150,14 @@ export async function runLocalCompletion(
 ): Promise<string> {
   const modelId = opts.modelId || DEFAULT_LOCAL_MODEL;
   const eng = await ensureLocalEngine(modelId);
-  const timeoutMs = opts.timeoutMs ?? 150000;
+  const timeoutMs = opts.timeoutMs ?? 180000;
+  // Show the wait, in seconds: a first run on a slow device can take a while and
+  // silence looks like a hang.
+  const startedAt = Date.now();
+  setStatus({ state: 'generating', modelId, progress: 1, text: '0s' });
+  const ticker = setInterval(() => {
+    setStatus({ state: 'generating', modelId, progress: 1, text: `${Math.round((Date.now() - startedAt) / 1000)}s` });
+  }, 1000);
   try {
     if (opts.stream === false) {
       const reply: any = await withTimeout<any>(
@@ -180,6 +187,8 @@ export async function runLocalCompletion(
       error: String(err?.message || err).slice(0, 240),
     });
     throw err;
+  } finally {
+    clearInterval(ticker);
   }
 }
 

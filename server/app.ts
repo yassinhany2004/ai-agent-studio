@@ -25,7 +25,7 @@ import { AgentRunner } from './agent/runner';
 import { HttpError, badRequest, conflict, errorResponseBody, notFound } from './errors';
 import { setDeviceRunner } from './tools/deviceBridge';
 import { SupportService } from './support/service';
-import { BrowserService } from './browser/service';
+import { BrowserService, screenKey } from './browser/service';
 import { ScheduleService, ScheduleTicker } from './schedule/service';
 import { SUPPORT_AMOUNTS_NOTE, SUPPORT_PURPOSE, visibleSupportMethods } from '../shared/support';
 import { seedOwnerPersona, seedPersonas, seedSkills } from './seed';
@@ -200,7 +200,13 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const screenSinks = new Map<string, (frame: { data: string; width: number; height: number }) => void>();
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
-  const browser = new BrowserService({ screen, dataDir: config.dataDir });
+  const browser = new BrowserService({
+    screen,
+    dataDir: config.dataDir,
+    emit: (sessionId, type, data) => {
+      void bus.emit(sessionId, type as any, data);
+    },
+  });
   const schedules = new ScheduleService(db);
   await schedules.migrate();
   const tools = createToolRegistry({ skills, analyzer, terminal, browser, schedules });
@@ -434,6 +440,91 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     const ok = await schedules.cancel(session.id, req.params.scheduleId);
     if (!ok) throw notFound('Schedule not found.', 'SCHEDULE_NOT_FOUND');
     res.json({ ok: true });
+  }));
+
+  // ---- The agent's live screen for a chat ---------------------------------
+  // The Screen panel and the browser tools share one provider session per chat
+  // (key "chat:<sessionId>"), so watching the agent work never costs a second
+  // Steel slot. These routes are that shared view.
+  app.get('/api/sessions/:id/screen', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    res.json({ status: screen.status(), browser: browser.info(session.id) });
+  }));
+
+  app.get('/api/sessions/:id/screen/stream', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    const key = screenKey(session.id);
+    const live = browser.client(session.id);
+    if (!live) {
+      res.status(409).json({
+        error: {
+          code: 'SCREEN_NOT_OPEN',
+          message: 'The agent has no browser open in this chat yet.',
+          messageAr: 'الوكيل مش فاتح متصفح في الشات ده لسه.',
+        },
+      });
+      return;
+    }
+    const info = browser.info(session.id);
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.write(`event: ready\ndata: ${JSON.stringify({ url: info.url, title: info.title })}\n\n`);
+    screenSinks.set(key, (frame) => {
+      res.write(`event: frame\ndata: ${JSON.stringify({ d: frame.data, w: frame.width, h: frame.height })}\n\n`);
+    });
+    try {
+      const existing = screenClients.get(key);
+      if (!existing) {
+        screenClients.set(key, live);
+        await live.startScreencast(
+          (frame) => {
+            const sink = screenSinks.get(key);
+            if (sink) sink(frame);
+          },
+          { width: 1280, height: 800, quality: 60 },
+        );
+      }
+    } catch (err) {
+      res.write(`event: error\ndata: ${JSON.stringify({ message: (err as Error).message })}\n\n`);
+      res.end();
+      return;
+    }
+    const ping = setInterval(() => res.write('event: ping\ndata: {}\n\n'), 20_000);
+    const cleanup = () => {
+      clearInterval(ping);
+      screenSinks.delete(key);
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+  }));
+
+  app.post('/api/sessions/:id/screen/input', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    const client = browser.client(session.id);
+    if (!client) throw conflict('The agent has no browser open in this chat.', 'SCREEN_NOT_OPEN');
+    const body = req.body || {};
+    const kind = String(body.type || '');
+    if (kind === 'click') await client.mouse('mousePressed', Number(body.x) || 0, Number(body.y) || 0);
+    else if (kind === 'release') await client.mouse('mouseReleased', Number(body.x) || 0, Number(body.y) || 0);
+    else if (kind === 'move') await client.mouse('mouseMoved', Number(body.x) || 0, Number(body.y) || 0);
+    else if (kind === 'text') await client.key(String(body.text ?? ''));
+    else if (kind === 'key') await client.keyDown(String(body.key || 'Enter'), String(body.code || 'Enter'), Number(body.vk) || 13);
+    else throw badRequest('Unknown input type.', 'SCREEN_BAD_INPUT');
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/sessions/:id/screen/close', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    const key = screenKey(session.id);
+    screenClients.get(key)?.close();
+    screenClients.delete(key);
+    screenSinks.delete(key);
+    const closed = await browser.close(session.id);
+    res.json({ ok: true, closed });
   }));
 
   // Screenshots the agent's browser tool took, for this account only.

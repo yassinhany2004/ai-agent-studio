@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, FileText, Image as ImageIcon, Paperclip, Puzzle, Sparkles, Square, X } from 'lucide-react';
 import { useApp } from '../store';
+import { VoiceBar } from './VoiceBar';
 import { cx, formatTokens } from '../lib/format';
 import { estimateAttachmentTokens, estimateTokens } from '../../shared/tokens';
 import type { Attachment, SkillPublic } from '../../shared/types';
@@ -234,8 +235,19 @@ export function Composer() {
 
   const noModel = modelsCount === 0;
 
+  const sendSpoken = (text: string) => {
+    if (liveActive || sending) return;
+    if (!modelsCount) {
+      pushToast('warning', t('chat.noModelTitle'));
+      return;
+    }
+    setCaret(0);
+    void sendMessage(text, []);
+  };
+
   return (
     <div className="composer-wrap sk-composer">
+      <VoiceBar onCommitSend={sendSpoken} />
       {noModel && (
         <div className="composer-banner" role="status">
           <Sparkles size={15} />

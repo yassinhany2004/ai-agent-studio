@@ -28,7 +28,7 @@ import type {
 import { DEFAULT_PROJECT_ID } from '../shared/constants';
 import { BRAND_FALLBACK } from './brand';
 
-export type View = 'chat' | 'agents' | 'terminal' | 're' | 'skills' | 'personas' | 'usage' | 'settings' | 'games' | 'pilot';
+export type View = 'chat' | 'agents' | 'terminal' | 're' | 'skills' | 'personas' | 'usage' | 'settings' | 'games' | 'pilot' | 'support';
 export type SettingsTab = 'general' | 'appearance' | 'providers' | 'mcp' | 'optimization';
 export type ToastKind = 'info' | 'success' | 'error' | 'warning';
 
@@ -1167,6 +1167,13 @@ export const useApp = create<AppState>()((set, get) => {
       set({ stopping: true });
       try {
         await api.stopSession(id);
+        // If the run never reports back (a provider that ignores the abort), leave
+        // the streaming state anyway so the composer is usable again.
+        window.setTimeout(() => {
+          const s = get();
+          if (!s.stopping) return;
+          set({ stopping: false, streamingText: '', streamingRunId: null });
+        }, 6000);
         get().pushToast('info', get().t('toast.stopSent'));
       } catch (err) {
         set({ stopping: false });

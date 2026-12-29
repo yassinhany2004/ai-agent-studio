@@ -135,8 +135,9 @@ async function connect(token) {
     headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
   });
   if (res.status === 401) {
-    console.error('This device was disconnected from the studio. Pair it again with a new code.');
-    process.exit(2);
+    const err = new Error('revoked');
+    err.revoked = true;
+    throw err;
   }
   if (!res.ok || !res.body) throw new Error(`Stream failed (HTTP ${res.status}).`);
 
@@ -158,8 +159,9 @@ async function connect(token) {
         continue;
       }
       if (event === 'revoked') {
-        console.error('This device was disconnected from the studio.');
-        process.exit(2);
+        const err = new Error('revoked');
+        err.revoked = true;
+        throw err;
       }
       if (event === 'cancel') {
         const { id } = JSON.parse(data || '{}');
@@ -205,6 +207,21 @@ async function main() {
     try {
       await connect(token);
     } catch (err) {
+      if (err?.revoked) {
+        // The studio dropped this device: re-pair automatically when a code was
+        // supplied, otherwise stop so a stale token can never sit there silently.
+        const fresh = arg('code') || process.env.AIAS_CODE;
+        if (!fresh) {
+          console.error('This device was disconnected from the studio. Pair it again with a new code.');
+          process.exit(2);
+        }
+        console.error('This device was disconnected. Pairing again with the supplied code…');
+        const paired = await pair(fresh);
+        token = paired.token;
+        saveState({ server, token, deviceId: paired.deviceId, name: paired.name });
+        console.log(`Paired as "${paired.name}".`);
+        continue;
+      }
       console.error(`Connection lost (${err?.message || err}). Reconnecting in 5s…`);
       await new Promise((r) => setTimeout(r, 5000));
     }

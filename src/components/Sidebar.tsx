@@ -21,6 +21,7 @@ import {
   UsersRound,
   SquareTerminal,
   Bot,
+  Heart,
   X,
 } from 'lucide-react';
 import { api, apiErrorText } from '../api';
@@ -40,6 +41,7 @@ const NAV_ITEMS: Array<{ view: View; icon: typeof ScanSearch; key: I18nKey; badg
   { view: 'games', icon: Gamepad2, key: 'nav.games', badge: 'NEW' },
   { view: 'pilot', icon: MonitorSmartphone, key: 'nav.pilot', badge: 'AI' },
   { view: 'usage', icon: BarChart3, key: 'nav.usage' },
+  { view: 'support', icon: Heart, key: 'nav.support' },
   { view: 'settings', icon: Settings, key: 'nav.settings' },
 ];
 

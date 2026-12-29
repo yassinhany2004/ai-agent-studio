@@ -1,0 +1,44 @@
+@media (prefers-reduced-motion: no-preference) {
+  html body .conversation-empty .conversation-empty-icon {
+    animation: empty-mark-turn-bold 12s cubic-bezier(0.45, 0, 0.55, 1) infinite !important;
+  }
+}
+@supports (perspective: 420px) and (transform-style: preserve-3d) {
+  html body .conversation-empty .conversation-empty-icon {
+    perspective: 620px !important;
+  }
+  html body .conversation-empty .conversation-empty-icon > svg {
+    inline-size: 72px !important;
+    block-size: 72px !important;
+    padding: 23px !important;
+    border-radius: 14px !important;
+    background: var(--surface-2) !important;
+    border: 1px solid var(--border-strong) !important;
+    box-shadow:
+      14px 14px 0 -1px var(--surface-3),
+      15px 15px 0 0 var(--border-strong) !important;
+    transform: translateY(-9px) rotateX(8deg) rotateY(-32deg) translateZ(0) !important;
+  }
+  html body .conversation-empty .conversation-empty-icon::before {
+    inline-size: 21px !important;
+    block-size: 72px !important;
+    background: var(--surface-3) !important;
+    border-radius: 5px !important;
+    transform: translateY(-9px) rotateX(8deg) rotateY(-32deg) translate3d(40px, 0, -10px) rotateY(90deg) !important;
+  }
+  html body .conversation-empty .conversation-empty-icon::after {
+    inset-block-end: 2px !important;
+    inline-size: 84px !important;
+    block-size: 12px !important;
+    background: rgb(0 0 0 / 46%) !important;
+    filter: blur(2px) !important;
+    transform: translateZ(-30px) !important;
+  }
+}
+@keyframes empty-mark-turn-bold {
+  0%, 100% { transform: rotateY(-13deg) translateY(0); }
+  50%      { transform: rotateY(-2deg) translateY(-5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body .conversation-empty .conversation-empty-icon { animation: none !important; }
+}

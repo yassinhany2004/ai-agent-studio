@@ -47,7 +47,7 @@ export const DEFAULT_LIMITS: AdminLimits = {
   updatedAt: null,
 };
 
-export type LogKind = 'signin' | 'signin_failed' | 'terminal' | 'error' | 'admin' | 'limit';
+export type LogKind = 'signin' | 'signin_failed' | 'terminal' | 'error' | 'admin' | 'limit' | 'owner_recovery';
 
 export interface LogEntry {
   userId?: string | null;

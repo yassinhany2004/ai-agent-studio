@@ -87,6 +87,7 @@ export interface SessionRow {
   provider_id: string | null;
   model_id: string | null;
   workspace_dir: string;
+  device_id?: string | null;
   token_budget: number;
   memory: string;
   compacted_count: number;
@@ -600,6 +601,7 @@ export class StudioDB {
       providerId: row.provider_id || null,
       modelId: row.model_id || null,
       workspaceDir: row.workspace_dir,
+      deviceId: (row as any).device_id || null,
       tokenBudget: row.token_budget,
       memory: row.memory || '',
       compactedCount: row.compacted_count || 0,
@@ -707,6 +709,7 @@ export class StudioDB {
       providerId?: string | null;
       modelId?: string | null;
       workspaceDir?: string;
+      deviceId?: string | null;
       tokenBudget?: number;
       memory?: string;
       compactedCount?: number;
@@ -719,7 +722,7 @@ export class StudioDB {
     await this.sql
       .prepare(
         `UPDATE sessions SET title = ?, project_id = ?, mode = ?, persona_id = ?, provider_id = ?, model_id = ?,
-         workspace_dir = ?, token_budget = ?, memory = ?, compacted_count = ?, permissions_override = ?, updated_at = ? WHERE id = ?`,
+         workspace_dir = ?, device_id = ?, token_budget = ?, memory = ?, compacted_count = ?, permissions_override = ?, updated_at = ? WHERE id = ?`,
       )
       .run(
         patch.title ?? cur.title,
@@ -729,6 +732,7 @@ export class StudioDB {
         patch.providerId !== undefined ? patch.providerId : cur.provider_id,
         patch.modelId !== undefined ? patch.modelId : cur.model_id,
         patch.workspaceDir ?? cur.workspace_dir,
+        patch.deviceId !== undefined ? patch.deviceId : ((cur as any).deviceId ?? null),
         patch.tokenBudget ?? cur.token_budget,
         patch.memory ?? cur.memory,
         patch.compactedCount ?? cur.compacted_count,

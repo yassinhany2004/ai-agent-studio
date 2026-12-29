@@ -7,10 +7,11 @@ import type { AuthStatus, AuthUser } from '../shared/types';
  * Accounts for hosted deployments.
  *
  * The studio started as a single-user app behind one shared access code. It now
- * has real accounts: an invite creates the first sign-up, every later account
- * needs its own invite, and passwords are stored as scrypt hashes. The old
- * access code keeps working while `accessCode` is set, so a deployment can be
- * migrated without locking the owner out.
+ * has real accounts and open registration: anyone can create an account with an
+ * email and a password, and the first account on a fresh deployment becomes the
+ * admin. Passwords are stored as scrypt hashes. The old access code keeps
+ * working while `accessCode` is set, so a deployment can be migrated without
+ * locking the owner out.
  *
  * A signed HttpOnly cookie carries an opaque session token; only its SHA-256
  * hash is stored server-side, so a database dump cannot be replayed as a login.
@@ -197,13 +198,13 @@ export class AuthService {
   async status(req: Request): Promise<AuthStatus> {
     const auth = await this.resolve(req);
     const userCount = await this.db.countUsers();
-    const pending = userCount === 0 ? await this.db.listInvites() : [];
     return {
       required: true,
       authenticated: auth.via === 'account' || auth.via === 'access_code',
       mode: auth.via === 'account' ? 'accounts' : auth.via === 'access_code' ? 'access_code' : userCount === 0 ? 'setup' : 'accounts',
       hasUsers: userCount > 0,
-      canSignUp: userCount === 0 || pending.some((i) => !i.used_by && (!i.expires_at || i.expires_at > Date.now())),
+      // Registration is open to anyone: no invite code, no admin approval.
+      canSignUp: true,
       accessCodeEnabled: this.accessCodeEnabled,
       user: auth.user,
     };
@@ -267,7 +268,6 @@ export class AuthService {
     const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 200);
     const password = String(req.body?.password || '');
     const name = String(req.body?.name || '').trim().slice(0, 60);
-    const inviteCode = String(req.body?.inviteCode || '').trim().toUpperCase();
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
       res.status(400).json({ error: { code: 'INVALID_EMAIL', message: 'Enter a valid email address.', messageAr: 'أدخل بريداً إلكترونياً صالحاً.' } });
@@ -279,16 +279,6 @@ export class AuthService {
     }
 
     const firstUser = (await this.db.countUsers()) === 0;
-    if (!firstUser) {
-      const invite = inviteCode ? await this.db.getInvite(inviteCode) : null;
-      if (!invite || invite.used_by || (invite.expires_at && invite.expires_at <= Date.now())) {
-        this.noteFailure(key);
-        res.status(400).json({
-          error: { code: 'INVITE_REQUIRED', message: 'A valid, unused invite code is required.', messageAr: 'مطلوب كود دعوة صالح غير مستخدم.' },
-        });
-        return;
-      }
-    }
 
     if (await this.db.getUserByEmail(email)) {
       this.noteFailure(key);
@@ -314,8 +304,6 @@ export class AuthService {
     if (firstUser) {
       // Everything created before accounts existed belongs to the first account.
       await this.db.claimUnownedData(user.id);
-    } else {
-      await this.db.markInviteUsed(inviteCode, user.id);
     }
     // Each account needs its own default project for new chats.
     await this.db.ensureDefaultProject(user.id);

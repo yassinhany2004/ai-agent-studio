@@ -20,8 +20,10 @@ import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
 import { createToolRegistry } from './tools';
+import { DeviceService } from './devices/service';
 import { AgentRunner } from './agent/runner';
 import { HttpError, badRequest, conflict, errorResponseBody, notFound } from './errors';
+import { setDeviceRunner } from './tools/deviceBridge';
 import { seedOwnerPersona, seedPersonas, seedSkills } from './seed';
 import { resolveWorkspacePath, safeFileName, toRel } from './tools/fsSafe';
 import { assertPublicHttpUrl } from './tools/webTools';
@@ -198,6 +200,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp });
   const games = new GameService({ db, providers });
   const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });
+  const devices = new DeviceService(db);
+  setDeviceRunner(devices);
+  await devices.migrate();
 
   // Defaults / seeds -----------------------------------------------------------
   if (!await db.getSetting('language')) await db.setSetting('language', 'ar');
@@ -262,9 +267,80 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.post('/api/auth/logout', ah(async (req, res) => {
     await auth.logout(req, res);
   }));
+  // ---------------------------------------------------------------------------
+  // Paired local devices — the worker side authenticates with its own token, so
+  // these routes sit above the account wall. Nothing here is reachable without a
+  // paired worker holding a live stream.
+  // ---------------------------------------------------------------------------
+
+  function deviceToken(req: Request): string {
+    const header = String(req.headers.authorization || '');
+    const m = /^Bearer\s+(.+)$/i.exec(header);
+    return m ? m[1].trim() : '';
+  }
+
+  async function requireDevice(req: Request): Promise<{ id: string; ownerId: string }> {
+    const row = await devices.byToken(deviceToken(req));
+    if (!row) throw new HttpError(401, 'UNAUTHORIZED_DEVICE', 'This device is not paired or was disconnected.', 'الجهاز ده مش مربوط أو ات disconnected.');
+    return { id: row.id, ownerId: row.owner_id };
+  }
+
+  app.post('/api/device/pair', ah(async (req, res) => {
+    const body = req.body || {};
+    const paired = await devices.pair({ code: String(body.code || ''), name: body.name, platform: body.platform });
+    if (!paired) {
+      res.status(400).json({ error: { code: 'PAIR_FAILED', message: 'That pairing code is wrong or expired. Generate a new one in Settings → Devices.', messageAr: 'كود الربط غلط أو انتهت صلاحيته. اعمل كود جديد من الإعدادات ← الأجهزة.' } });
+      return;
+    }
+    res.json({ deviceId: paired.deviceId, token: paired.token, name: paired.name });
+  }));
+
+  app.get('/api/device/stream', ah(async (req, res) => {
+    const device = await requireDevice(req);
+    devices.openStream(device.id, res);
+  }));
+
+  app.post('/api/device/jobs/:id/result', ah(async (req, res) => {
+    const device = await requireDevice(req);
+    const body = req.body || {};
+    const accepted = await devices.submitResult(device.id, req.params.id, {
+      ok: body.ok !== false,
+      output: String(body.output || ''),
+      exitCode: typeof body.exitCode === 'number' ? body.exitCode : null,
+      error: body.error ? String(body.error) : undefined,
+    });
+    res.json({ ok: accepted });
+  }));
+
+  // The worker script itself, so the start command is one line with no repo clone.
+  app.get('/api/device/worker.mjs', (_req, res) => {
+    const file = path.join(process.cwd(), 'scripts', 'device-worker.mjs');
+    if (!fs.existsSync(file)) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Worker script is missing from this build.' } });
+      return;
+    }
+    res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(file);
+  });
+
   // Everything below /api (except the public routes above) needs a signed-in
   // account, or the legacy access code while it is still configured.
   app.use('/api', auth.middleware());
+
+  app.get('/api/devices', ah(async (req, res) => {
+    res.json({ devices: await devices.list(req.auth!.user!.id) });
+  }));
+
+  app.post('/api/devices/pairing-code', ah(async (req, res) => {
+    res.json(await devices.createPairingCode(req.auth!.user!.id));
+  }));
+
+  app.delete('/api/devices/:id', ah(async (req, res) => {
+    const revoked = await devices.revoke(req.auth!.user!.id, req.params.id);
+    if (!revoked) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    res.json({ ok: true });
+  }));
 
   app.get('/api/invites', ah(async (req, res) => {
     await auth.listInvites(req, res);
@@ -1474,6 +1550,14 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         }
         patch.providerId = pid;
         patch.modelId = mid;
+      }
+      if (body.deviceId !== undefined) {
+        const nextDevice = body.deviceId ? String(body.deviceId) : null;
+        if (nextDevice) {
+          const owned = (await devices.list(session.ownerId ?? '')).some((d) => d.id === nextDevice);
+          if (!owned) throw badRequest('That device is not paired to this account.', 'DEVICE_NOT_FOUND');
+        }
+        patch.deviceId = nextDevice;
       }
       if (body.tokenBudget !== undefined) {
         patch.tokenBudget = Math.round(clampNumber(body.tokenBudget, 1000, 50_000_000, session.tokenBudget));

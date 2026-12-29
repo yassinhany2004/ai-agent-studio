@@ -309,3 +309,24 @@ textarea.input {
     display: none;
   }
 }
+
+/* Paired phone: its own row next to the computer, never mistaken for it. */
+.device-kind-badge {
+  margin-inline-start: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.device-name { display: inline-flex; align-items: center; gap: 6px; }
+.settings-card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.device-phone-help { border-inline-start: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.device-phone-list { margin: 8px 0 10px; padding-inline-start: 20px; display: grid; gap: 6px; font-size: 13px; line-height: 1.7; color: var(--text-muted); }
+.device-phone-list li { list-style: decimal; }
+.phone-pair-form { display: grid; gap: 8px; margin: 6px 0 10px; }
+.phone-pair-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.phone-pair-row .input { flex: 1 1 200px; min-width: 0; }
+.phone-code-input { flex: 0 0 120px; letter-spacing: 0.08em; }
+.phone-pair-msg { font-size: 12px; line-height: 1.6; color: var(--text-muted); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 10px; padding: 8px 10px; white-space: pre-wrap; }

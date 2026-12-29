@@ -533,3 +533,37 @@ body::after,
 .schedule-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .schedule-when { font-size: 11.5px; color: var(--accent); }
 .schedule-prompt { font-size: 12.5px; color: var(--fg); line-height: 1.5; }
+
+/* --- Agent screen inside the chat (auto-follow) --------------------------- */
+.chat-screen { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.chat-screen-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px; border-bottom: 1px solid var(--hairline);
+}
+.chat-screen-label {
+  flex: 1; min-width: 0; font-size: 12px; color: var(--fg-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; text-align: right;
+}
+.chat-screen-toggle {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; color: var(--fg-muted); cursor: pointer; user-select: none;
+}
+.chat-screen-toggle input { accent-color: var(--accent); width: 13px; height: 13px; }
+.chat-screen-body {
+  position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+  padding: 10px; overflow: hidden;
+}
+.chat-screen-frame { max-width: 100%; max-height: 100%; border-radius: 10px; border: 1px solid var(--hairline); }
+.chat-screen-empty {
+  display: flex; align-items: center; gap: 12px; padding: 18px;
+  color: var(--fg-muted); font-size: 13px; text-align: start;
+}
+.chat-screen-empty strong { display: block; color: var(--fg); font-size: 13.5px; margin-bottom: 4px; }
+.chat-screen-empty p { margin: 0; font-size: 12.5px; line-height: 1.6; }
+.chat-screen-takeover {
+  position: absolute; bottom: 12px; inset-inline-start: 12px;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 999px; font-size: 11.5px;
+  background: color-mix(in oklab, var(--accent) 18%, transparent);
+  color: var(--accent);
+}

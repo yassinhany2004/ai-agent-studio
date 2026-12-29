@@ -12,8 +12,6 @@ interface Pending {
   reject: (err: Error) => void;
 }
 
-export type FrameHandler = (frame: { data: string; width: number; height: number }) => void;
-
 export class CdpClient {
   private ws: WebSocket | null = null;
   private nextId = 1;
@@ -124,10 +122,31 @@ export class CdpClient {
     this.sessionId = sessionId;
   }
 
-  async startScreencast(onFrame: FrameHandler, opts: { width: number; height: number; quality: number }): Promise<void> {
+  /**
+   * Start (or re-parameterise) the screencast.
+   *
+   * The caller receives an `ack` and decides when to send it: Chrome will not
+   * produce the next frame before that ack, which makes the ack the frame-rate
+   * control. Only one capture exists per client, so a restart replaces the
+   * previous frame handler instead of stacking a second one.
+   */
+  async startScreencast(
+    onFrame: (frame: { data: string; width: number; height: number }, ack: () => void) => void,
+    opts: { width: number; height: number; quality: number },
+  ): Promise<void> {
+    this.handlers.delete('Page.screencastFrame');
     this.on('Page.screencastFrame', (params: any) => {
-      onFrame({ data: String(params.data || ''), width: Number(params.metadata?.deviceWidth || opts.width), height: Number(params.metadata?.deviceHeight || opts.height) });
-      void this.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+      const ack = () => {
+        void this.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined);
+      };
+      onFrame(
+        {
+          data: String(params.data || ''),
+          width: Number(params.metadata?.deviceWidth || opts.width),
+          height: Number(params.metadata?.deviceHeight || opts.height),
+        },
+        ack,
+      );
     });
     await this.send('Page.enable');
     await this.send('Page.startScreencast', {

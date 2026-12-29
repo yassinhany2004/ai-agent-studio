@@ -154,8 +154,21 @@ export function ModelPicker() {
                       ) : (
                         <span className="mini-badge muted">{t('settings.models.noTool')}</span>
                       )}
-                      <span className="mini-badge">{t('modelPicker.context')} {formatTokens(m.contextWindow)}</span>
-                      <span className="mini-badge">{t('modelPicker.pricing')} {priceLabel(m)}</span>
+                      <span className="mini-badge">
+                        {t('modelPicker.context').replace('{n}', () => String(formatTokens(m.contextWindow)))}
+                      </span>
+                      <span className="mini-badge">
+                        {(() => {
+                          const price = priceLabel(m);
+                          if (price === 'free') return lang === 'ar' ? 'مجاني' : 'free';
+                          const unit = t('modelPicker.pricing').replace('{in} / {out} $ ', '');
+                          return (
+                            <>
+                              <bdi dir="ltr">{price}</bdi> {unit}
+                            </>
+                          );
+                        })()}
+                      </span>
                       {m.maxTokens && <span className="mini-badge">max {formatNumber(m.maxTokens)}</span>}
                     </span>
                   </span>

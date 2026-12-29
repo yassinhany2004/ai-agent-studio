@@ -1030,6 +1030,7 @@ export class AgentRunner {
       callId: call.id,
       ownerId: session.ownerId ?? null,
       workspaceDir: session.workspaceDir,
+      deviceId: session.deviceId ?? null,
       dataDir: config.dataDir,
       signal: run.controller.signal,
       emit: (type, data) => {

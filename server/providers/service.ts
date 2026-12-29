@@ -18,11 +18,14 @@ import { maskSecret } from '../crypto';
 import { AnthropicAdapter } from './anthropic';
 import { GeminiAdapter } from './gemini';
 import { OpenAIAdapter } from './openai';
+import { ResponsesAdapter } from './responses';
 import { ProviderError, errorCodeToMessages, truncateDetail } from './errors';
 import type { ChatResult, ProviderAdapter, ProviderChatRequest, ProviderConfig, StreamChunk } from './types';
 import { collectStream } from './types';
 
-export const PROTOCOLS: Protocol[] = ['openai', 'anthropic', 'gemini'];
+export const PROTOCOLS: Protocol[] = ['openai', 'openai-responses', 'anthropic', 'gemini'];
+/** Protocols whose endpoint may legitimately run without a key (local servers). */
+const PROTOCOLS_WITHOUT_KEY = new Set<Protocol>(['openai', 'openai-responses']);
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface ProviderInput {
@@ -61,6 +64,7 @@ export class ProviderService {
     this.vault = vault;
     this.adapters = {
       openai: new OpenAIAdapter(),
+      'openai-responses': new ResponsesAdapter(),
       anthropic: new AnthropicAdapter(),
       gemini: new GeminiAdapter(),
     };
@@ -104,7 +108,7 @@ export class ProviderService {
 
   async createProvider(input: ProviderInput & { ownerId?: string | null }): Promise<ProviderPublic> {
     const clean = this.validate(input);
-    if (!clean.apiKey && clean.protocol !== 'openai') {
+    if (!clean.apiKey && !PROTOCOLS_WITHOUT_KEY.has(clean.protocol)) {
       throw badRequest('API key is required for this protocol.', 'API_KEY_REQUIRED', 'مفتاح API مطلوب لهذا البروتوكول.');
     }
     const row = await this.db.createProvider({
@@ -128,7 +132,7 @@ export class ProviderService {
       apiKey: patch.apiKey !== undefined && patch.apiKey !== '' ? patch.apiKey : existingKey,
     };
     const clean = this.validate(merged);
-    if (!clean.apiKey && clean.protocol !== 'openai') {
+    if (!clean.apiKey && !PROTOCOLS_WITHOUT_KEY.has(clean.protocol)) {
       throw badRequest('API key is required for this protocol.', 'API_KEY_REQUIRED', 'مفتاح API مطلوب لهذا البروتوكول.');
     }
     const keyChanged = !!patch.apiKey && patch.apiKey.trim() !== '';
@@ -196,7 +200,7 @@ export class ProviderService {
   async testProviderConfig(input: ProviderInput): Promise<TestConnectionResult> {
     try {
       const clean = this.validate(input);
-      if (!clean.apiKey && clean.protocol !== 'openai') {
+      if (!clean.apiKey && !PROTOCOLS_WITHOUT_KEY.has(clean.protocol)) {
         return this.errorToTestResult(new ProviderError('NO_KEY', 'API key is required.'));
       }
       return await this.runTest({ baseUrl: clean.baseUrl, protocol: clean.protocol, apiKey: clean.apiKey || '' });

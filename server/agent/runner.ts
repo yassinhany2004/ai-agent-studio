@@ -74,6 +74,8 @@ export interface AgentRunnerDeps {
   vault: Vault;
   config: AppConfig;
   mcp?: McpService;
+  browser?: unknown;
+  schedules?: unknown;
 }
 
 const MAX_TOOL_ROUNDS = 12;
@@ -1043,6 +1045,8 @@ export class AgentRunner {
         }
       },
       allowedSkillSlugs: allowed.map((s) => s.slug),
+      browser: this.deps.browser,
+      schedules: this.deps.schedules,
       webSearchKey: await this.getWebSearchKey(),
     };
 

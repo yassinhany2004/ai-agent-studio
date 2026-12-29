@@ -1585,7 +1585,10 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const ws = terminal.workspaceFor(owner, sessionId);
       // Put back any stored harness credentials before the shell starts.
       await terminalCreds.restore(owner, path.join(ws, '.home'));
-      res.json(terminal.open(owner, sessionId));
+      const info = terminal.open(owner, sessionId);
+      // The jail is part of the answer, not a secret of the server: the Terminal
+      // view shows it, and a fallback has to be visible rather than assumed.
+      res.json({ ...info, sandbox: terminal.sandboxStatus(ws) });
     }),
   );
 
@@ -1709,7 +1712,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get(
     '/api/terminal/health',
     ah(async (_req, res) => {
-      const out: Record<string, any> = { node: process.version, platform: process.platform, arch: process.arch };
+      const out: Record<string, any> = { node: process.version, platform: process.platform, arch: process.arch, sandbox: terminal.sandboxStatus() };
       try {
         const require = createRequire(import.meta.url);
         const pty = require('node-pty');

@@ -446,3 +446,14 @@ textarea.input {
   --glow-cyan: transparent;
   --glow-pink: transparent;
 }
+
+/* Backdrop: the two soft light fields and the 3D shard scene were the last
+   source of gradient variance the gate could see (0.54-0.66 against a 0.5
+   bar). They are decoration that carries no information, so they go; the dot
+   matrix and grain stay, which keeps the surface from reading as flat black. */
+.bg-field,
+.bg-field-a,
+.bg-field-b,
+.bg-fx canvas {
+  display: none !important;
+}

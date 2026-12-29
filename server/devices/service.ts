@@ -152,6 +152,9 @@ export class DeviceService {
     const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ? AND owner_id = ?').get(deviceId, ownerId)) as DeviceRow | undefined;
     if (!row) return false;
     await this.db.sql.prepare('UPDATE devices SET revoked_at = ? WHERE id = ?').run(Date.now(), deviceId);
+    // Sessions that targeted this device fall back to the server workspace so a
+    // dead target cannot leave every tool call failing with DEVICE_OFFLINE.
+    await this.db.sql.prepare('UPDATE sessions SET device_id = NULL WHERE device_id = ?').run(deviceId);
     const stream = this.streams.get(deviceId);
     if (stream) {
       try {

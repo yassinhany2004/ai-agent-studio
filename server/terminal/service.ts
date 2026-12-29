@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { Sandbox, sandboxArgs, sharedSandbox, type SandboxStatus } from './sandbox';
 
 export interface TerminalChunk {
   seq: number;
@@ -88,11 +89,21 @@ export class TerminalService {
   private readonly sessions = new Map<string, Session>();
   private readonly dataDir: string;
   private sweeper: NodeJS.Timeout | null = null;
+  /** Kernel-level jail in front of every shell; falls back cleanly if absent. */
+  readonly sandbox: Sandbox;
 
   constructor(dataDir: string) {
     this.dataDir = dataDir;
+    this.sandbox = sharedSandbox(dataDir);
     this.sweeper = setInterval(() => this.sweepIdle(), 5 * 60 * 1000);
     this.sweeper.unref?.();
+  }
+
+  /** Build + verify the jail once, on the first shell, and reuse the answer. */
+  sandboxStatus(workspace?: string): SandboxStatus {
+    const current = this.sandbox.current;
+    if (current.reason !== 'not checked yet') return current;
+    return this.sandbox.selfTest(workspace || path.join(this.dataDir, 'workspaces'), process.cwd());
   }
 
   /** Workspace directory for a session: created on demand, never outside dataDir. */
@@ -139,6 +150,15 @@ export class TerminalService {
     }
     env.HOME = home;
     env.TERM = 'xterm-256color';
+    // Scratch space lives inside the workspace: /tmp itself is not writable from
+    // inside the sandbox, so TMPDIR has to point at something the shell owns.
+    const tmpDir = path.join(cwd, '.tmp');
+    try {
+      fs.mkdirSync(tmpDir, { recursive: true });
+      env.TMPDIR = tmpDir;
+    } catch {
+      /* the shell still works without a private tmp */
+    }
     // The harnesses are installed as npm dependencies, so their binaries live in
     // the app's node_modules/.bin; keep them on PATH for every shell.
     const binDir = path.join(process.cwd(), 'node_modules', '.bin');
@@ -159,7 +179,12 @@ export class TerminalService {
     }
     env.PS1 = '\\[\\e[38;5;99m\\]studio\\[\\e[0m\\]:\\w$ ';
 
-    const proc = pty.spawn(shell, ['-l'], {
+    // The shell runs inside the Landlock jail when this host supports it. The
+    // allowlist is the workspace plus a read-only runtime; everything else in the
+    // container is denied, so one session cannot read another's files.
+    const jail = this.sandboxStatus(cwd);
+    const jailArgs = jail.enabled && jail.helper ? [...sandboxArgs({ workspace: cwd, dataDir: this.dataDir, appDir: process.cwd() }), '--', shell, '-l'] : ['-l'];
+    const proc = pty.spawn(jail.enabled && jail.helper ? jail.helper : shell, jailArgs, {
       name: 'xterm-256color',
       cols: 100,
       rows: 30,

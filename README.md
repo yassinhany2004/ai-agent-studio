@@ -243,6 +243,12 @@ node scripts/smoke.mjs   # production-build smoke test on a free port with a tem
 
 ---
 
+## Privacy
+
+Stored chats can be sealed with a passphrase: the key is derived in the browser and never reaches the server, so the database holds ciphertext the server cannot read. Private chats live in memory only. HTTPS is enforced with HSTS, no prompt text reaches a log, and every provider request asks for the strongest retention setting its API offers.
+
+The limit is stated plainly: a hosted model must read the prompt to answer it, so this is not end-to-end encryption of content the provider processes. Full detail in [`docs/privacy.md`](docs/privacy.md).
+
 ## License
 
 Licensed under the MIT License. See [LICENSE](LICENSE) for details.

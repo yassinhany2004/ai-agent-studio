@@ -6,6 +6,14 @@ All notable changes to AI Agent Studio.
 
 ### Added
 - **Plugins system:** install from a file, a link or the built-in catalog; enable, disable and uninstall per account. A plugin contributes slash commands in the composer, tools in the existing tool registry, prompt packs and MCP servers. Manifests are declarative (templates or one HTTPS request), permissions are approved before enabling and re-checked on every enable, a disabled plugin's tools and commands disappear, and a plugin that fails to load reports it on its own card without breaking the chat. See `docs/plugins.md` and `plugins/hello-world`.
+- **Locked chats (client-side key):** the browser derives a 256-bit AES-GCM key from a passphrase with PBKDF2-SHA-256 (600k rounds) and seals every stored chat string before upload. The server keeps only a random salt and a sealed verifier, so a database dump alone reveals no chat text. Endpoints: `GET /api/privacy/status`, `POST|DELETE /api/privacy/lock`, `POST /api/sessions/:id/seal`. Losing the passphrase means the sealed chats are unreadable, by design.
+- **Private chats:** memory-only sessions (`server/privateStore.ts`) with no message row, no event row, no title and no session row; erased by a restart. Entry point in the sidebar, badge in the top bar.
+- **Settings → Privacy:** lock controls, live storage facts from the running server, per-provider retention behaviour, and an Arabic statement of what is stored, where, for how long and what the provider sees. `docs/privacy.md` carries the same text in English.
+
+### Changed
+- **Transport:** one middleware (`server/privacy.ts`) now redirects plain HTTP to HTTPS with `308`, sends HSTS with preload, a CSP with `frame-ancestors 'none'` and `upgrade-insecure-requests`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, and `Cache-Control: no-store` on every `/api/*` response. Session cookies are `Secure` over HTTPS and `SameSite=Strict` everywhere.
+- **Logging:** the internal-error log line now passes through `redactForLog`, which strips keys, sealed blobs and control characters and truncates. No log line takes a request body.
+- **Zero retention:** OpenAI requests carry `store: false` (Chat Completions and Responses); the flag is not sent to third-party OpenAI-compatible gateways, which can reject unknown fields. Anthropic and Gemini have no per-request switch and their bodies stay minimal, with no metadata or user identifier.
 
 ## [Unreleased] — 2026-12-27
 

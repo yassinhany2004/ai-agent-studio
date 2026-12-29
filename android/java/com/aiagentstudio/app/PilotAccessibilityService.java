@@ -39,8 +39,77 @@ public class PilotAccessibilityService extends AccessibilityService {
         }
     };
 
+    public interface FrameSink {
+        void onFrame(String base64Jpeg);
+    }
+
+    private static volatile FrameSink frameSink;
+
+    public static void setFrameSink(FrameSink sink) {
+        frameSink = sink;
+    }
+
     public static boolean isConnected() {
         return instance != null;
+    }
+
+    /** Run one action from the app's own link; same vocabulary as the page bridge. */
+    public static JSONObject runAction(JSONObject action) {
+        String raw = execute(action);
+        try {
+            return new JSONObject(raw);
+        } catch (Exception e) {
+            JSONObject out = new JSONObject();
+            try {
+                out.put("ok", false);
+                out.put("output", raw == null ? "Action failed" : raw);
+            } catch (Exception ignored) {
+                /* nothing else to do */
+            }
+            return out;
+        }
+    }
+
+    /**
+     * Ask for one frame and wait for it, for callers that are not a WebView.
+     * Returns false when the service is off or the screen is not capturable.
+     */
+    public static boolean requestFrameBlocking(long timeoutMs, String[] out, Object lock) {
+        final PilotAccessibilityService service = instance;
+        if (service == null || Build.VERSION.SDK_INT < 30) return false;
+        final String[] slot = out;
+        final Object gate = lock;
+        FrameSink previous = frameSink;
+        try {
+            frameSink = new FrameSink() {
+                @Override
+                public void onFrame(String base64Jpeg) {
+                    synchronized (gate) {
+                        slot[0] = base64Jpeg;
+                        gate.notifyAll();
+                    }
+                }
+            };
+            service.captureFrame();
+            synchronized (gate) {
+                long deadline = System.currentTimeMillis() + timeoutMs;
+                while (slot[0] == null) {
+                    long left = deadline - System.currentTimeMillis();
+                    if (left <= 0) break;
+                    try {
+                        gate.wait(left);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            return slot[0] != null && slot[0].length() > 0;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            frameSink = previous;
+        }
     }
 
     public static boolean canTakeScreenshot() {
@@ -90,6 +159,13 @@ public class PilotAccessibilityService extends AccessibilityService {
                 String text = action.optString("text", "");
                 if (text.isEmpty()) return result(false, "Empty text");
                 return service.typeText(text);
+            }
+            if ("scroll".equals(type)) {
+                String dir = action.optString("dir", "down");
+                return service.scroll("up".equals(dir) || "back".equals(dir));
+            }
+            if ("read".equals(type)) {
+                return service.readScreen();
             }
             return result(false, "Unsupported action: " + type);
         } catch (Exception e) {
@@ -181,9 +257,97 @@ public class PilotAccessibilityService extends AccessibilityService {
         }
     }
 
+    /**
+     * Scroll the active window. Prefers the accessibility scroll action on the
+     * first scrollable node, which works inside lists and web views alike; falls
+     * back to a swipe gesture when the app exposes no scrollable node.
+     */
+    private String scroll(boolean backward) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null) {
+            try {
+                AccessibilityNodeInfo target = findScrollable(root, 0);
+                if (target != null) {
+                    int action = backward
+                            ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                            : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD;
+                    boolean ok = target.performAction(action);
+                    if (ok) return result(true, null);
+                }
+            } finally {
+                root.recycle();
+            }
+        }
+        return backward ? swipe(500, 250, 500, 800) : swipe(500, 800, 500, 250);
+    }
+
+    private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 30) return null;
+        if (node.isScrollable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            AccessibilityNodeInfo found = findScrollable(child, depth + 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /**
+     * What is on the screen right now, as text lines the agent can act on.
+     * Each line is the visible label followed by the centre of its node in the
+     * same 0..1000 space the tap action uses, so the model can read and then tap
+     * without a screenshot. Private data is whatever the screen shows: this
+     * reads the accessibility tree, nothing else.
+     */
+    private String readScreen() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return result(false, "No active window");
+        try {
+            StringBuilder out = new StringBuilder();
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            collect(root, out, metrics, 0, 0);
+            JSONObject payload = new JSONObject();
+            payload.put("ok", true);
+            payload.put("text", out.toString());
+            payload.put("package", String.valueOf(root.getPackageName()));
+            return payload.toString();
+        } catch (Exception e) {
+            return result(false, e.getClass().getSimpleName());
+        } finally {
+            root.recycle();
+        }
+    }
+
+    private void collect(AccessibilityNodeInfo node, StringBuilder out, android.util.DisplayMetrics metrics, int depth, int count) {
+        if (node == null || depth > 40 || count > 400 || out.length() > 8000) return;
+        CharSequence label = node.getText();
+        if (label == null || label.length() == 0) label = node.getContentDescription();
+        if (label != null && label.length() > 0) {
+            android.graphics.Rect rect = new android.graphics.Rect();
+            node.getBoundsInScreen(rect);
+            if (rect.width() > 0 && rect.height() > 0) {
+                int cx = Math.round((rect.centerX() / (float) metrics.widthPixels) * 1000f);
+                int cy = Math.round((rect.centerY() / (float) metrics.heightPixels) * 1000f);
+                out.append(label.toString().replace('\n', ' ').trim());
+                out.append(" [").append(cx).append(',').append(cy).append("]");
+                if (node.isEditable()) out.append(" (input)");
+                if (node.isClickable()) out.append(" (tap)");
+                out.append('\n');
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            collect(child, out, metrics, depth + 1, count + i);
+        }
+    }
+
     @TargetApi(30)
     private void captureFrame() {
-        takeScreenshot(screenshotExecutor, new TakeScreenshotCallback() {
+        // API 30 requires the display id as the first argument; the stub this
+        // project compiles against has no two-argument overload.
+        takeScreenshot(android.view.Display.DEFAULT_DISPLAY, screenshotExecutor, new TakeScreenshotCallback() {
             @Override
             public void onSuccess(ScreenshotResult screenshot) {
                 Bitmap hardware = null;
@@ -204,8 +368,11 @@ public class PilotAccessibilityService extends AccessibilityService {
                     scaled = Bitmap.createScaledBitmap(hardware, outW, outH, true);
                     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                     scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, bytes);
-                    String dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+                    String base64 = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+                    String dataUrl = "data:image/jpeg;base64," + base64;
                     PilotBridge.emitFrame(dataUrl, w, h);
+                    FrameSink sink = frameSink;
+                    if (sink != null) sink.onFrame(base64);
                 } catch (Exception ignored) {
                     PilotBridge.emitFrame(null, 0, 0);
                 } finally {

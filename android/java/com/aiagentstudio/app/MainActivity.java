@@ -5,10 +5,20 @@ import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.webkit.CookieManager;
@@ -21,7 +31,13 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -29,37 +45,523 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Native Android shell for AI Agent Studio.
+ * Native shell for AI Agent Studio.
  *
- * The server (Node.js + SQLite + reverse-engineering toolchain) runs locally in
- * the device's terminal environment on 127.0.0.1:8787. This activity renders the
- * responsive web UI in a hardened WebView, supports Android file chooser and
- * native exports to Downloads, and falls back to a clear offline page when the
- * local server is not running.
+ * The app is not a browser tab: it has its own home, a live view of this phone's
+ * screen, a log of every action the AI takes, and its settings. The site is one
+ * tab of five, kept so the web UI and the JS bridge still work exactly as before.
+ *
+ * Look and feel follows the site: dark surfaces, one sage accent, RTL Arabic
+ * first, hairlines instead of shadows, no gradients.
  */
-public class MainActivity extends Activity {
-    private static final String START_URL = AppConfig.START_URL;
+public class MainActivity extends Activity implements DeviceLinkService.Listener {
     private static final String OFFLINE_URL = "file:///android_asset/offline.html";
     private static final int FILE_CHOOSER_REQUEST = 1001;
-    private static final int BG_COLOR = 0xFF080B12;
+
+    private static final int BG = 0xFF080B12;
+    private static final int SURFACE = 0xFF121821;
+    private static final int SURFACE_2 = 0xFF18202B;
+    private static final int LINE = 0xFF24303D;
+    private static final int FG = 0xFFE9EEF5;
+    private static final int MUTED = 0xFF8B9AAC;
+    private static final int ACCENT = 0xFF58C1A0;
+    private static final int DANGER = 0xFFE0625D;
 
     private WebView webView;
     private ValueCallback<Uri[]> pendingFileCallback;
     private boolean showingOffline = false;
 
+    private FrameLayout content;
+    private View homeView;
+    private View screenView;
+    private View logView;
+    private View settingsView;
+    private ImageView liveShot;
+    private TextView liveHint;
+    private TextView logText;
+    private ScrollView logScroll;
+    private TextView statusPill;
+    private TextView homeBody;
+    private LinearLayout pairRow;
+    private EditText codeInput;
+    private TextView accessState;
+    private final List<TextView> navItems = new ArrayList<TextView>();
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Runnable frameTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (screenView != null && screenView.getVisibility() == View.VISIBLE) {
+                PilotAccessibilityService.setFrameSink(new PilotAccessibilityService.FrameSink() {
+                    @Override
+                    public void onFrame(String base64Jpeg) {
+                        showFrame(base64Jpeg);
+                    }
+                });
+                PilotAccessibilityService.requestFrame();
+            }
+            ui.postDelayed(this, 1200);
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Window window = getWindow();
-        window.setStatusBarColor(BG_COLOR);
-        window.setNavigationBarColor(BG_COLOR);
+        window.setStatusBarColor(BG);
+        window.setNavigationBarColor(BG);
 
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        setContentView(root);
+
+        root.addView(header());
+
+        content = new FrameLayout(this);
+        content.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(content);
+
+        buildWebView();
+        homeView = buildHome();
+        screenView = buildScreen();
+        logView = buildLog();
+        settingsView = buildSettings();
+        content.addView(webView);
+        content.addView(homeView);
+        content.addView(screenView);
+        content.addView(logView);
+        content.addView(settingsView);
+
+        root.addView(bottomNav());
+        show("home");
+
+        DeviceLinkService.setListener(this);
+        if (DeviceLinkService.paired(this)) DeviceLinkService.start(this);
+        renderLinkState(DeviceLinkService.status(), DeviceLinkService.deviceId(), DeviceLinkService.message());
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Chrome                                                              */
+    /* ------------------------------------------------------------------ */
+
+    private View header() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(18), dp(16), dp(18), dp(10));
+        bar.setBackgroundColor(BG);
+
+        TextView title = new TextView(this);
+        title.setText("AI Agent Studio");
+        title.setTextColor(FG);
+        title.setTextSize(19);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bar.addView(title, titleParams);
+
+        statusPill = new TextView(this);
+        statusPill.setTextSize(12);
+        statusPill.setPadding(dp(10), dp(4), dp(10), dp(4));
+        statusPill.setTextColor(MUTED);
+        statusPill.setBackground(round(SURFACE_2, LINE, 999));
+        bar.addView(statusPill);
+        return bar;
+    }
+
+    private View bottomNav() {
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(SURFACE);
+        nav.setPadding(dp(6), dp(6), dp(6), dp(8));
+        String[][] items = {
+                { "home", "الرئيسية" },
+                { "screen", "الشاشة" },
+                { "log", "النشاط" },
+                { "settings", "الإعدادات" },
+                { "site", "الموقع" },
+        };
+        for (String[] item : items) {
+            final String key = item[0];
+            TextView button = new TextView(this);
+            button.setText(item[1]);
+            button.setTextSize(12.5f);
+            button.setGravity(Gravity.CENTER);
+            button.setPadding(0, dp(9), 0, dp(9));
+            button.setTextColor(MUTED);
+            button.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    show(key);
+                }
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            nav.addView(button, params);
+            navItems.add(button);
+        }
+        return nav;
+    }
+
+    private void show(String key) {
+        homeView.setVisibility("home".equals(key) ? View.VISIBLE : View.GONE);
+        screenView.setVisibility("screen".equals(key) ? View.VISIBLE : View.GONE);
+        logView.setVisibility("log".equals(key) ? View.VISIBLE : View.GONE);
+        settingsView.setVisibility("settings".equals(key) ? View.VISIBLE : View.GONE);
+        webView.setVisibility("site".equals(key) ? View.VISIBLE : View.GONE);
+        String[] order = { "home", "screen", "log", "settings", "site" };
+        for (int i = 0; i < navItems.size() && i < order.length; i++) {
+            boolean active = order[i].equals(key);
+            navItems.get(i).setTextColor(active ? ACCENT : MUTED);
+            navItems.get(i).setTypeface(Typeface.create("sans-serif-medium", active ? Typeface.BOLD : Typeface.NORMAL));
+        }
+        if ("home".equals(key)) renderLinkState(DeviceLinkService.status(), DeviceLinkService.deviceId(), DeviceLinkService.message());
+        if ("settings".equals(key)) renderAccessState();
+        if ("log".equals(key)) renderLog();
+        if ("screen".equals(key)) {
+            ui.removeCallbacks(frameTicker);
+            ui.post(frameTicker);
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Screens                                                             */
+    /* ------------------------------------------------------------------ */
+
+    private View buildHome() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BG);
+        LinearLayout column = column();
+        scroll.addView(column);
+
+        LinearLayout statusCard = card();
+        TextView heading = label("ربط الموبايل", 16, FG);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        statusCard.addView(heading);
+        homeBody = label("", 13, MUTED);
+        homeBody.setPadding(0, dp(6), 0, dp(12));
+        statusCard.addView(homeBody);
+
+        pairRow = new LinearLayout(this);
+        pairRow.setOrientation(LinearLayout.HORIZONTAL);
+        pairRow.setGravity(Gravity.CENTER_VERTICAL);
+        codeInput = new EditText(this);
+        codeInput.setHint("123456");
+        codeInput.setTextSize(16);
+        codeInput.setGravity(Gravity.CENTER);
+        codeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        codeInput.setTextColor(FG);
+        codeInput.setHintTextColor(MUTED);
+        codeInput.setBackground(round(SURFACE_2, LINE, 12));
+        codeInput.setPadding(dp(12), dp(8), dp(12), dp(8));
+        codeInput.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        pairRow.addView(codeInput, inputParams);
+
+        Button pair = primaryButton("ربط");
+        pair.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pairDevice();
+            }
+        });
+        LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pairParams.leftMargin = dp(8);
+        pairRow.addView(pair, pairParams);
+        statusCard.addView(pairRow);
+        column.addView(statusCard);
+
+        LinearLayout accessCard = card();
+        TextView accessTitle = label("صلاحية الوصول", 15, FG);
+        accessTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        accessCard.addView(accessTitle);
+        accessState = label("", 13, MUTED);
+        accessState.setPadding(0, dp(6), 0, dp(10));
+        accessCard.addView(accessState);
+        Button openAccess = secondaryButton("افتح إعدادات إمكانية الوصول");
+        openAccess.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                } catch (Exception ignored) {
+                    /* settings unavailable */
+                }
+            }
+        });
+        accessCard.addView(openAccess);
+        column.addView(accessCard);
+
+        LinearLayout noteCard = card();
+        noteCard.addView(label("إيه اللي الوكيل يقدر يعمله", 15, FG));
+        TextView note = label(
+                "يفتح تطبيق بالاسم، يدوس، يكتب، يعمل سكرول، يرجع أو يروح للرئيسية، ياخد سكرين شوت، يقرا نص الشاشة، ويشوف الصور والملفات.\n\n"
+                        + "اللي ميقدرش: يقرا بيانات جوه تطبيق تاني (كلمات سر أو قواعد بيانات)، أو يعمل حاجة محتاجة روت، أو يصوّر شاشات التطبيقات اللي بتمنع التصوير.",
+                12.5f, MUTED);
+        note.setPadding(0, dp(6), 0, 0);
+        note.setLineSpacing(dp(3), 1f);
+        noteCard.addView(note);
+        column.addView(noteCard);
+        return scroll;
+    }
+
+    private View buildScreen() {
+        LinearLayout column = column();
+        column.setBackgroundColor(BG);
+        liveShot = new ImageView(this);
+        liveShot.setAdjustViewBounds(true);
+        liveShot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        liveShot.setBackgroundColor(0xFF070A0E);
+        LinearLayout.LayoutParams shotParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        column.addView(liveShot, shotParams);
+        liveHint = label("بانتظار أول إطار…", 12.5f, MUTED);
+        liveHint.setGravity(Gravity.CENTER);
+        liveHint.setPadding(0, dp(10), 0, dp(10));
+        column.addView(liveHint);
+        return column;
+    }
+
+    private View buildLog() {
+        LinearLayout column = column();
+        logScroll = new ScrollView(this);
+        logScroll.setBackgroundColor(BG);
+        logText = label("", 12.5f, FG);
+        logText.setTypeface(Typeface.MONOSPACE);
+        logText.setLineSpacing(dp(4), 1f);
+        logText.setTextIsSelectable(true);
+        logScroll.addView(logText);
+        column.addView(logScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return column;
+    }
+
+    private View buildSettings() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        LinearLayout column = column();
+        scroll.addView(column);
+
+        LinearLayout linkCard = card();
+        linkCard.addView(label("الوصلة", 15, FG));
+        TextView linkBody = label(
+                "الوصلة بتشتغل طول ما التطبيق مفتوح أو في الخلفية بخدمة مستمرة. لو أندرويد قفل التطبيق من مدير البطارية، الوصلة بترجع لوحدها أول ما تفتحه.",
+                12.5f, MUTED);
+        linkBody.setPadding(0, dp(6), 0, dp(10));
+        linkCard.addView(linkBody);
+        Button unpair = secondaryButton("إلغاء الربط");
+        unpair.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                DeviceLinkService.unpair(MainActivity.this);
+                renderLinkState("idle", "", "");
+                toast("تم إلغاء الربط");
+            }
+        });
+        linkCard.addView(unpair);
+        column.addView(linkCard);
+
+        LinearLayout aboutCard = card();
+        aboutCard.addView(label("عن التطبيق", 15, FG));
+        TextView about = label("AI Agent Studio\nالإصدار 1.1.0\nاسم الحزمة com.aiagentstudio.app", 12.5f, MUTED);
+        about.setPadding(0, dp(6), 0, 0);
+        aboutCard.addView(about);
+        column.addView(aboutCard);
+        return scroll;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Pairing and state                                                   */
+    /* ------------------------------------------------------------------ */
+
+    private void pairDevice() {
+        final String code = codeInput.getText() == null ? "" : codeInput.getText().toString().trim();
+        if (code.length() != 6) {
+            toast("الكود ٦ أرقام من الموقع");
+            return;
+        }
+        codeInput.setEnabled(false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String error = DeviceLinkService.pairBlocking(MainActivity.this, code, "My phone");
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        codeInput.setEnabled(true);
+                        if (error != null) {
+                            toast(error);
+                            return;
+                        }
+                        codeInput.setText("");
+                        toast("تم الربط");
+                        DeviceLinkService.start(MainActivity.this);
+                        renderLinkState(DeviceLinkService.status(), DeviceLinkService.deviceId(), "");
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void renderLinkState(String status, String deviceId, String message) {
+        boolean paired = DeviceLinkService.paired(this);
+        String text;
+        int color;
+        if (!paired) {
+            text = "مش مربوط";
+            color = MUTED;
+        } else if ("connected".equals(status)) {
+            text = "متصل";
+            color = ACCENT;
+        } else if ("error".equals(status)) {
+            text = "محتاج ربط";
+            color = DANGER;
+        } else {
+            text = "بيعيد الاتصال";
+            color = MUTED;
+        }
+        statusPill.setText(text);
+        statusPill.setTextColor(color);
+        statusPill.setBackground(round(SURFACE_2, color, 999));
+        if (homeBody != null) {
+            homeBody.setText(paired
+                    ? "الموبايل مربوط" + (deviceId.isEmpty() ? "" : " · " + deviceId) + (message == null || message.isEmpty() ? "" : "\n" + message)
+                    : "افتح الإعدادات على الموقع ← الأجهزة ← كود ربط جديد، واكتب الست أرقام هنا مرة واحدة. بعد كده مش هتحتاج كود تاني.");
+        }
+        if (pairRow != null) pairRow.setVisibility(paired ? View.GONE : View.VISIBLE);
+        renderAccessState();
+    }
+
+    private void renderAccessState() {
+        if (accessState == null) return;
+        boolean on = PilotAccessibilityService.isConnected();
+        accessState.setText(on
+                ? "مفعّلة. الوكيل يقدر يشوف الشاشة ويتحكم."
+                : "مقفولة. من غيرها الوكيل مش هيقدر يدوس ولا يكتب ولا يقرا الشاشة.");
+        accessState.setTextColor(on ? ACCENT : DANGER);
+    }
+
+    private void showFrame(final String base64Jpeg) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    byte[] bytes = android.util.Base64.decode(base64Jpeg, android.util.Base64.DEFAULT);
+                    android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (bitmap != null && liveShot != null) {
+                        liveShot.setImageBitmap(bitmap);
+                        if (liveHint != null) liveHint.setText("شاشة الموبايل · " + bitmap.getWidth() + "×" + bitmap.getHeight());
+                    }
+                } catch (Exception ignored) {
+                    /* a bad frame is skipped */
+                }
+            }
+        });
+    }
+
+    private void renderLog() {
+        if (logText == null) return;
+        StringBuilder out = new StringBuilder();
+        synchronized (DeviceLinkService.log) {
+            for (String line : DeviceLinkService.log) out.append(line).append('\n');
+        }
+        logText.setText(out.length() == 0 ? "مفيش نشاط لسه." : out.toString());
+        if (logScroll != null) logScroll.post(new Runnable() {
+            @Override
+            public void run() {
+                logScroll.fullScroll(View.FOCUS_DOWN);
+            }
+        });
+    }
+
+    @Override
+    public void onLinkState(String status, String deviceId, String message) {
+        renderLinkState(status, deviceId, message);
+    }
+
+    @Override
+    public void onAction(String line) {
+        if (logView != null && logView.getVisibility() == View.VISIBLE) renderLog();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Small view helpers                                                  */
+    /* ------------------------------------------------------------------ */
+
+    private int dp(int value) {
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
+    }
+
+    private GradientDrawable round(int fill, int stroke, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) drawable.setStroke(dp(1), stroke);
+        return drawable;
+    }
+
+    private LinearLayout column() {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(16), dp(8), dp(16), dp(20));
+        column.setBackgroundColor(BG);
+        return column;
+    }
+
+    private LinearLayout card() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(SURFACE, LINE, 16));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(12);
+        card.setLayoutParams(params);
+        return card;
+    }
+
+    private TextView label(String text, float size, int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setLineSpacing(dp(2), 1f);
+        return view;
+    }
+
+    private Button primaryButton(String text) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setTextColor(0xFF08110D);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setBackground(round(ACCENT, 0, 12));
+        button.setPadding(dp(18), dp(8), dp(18), dp(8));
+        return button;
+    }
+
+    private Button secondaryButton(String text) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(13.5f);
+        button.setTextColor(FG);
+        button.setBackground(round(SURFACE_2, LINE, 12));
+        button.setPadding(dp(16), dp(8), dp(16), dp(8));
+        return button;
+    }
+
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* WebView (unchanged behaviour)                                       */
+    /* ------------------------------------------------------------------ */
+
+    private void buildWebView() {
         webView = new WebView(this);
-        webView.setBackgroundColor(BG_COLOR);
-        webView.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(webView);
-
+        webView.setBackgroundColor(BG);
+        webView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -75,7 +577,6 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-
         CookieManager.getInstance().setAcceptCookie(true);
         webView.addJavascriptInterface(new NativeBridge(this), "AIASNative");
         PilotBridge.attach(webView);
@@ -104,9 +605,13 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
-                if (request != null && request.isForMainFrame()) {
+                if (request != null) {
                     String failed = request.getUrl() == null ? "" : request.getUrl().toString();
-                    if (!failed.startsWith(OFFLINE_URL) && !showingOffline) {
+                    String current = view.getUrl();
+                    // The stub this project compiles against has no isMainFrame(),
+                    // so compare with the page the WebView is actually on.
+                    boolean mainFrame = current == null || failed.equals(current);
+                    if (mainFrame && !failed.startsWith(OFFLINE_URL) && !showingOffline) {
                         showingOffline = true;
                         view.stopLoading();
                         view.loadUrl(OFFLINE_URL);
@@ -123,7 +628,6 @@ public class MainActivity extends Activity {
                     pendingFileCallback = null;
                 }
                 pendingFileCallback = callback;
-
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 String[] accepts = params == null ? null : params.getAcceptTypes();
@@ -135,11 +639,8 @@ public class MainActivity extends Activity {
                         for (String token : raw.split(",")) {
                             String t = token.trim().toLowerCase(Locale.US);
                             if (t.isEmpty()) continue;
-                            if (t.startsWith("image/")) {
-                                hasImageToken = true;
-                            } else {
-                                imageOnly = false;
-                            }
+                            if (t.startsWith("image/")) hasImageToken = true;
+                            else imageOnly = false;
                         }
                     }
                 }
@@ -166,11 +667,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-        } else {
-            webView.loadUrl(START_URL);
-        }
+        webView.loadUrl(AppConfig.START_URL);
     }
 
     private boolean isLocalAppUrl(String url) {
@@ -181,18 +678,14 @@ public class MainActivity extends Activity {
 
     private boolean handleUrl(String url) {
         if (url == null) return false;
-        if (isLocalAppUrl(url) || url.startsWith(OFFLINE_URL) || url.startsWith("file:///android_asset/")) {
-            return false;
-        }
+        if (isLocalAppUrl(url) || url.startsWith(OFFLINE_URL) || url.startsWith("file:///android_asset/")) return false;
         Uri uri = Uri.parse(url);
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.US);
         if (scheme.equals("http") || scheme.equals("https")) {
             openExternal(url);
             return true;
         }
-        if (scheme.equals("data") || scheme.equals("blob") || scheme.equals("about") || scheme.equals("javascript")) {
-            return false;
-        }
+        if (scheme.equals("data") || scheme.equals("blob") || scheme.equals("about") || scheme.equals("javascript")) return false;
         openExternal(url);
         return true;
     }
@@ -238,14 +731,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != FILE_CHOOSER_REQUEST) return;
-        if (pendingFileCallback == null) return;
-
+        if (requestCode != FILE_CHOOSER_REQUEST || pendingFileCallback == null) return;
         Uri[] results = null;
         if (resultCode == RESULT_OK && data != null) {
             ClipData clip = data.getClipData();
             if (clip != null && clip.getItemCount() > 0) {
-                List<Uri> uris = new ArrayList<>();
+                List<Uri> uris = new ArrayList<Uri>();
                 for (int i = 0; i < clip.getItemCount(); i++) {
                     Uri uri = clip.getItemAt(i).getUri();
                     if (uri != null) uris.add(uri);
@@ -261,7 +752,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (!showingOffline && webView != null && webView.canGoBack()) {
+        if (webView != null && webView.getVisibility() == View.VISIBLE && !showingOffline && webView.canGoBack()) {
             webView.goBack();
         } else {
             super.onBackPressed();
@@ -269,9 +760,11 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        if (webView != null) webView.saveState(outState);
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) webView.onResume();
+        renderAccessState();
+        if (DeviceLinkService.paired(this)) DeviceLinkService.start(this);
     }
 
     @Override
@@ -281,13 +774,9 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        if (webView != null) webView.onResume();
-    }
-
-    @Override
     protected void onDestroy() {
+        ui.removeCallbacks(frameTicker);
+        DeviceLinkService.setListener(null);
         if (pendingFileCallback != null) {
             pendingFileCallback.onReceiveValue(null);
             pendingFileCallback = null;

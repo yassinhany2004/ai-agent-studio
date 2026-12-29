@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Laptop, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
+import { AlertTriangle, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Laptop, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
 import { api, apiErrorText, type DevicePublic } from '../api';
 import { useApp } from '../store';
 import type { AuthUser, InvitePublic } from '../../shared/types';
@@ -736,9 +736,16 @@ function OptimizationTab() {
 /** Paired local devices: pairing code, connected rows, revoke. */
 function DevicesSection() {
   const t = useApp((s) => s.t);
+  const lang = useApp((s) => s.lang);
   const pushToast = useApp((s) => s.pushToast);
   const confirm = useApp((s) => s.confirm);
   const [devices, setDevices] = useState<DevicePublic[]>([]);
+  const [phoneHelp, setPhoneHelp] = useState(false);
+  const [phoneAddr, setPhoneAddr] = useState('');
+  const [phoneCode, setPhoneCode] = useState('');
+  const [connectAddr, setConnectAddr] = useState('');
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [phoneMsg, setPhoneMsg] = useState('');
   const [pairing, setPairing] = useState<{ code: string; expiresAt: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -820,6 +827,47 @@ function DevicesSection() {
     }
   };
 
+  // The phone is paired through the computer that already runs the worker: the
+  // site sends the two numbers the phone shows, the worker runs adb.
+  const workerDevice = devices.find((d) => (d.kind || 'computer') === 'computer') || null;
+
+  const pairPhone = async () => {
+    if (!workerDevice) {
+      setPhoneMsg(t('settings.devices.phoneNoComputer'));
+      return;
+    }
+    setPhoneBusy(true);
+    setPhoneMsg('');
+    try {
+      const res = await api.pairPhone(workerDevice.id, { address: phoneAddr.trim(), code: phoneCode.trim() });
+      setPhoneMsg(res.output || (res.ok ? t('settings.devices.phonePaired') : t('settings.devices.phoneFailed')));
+      if (res.ok) pushToast('success', t('settings.devices.phonePaired'));
+    } catch (err) {
+      setPhoneMsg(apiErrorText(err, lang));
+    } finally {
+      setPhoneBusy(false);
+    }
+  };
+
+  const connectPhone = async () => {
+    if (!workerDevice) {
+      setPhoneMsg(t('settings.devices.phoneNoComputer'));
+      return;
+    }
+    setPhoneBusy(true);
+    setPhoneMsg('');
+    try {
+      const res = await api.connectPhone(workerDevice.id, { address: connectAddr.trim() });
+      setPhoneMsg(res.output || (res.ok ? t('settings.devices.phoneConnected') : t('settings.devices.phoneFailed')));
+      if (res.devices) setDevices(res.devices);
+      if (res.ok) pushToast('success', t('settings.devices.phoneConnected'));
+    } catch (err) {
+      setPhoneMsg(apiErrorText(err, lang));
+    } finally {
+      setPhoneBusy(false);
+    }
+  };
+
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const command = pairing
     ? `curl -fsSL ${origin}/api/device/worker.mjs -o aias-device.mjs && node aias-device.mjs --server ${origin} --code ${pairing.code}`
@@ -835,10 +883,65 @@ function DevicesSection() {
           </h3>
           <p className="settings-card-sub">{t('settings.devices.subtitle')}</p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={() => void startPairing()} disabled={busy}>
-          {t('settings.devices.pair')}
-        </button>
+        <div className="settings-card-actions">
+          <button type="button" className="btn btn-ghost" onClick={() => setPhoneHelp((v) => !v)}>
+            <Smartphone size={15} /> {t('settings.devices.addPhone')}
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => void startPairing()} disabled={busy}>
+            {t('settings.devices.pair')}
+          </button>
+        </div>
       </div>
+
+      {phoneHelp && (
+        <div className="device-pairing device-phone-help">
+          <p className="device-pairing-hint">{t('settings.devices.phoneSteps')}</p>
+          <ol className="device-phone-list">
+            <li>{t('settings.devices.phoneStep1')}</li>
+            <li>{t('settings.devices.phoneStep2')}</li>
+            <li>{t('settings.devices.phoneStep3')}</li>
+          </ol>
+          <div className="phone-pair-form">
+            <div className="phone-pair-row">
+              <input
+                className="input"
+                dir="ltr"
+                placeholder="192.168.1.20:37123"
+                value={phoneAddr}
+                onChange={(e) => setPhoneAddr(e.target.value)}
+                aria-label={t('settings.devices.phonePairAddr')}
+              />
+              <input
+                className="input phone-code-input"
+                dir="ltr"
+                inputMode="numeric"
+                placeholder="123456"
+                value={phoneCode}
+                onChange={(e) => setPhoneCode(e.target.value)}
+                aria-label={t('settings.devices.phoneCode')}
+              />
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void pairPhone()} disabled={phoneBusy || !phoneAddr.trim() || !phoneCode.trim()}>
+                {phoneBusy ? <Loader2 size={14} className="spin" /> : null} {t('settings.devices.phonePair')}
+              </button>
+            </div>
+            <div className="phone-pair-row">
+              <input
+                className="input"
+                dir="ltr"
+                placeholder="192.168.1.20:40001"
+                value={connectAddr}
+                onChange={(e) => setConnectAddr(e.target.value)}
+                aria-label={t('settings.devices.phoneConnectAddr')}
+              />
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void connectPhone()} disabled={phoneBusy || !connectAddr.trim()}>
+                {t('settings.devices.phoneConnect')}
+              </button>
+            </div>
+            {phoneMsg && <p className="phone-pair-msg" dir="auto">{phoneMsg}</p>}
+          </div>
+          <p className="settings-card-sub">{t('settings.devices.phoneNote')}</p>
+        </div>
+      )}
 
       {pairing && (
         <div className="device-pairing">
@@ -869,9 +972,12 @@ function DevicesSection() {
           <div key={d.id} className="device-row">
             <span className={cx('device-dot', d.online && 'online')} aria-hidden />
             <div className="device-meta">
-              <span className="device-name">{d.name}</span>
+              <span className="device-name">
+                {d.kind === 'phone' ? <Smartphone size={14} /> : <Laptop size={14} />} {d.name}
+                {d.kind === 'phone' && <span className="device-kind-badge">{t('settings.devices.kindPhone')}</span>}
+              </span>
               <span className="device-sub">
-                {d.platform || '—'} · {d.online ? t('settings.devices.online') : t('settings.devices.offline')}
+                {d.kind === 'phone' ? `${t('settings.devices.viaComputer')}${d.target ? ` · ${d.target}` : ''}` : d.platform || '—'} · {d.online ? t('settings.devices.online') : t('settings.devices.offline')}
                 {d.lastSeenAt ? ` · ${t('settings.devices.lastSeen', { when: new Date(d.lastSeenAt).toLocaleString() })}` : ` · ${t('settings.devices.lastSeen', { when: t('settings.devices.never') })}`}
               </span>
             </div>

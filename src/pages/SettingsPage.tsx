@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
-import { api, apiErrorText } from '../api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Laptop, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
+import { api, apiErrorText, type DevicePublic } from '../api';
 import { useApp } from '../store';
 import type { AuthUser, InvitePublic } from '../../shared/types';
 import { ProviderForm } from '../components/ProviderForm';
@@ -732,6 +732,134 @@ function OptimizationTab() {
   );
 }
 
+
+/** Paired local devices: pairing code, connected rows, revoke. */
+function DevicesSection() {
+  const t = useApp((s) => s.t);
+  const pushToast = useApp((s) => s.pushToast);
+  const confirm = useApp((s) => s.confirm);
+  const [devices, setDevices] = useState<DevicePublic[]>([]);
+  const [pairing, setPairing] = useState<{ code: string; expiresAt: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.listDevices();
+      setDevices(res.devices);
+    } catch {
+      /* signed out or offline */
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const id = window.setInterval(() => {
+      void load();
+      setNow(Date.now());
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [load]);
+
+  const startPairing = async () => {
+    setBusy(true);
+    try {
+      const res = await api.createDevicePairingCode();
+      setPairing(res);
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disconnect = async (d: DevicePublic) => {
+    const ok = await confirm({
+      title: t('settings.devices.disconnect'),
+      message: t('settings.devices.confirmDisconnect', { name: d.name }),
+      confirmLabel: t('settings.devices.disconnect'),
+      cancelLabel: t('common.cancel'),
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api.revokeDevice(d.id);
+      pushToast('success', t('settings.devices.disconnected'));
+      await load();
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const command = pairing
+    ? `curl -fsSL ${origin}/api/device/worker.mjs -o aias-device.mjs && node aias-device.mjs --server ${origin} --code ${pairing.code}`
+    : '';
+  const minutesLeft = pairing ? Math.max(0, Math.round((pairing.expiresAt - now) / 60000)) : 0;
+
+  return (
+    <section className="card settings-card" style={{ marginTop: 18 }}>
+      <div className="settings-card-head">
+        <div>
+          <h3 className="settings-card-title">
+            <Laptop size={16} /> {t('settings.devices.title')}
+          </h3>
+          <p className="settings-card-sub">{t('settings.devices.subtitle')}</p>
+        </div>
+        <button type="button" className="btn btn-secondary" onClick={() => void startPairing()} disabled={busy}>
+          {t('settings.devices.pair')}
+        </button>
+      </div>
+
+      {pairing && (
+        <div className="device-pairing">
+          <div className="device-pairing-head">
+            <span className="device-code">{pairing.code}</span>
+            <span className="device-code-exp">{t('settings.devices.codeExpires', { min: String(minutesLeft) })}</span>
+          </div>
+          <p className="device-pairing-hint">{t('settings.devices.codeHint')}</p>
+          <div className="device-command" dir="ltr">
+            <code>{command}</code>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                void navigator.clipboard?.writeText(command);
+                pushToast('success', t('settings.devices.copied'));
+              }}
+            >
+              {t('settings.devices.copy')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="device-list">
+        {devices.length === 0 && <p className="settings-card-sub">{t('settings.devices.empty')}</p>}
+        {devices.map((d) => (
+          <div key={d.id} className="device-row">
+            <span className={cx('device-dot', d.online && 'online')} aria-hidden />
+            <div className="device-meta">
+              <span className="device-name">{d.name}</span>
+              <span className="device-sub">
+                {d.platform || '—'} · {d.online ? t('settings.devices.online') : t('settings.devices.offline')}
+                {d.lastSeenAt ? ` · ${t('settings.devices.lastSeen', { when: new Date(d.lastSeenAt).toLocaleString() })}` : ` · ${t('settings.devices.lastSeen', { when: t('settings.devices.never') })}`}
+              </span>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm device-disconnect" onClick={() => void disconnect(d)} disabled={busy}>
+              {t('settings.devices.disconnect')}
+            </button>
+          </div>
+        ))}
+      </div>
+      <p className="settings-card-sub">{t('settings.devices.note')}</p>
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const t = useApp((s) => s.t);
   const tab = useApp((s) => s.settingsTab);
@@ -763,6 +891,7 @@ export function SettingsPage() {
       {tab === 'appearance' && <AppearanceTab />}
       {tab === 'mcp' && <McpTab />}
       {tab === 'general' && <AccountsSection />}
+      {tab === 'general' && <DevicesSection />}
       {tab === 'providers' && <ProvidersTab />}
       {tab === 'optimization' && <OptimizationTab />}
     </div>

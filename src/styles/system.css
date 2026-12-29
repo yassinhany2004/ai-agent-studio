@@ -485,3 +485,6 @@ textarea.input {
 .welcome-actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .welcome-cta{display:inline-flex;align-items:center;gap:8px}
 @media (max-width:560px){.welcome-title{font-size:24px}.welcome-screen{padding:20px 16px 32px}.welcome-actions{gap:12px}}
+
+/* first run: the screen carries the only action, so the composer stays out of the way */
+.app-shell:has(.welcome-screen) .composer-wrap{display:none}

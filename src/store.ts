@@ -1194,6 +1194,8 @@ export const useApp = create<AppState>()((set, get) => {
           try {
             const reply = await runLocalCompletion(turns, {
               modelId: localModelId,
+              stream: false,
+              maxTokens: 384,
               onDelta: (_chunk, full) => set({ streamingText: full }),
             });
             set({ streamingText: '', streamingRunId: null });

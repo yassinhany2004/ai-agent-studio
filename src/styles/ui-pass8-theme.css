@@ -1,0 +1,88 @@
+/* ==========================================================================
+   ui-pass8-theme - "Onyx", the default look.
+   A neutral, warm-black palette with hairline structure instead of the green
+   tinted charcoal the app shipped with. Same single sage accent (the accent
+   itself still comes from the user's colour choice), same type scale, no
+   gradients on UI surfaces.
+
+   It is a dark palette, not a new base theme: data-theme stays 'dark' so every
+   existing dark rule keeps applying, and data-palette='onyx' swaps the tokens.
+   Choosing "داكن" in Settings drops the attribute and returns to the old look.
+   ========================================================================== */
+
+[data-theme='dark'][data-palette='onyx'] {
+  /* Structure: near-black paper, lifted plates, hairlines. */
+  --bg: #0a0a0b;
+  --bg-elev: #101012;
+  --bg-elev-2: #151518;
+  --bg-elev-3: #1b1b1f;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: rgba(255, 255, 255, 0.09);
+  --surface: #0f0f11;
+  --surface-2: #151518;
+  --surface-3: #1c1c20;
+
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.17);
+
+  /* Type: warm off-white for body, AA-safe muted steps. */
+  --text: #ededea;
+  --text-2: #a9a9a4;
+  --text-3: #7d7d76;
+
+  /* One accent, used sparingly; the hex still comes from the accent choice. */
+  --accent-2: var(--accent);
+  --accent-soft: rgba(255, 255, 255, 0.06);
+  --accent-soft-2: rgba(255, 255, 255, 0.04);
+  --gradient: var(--accent);
+  --gradient-soft: rgba(255, 255, 255, 0.04);
+  --glow-accent: transparent;
+  --glow-cyan: transparent;
+  --glow-pink: transparent;
+
+  /* Conversation surfaces: deep sage for his turns, ink for the agent's. */
+  --user-bubble: #1d453a;
+  --user-bubble-text: #d8efe5;
+  --assistant-bubble: #131315;
+
+  --code-bg: #0c0c0e;
+  --code-border: rgba(255, 255, 255, 0.1);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 28px 60px rgba(0, 0, 0, 0.55);
+  --ring: 0 0 0 3px rgba(255, 255, 255, 0.16);
+  --scrollbar: rgba(255, 255, 255, 0.14);
+  --scrim: rgba(4, 4, 5, 0.68);
+}
+
+/* A single hairline highlight on raised plates, so they read as surfaces
+   rather than flat rectangles. No glow, no gradient fill. */
+[data-theme='dark'][data-palette='onyx'] :is(.card, .panel, .modal-panel, .composer, .settings-card, .approval-card) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+/* The sidebar sits a step below the content, which is what makes the layout
+   read as layered instead of one flat sheet. */
+[data-theme='dark'][data-palette='onyx'] .sidebar {
+  background: #0d0d0f;
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Focus and selection stay visible without colour noise. */
+[data-theme='dark'][data-palette='onyx'] :is(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Segmented controls and chips: hairline instead of filled blocks. */
+[data-theme='dark'][data-palette='onyx'] .seg {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+[data-theme='dark'][data-palette='onyx'] .seg.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}

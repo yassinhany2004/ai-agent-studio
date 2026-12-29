@@ -22,11 +22,21 @@ import { api, apiErrorText } from '../api';
 import { BrandGlyph, glyphForAvatar } from '../components/BrandGlyph';
 import { useApp } from '../store';
 import { cx } from '../lib/format';
+import { MAX_SYSTEM_PROMPT_CHARS } from '../../shared/constants';
 import type { Language, PermissionLevel, PersonaInput, PersonaPublic, ToolKind, ToolPermissions } from '../../shared/types';
 
 const KIND_KEYS: ToolKind[] = ['read', 'write', 'shell', 'network'];
 const LEVELS: Array<Exclude<PermissionLevel, 'ask'>> = ['allow', 'deny'];
 const VARIABLES = ['{{user_name}}', '{{language}}', '{{date}}'];
+
+/** Characters as a person counts them: one Arabic letter or one emoji is one. */
+function countChars(s: string): number {
+  return [...s].length;
+}
+
+function formatCount(n: number): string {
+  return n.toLocaleString('en-US');
+}
 
 function defaultPermissions(): ToolPermissions {
   return { read: 'allow', write: 'ask', shell: 'ask', network: 'ask', destructive: 'ask' };
@@ -133,6 +143,11 @@ function PersonaEditor({ draft, onClose }: { draft: Draft; onClose: () => void }
       pushToast('error', t('personas.nameRequired'));
       return;
     }
+    const promptChars = countChars(form.systemPrompt);
+    if (promptChars > MAX_SYSTEM_PROMPT_CHARS) {
+      pushToast('error', t('personas.promptTooLong', { count: formatCount(promptChars), max: formatCount(MAX_SYSTEM_PROMPT_CHARS) }));
+      return;
+    }
     setBusy(true);
     try {
       const body: PersonaInput = {
@@ -223,6 +238,12 @@ function PersonaEditor({ draft, onClose }: { draft: Draft; onClose: () => void }
             onChange={(e) => patch({ systemPrompt: e.target.value })}
             placeholder="You are …"
           />
+          <small
+            className="hint"
+            style={countChars(form.systemPrompt) > MAX_SYSTEM_PROMPT_CHARS ? { color: 'var(--danger, #ef4444)', fontWeight: 600 } : undefined}
+          >
+            {t('personas.promptCount', { count: formatCount(countChars(form.systemPrompt)), max: formatCount(MAX_SYSTEM_PROMPT_CHARS) })}
+          </small>
           <small className="hint">{t('personas.variablesHint')}</small>
         </div>
 

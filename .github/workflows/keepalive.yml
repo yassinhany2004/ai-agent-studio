@@ -1,12 +1,13 @@
 # Keeps the free Render web service warm so the first open is instant.
 # A free Render service spins down after 15 minutes without inbound traffic
-# and takes about a minute to spin back up. One request every 10 minutes
-# prevents that. Public repo, so these minutes are free.
+# and takes about a minute to spin back up. One request every 5 minutes
+# prevents that, with room for GitHub's cron running a few minutes late.
+# Public repo, so these minutes are free.
 name: keep-alive
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions: {}

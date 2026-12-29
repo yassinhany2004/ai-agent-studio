@@ -31,6 +31,27 @@ export interface ProviderPreset {
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    nameAr: 'NVIDIA (Nemotron)',
+    protocol: 'openai',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    authStyle: 'bearer',
+    keyRequired: true,
+    docsUrl: 'https://build.nvidia.com/settings',
+    blurb: {
+      en: 'NVIDIA hosted NIM catalog: Nemotron, GPT-OSS and other open models behind one OpenAI-compatible endpoint, with a free trial tier.',
+      ar: 'كتالوج NVIDIA NIM المستضاف: نماذج Nemotron وGPT-OSS وغيرها خلف واجهة واحدة متوافقة مع OpenAI، مع طبقة تجريبية مجانية.',
+    },
+    models: [
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', label: 'Nemotron 3 Ultra 550B' },
+      { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'Nemotron 3.5 Lightning 30B' },
+      { id: 'nvidia/nemotron-3-super-120b-a12b', label: 'Nemotron 3 Super 120B' },
+      { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B' },
+      ],
+    listsModels: true,
+  },
+  {
     id: 'jarvis',
     name: 'Jarvis',
     nameAr: 'جارفس',

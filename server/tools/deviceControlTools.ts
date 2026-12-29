@@ -14,7 +14,7 @@ import type { AgentTool, ToolRuntime } from './types';
 export interface DeviceControlDeps {
   run(
     deviceId: string,
-    kind: 'screen_shot' | 'mouse' | 'keys' | 'windows',
+    kind: 'screen_shot' | 'mouse' | 'keys' | 'windows' | 'phone_shot' | 'phone_tap' | 'phone_swipe' | 'phone_type' | 'phone_keys' | 'phone_apps',
     payload: Record<string, unknown>,
     opts: { sessionId?: string; callId?: string; timeoutMs?: number; signal?: AbortSignal },
   ): Promise<{ ok: boolean; output: string; exitCode?: number | null; error?: string; image?: string }>;

@@ -20,6 +20,7 @@ import './styles/ui-pass4.css';
 import './styles/ui-pass5-3d.css';
 import './styles/ui-pass6-bg.css';
 import './styles/ui-pass7-fonts.css';
+import './styles/ui-pass8-theme.css';
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');

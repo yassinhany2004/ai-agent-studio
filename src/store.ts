@@ -182,6 +182,8 @@ export interface AppState {
   selectModelForCurrent: (providerId: string, modelId: string) => Promise<void>;
   /** When set, replies are generated in the browser by the built-in local model. */
   localModelId: string | null;
+  /** Shown when the free tier had to trim the request. */
+  freeNotice: string | null;
   setLocalModel: (id: string | null) => void;
   sendMessage: (text: string, attachments: Attachment[]) => Promise<boolean>;
   stopRun: () => Promise<void>;
@@ -347,6 +349,7 @@ export const useApp = create<AppState>()((set, get) => {
     draftAttachments: [],
     draftModel: null,
     localModelId: readLS(LS_LOCAL) || null,
+    freeNotice: null as string | null,
     draftPersonaId: null,
     newChatMode: 'build',
     sending: false,
@@ -1033,6 +1036,15 @@ export const useApp = create<AppState>()((set, get) => {
           // Errors are shown inline in the chat and in the Live panel; also toast once.
           const message = String(ev.data?.message || state.t('common.unknownError'));
           patch.toasts = [...state.toasts, { id: ++toastSeq, kind: 'error' as const, message }].slice(-5);
+          break;
+        }
+        case 'notice': {
+          const lang = state.lang;
+          const text = String((lang === 'ar' ? ev.data?.messageAr : ev.data?.messageEn) || ev.data?.messageAr || ev.data?.messageEn || '');
+          if (text) {
+            patch.freeNotice = text;
+            patch.toasts = [...state.toasts, { id: ++toastSeq, kind: 'warning' as const, message: text }].slice(-5);
+          }
           break;
         }
         case 'run_finished': {

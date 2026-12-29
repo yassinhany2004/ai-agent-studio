@@ -38,6 +38,7 @@ import { useApp, useActiveSession, selectActiveSession } from '../store';
 import type { I18nKey } from '../i18n';
 import { ApprovalCard } from '../components/ApprovalCard';
 import { FirstRunGate } from '../components/WelcomeScreen';
+import { getLocalStatus, subscribeLocalStatus, type LocalEngineStatus } from '../lib/localModel';
 import { BrandCredit } from '../components/BrandCredit';
 import { api, type DevicePublic } from '../api';
 import { Composer } from '../components/Composer';
@@ -1067,6 +1068,8 @@ export function ChatPage() {
         </div>
       ))}
 
+      <LocalModelStatus />
+
       {!activeSessionId || activeSession ? (
         <Composer />
       ) : null}
@@ -1091,6 +1094,51 @@ export function ChatPage() {
           {t('chat.skillsLoaded', { names: skillNames })}
           {persona ? ` — ${persona.name}` : ''}
         </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * First-download feedback for the built-in local model. Without it the composer
+ * simply locks while a few hundred megabytes download, which reads as a hang.
+ */
+function LocalModelStatus() {
+  const t = useApp((s) => s.t);
+  const lang = useApp((s) => s.lang);
+  const localModelId = useApp((s) => s.localModelId);
+  const [status, setStatus] = useState<LocalEngineStatus>(() => getLocalStatus());
+
+  useEffect(() => subscribeLocalStatus(setStatus), []);
+
+  if (!localModelId) return null;
+  if (status.state === 'idle' || status.state === 'ready') return null;
+
+  const pct = Math.round(Math.max(0, Math.min(1, status.progress)) * 100);
+  const unsupported = status.state === 'unsupported';
+  const failed = status.state === 'error';
+  const label = unsupported
+    ? lang === 'ar'
+      ? 'هذا المتصفح لا يدعم WebGPU، لذلك لا يمكن تشغيل النموذج المحلي هنا.'
+      : 'This browser has no WebGPU, so the local model cannot run here.'
+    : failed
+      ? lang === 'ar'
+        ? `تعذّر تحميل النموذج المحلي${status.error ? `: ${status.error}` : '.'}`
+        : `Could not load the local model${status.error ? `: ${status.error}` : '.'}`
+      : lang === 'ar'
+        ? `تحميل النموذج المحلي ${pct}%`
+        : `Loading the local model ${pct}%`;
+
+  return (
+    <div className={cx('local-status', (unsupported || failed) && 'is-bad')} role="status">
+      <span className="local-status-label">{label}</span>
+      {!unsupported && !failed && (
+        <>
+          <span className="local-status-bar" aria-hidden="true">
+            <span style={{ width: `${pct}%` }} />
+          </span>
+          <span className="local-status-note">{status.text}</span>
+        </>
       )}
     </div>
   );

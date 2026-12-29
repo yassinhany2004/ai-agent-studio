@@ -127,12 +127,12 @@ export class AuthService {
 
   private cookie(token: string, maxAgeSeconds: number): string {
     const secure = this.secureCookies ? '; Secure' : '';
-    return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+    return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secure}`;
   }
 
   private clearCookie(): string {
     const secure = this.secureCookies ? '; Secure' : '';
-    return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+    return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`;
   }
 
   /** Resolves the caller without throwing. */
@@ -177,7 +177,7 @@ export class AuthService {
     const secure = this.secureCookies ? '; Secure' : '';
     res.append(
       'Set-Cookie',
-      `${LEGACY_COOKIE}=${encodeURIComponent(`${expiresAt}.${sig}`)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`,
+      `${LEGACY_COOKIE}=${encodeURIComponent(`${expiresAt}.${sig}`)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`,
     );
   }
 
@@ -362,7 +362,7 @@ export class AuthService {
       await this.db.deleteAuthSession(crypto.createHash('sha256').update(token).digest('hex'));
     }
     res.append('Set-Cookie', this.clearCookie());
-    res.append('Set-Cookie', `${LEGACY_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+    res.append('Set-Cookie', `${LEGACY_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
     res.json({ ok: true });
   }
 

@@ -152,15 +152,18 @@ export function createAccessGate(accessCode: string): AccessGate {
       failures.delete(ip);
       const expiresAt = Date.now() + TOKEN_TTL_MS;
       const token = sign(code, expiresAt);
-      const secure = req.secure ? '; Secure' : '';
+      // Behind the TLS proxy req.secure depends on the forwarded headers; a
+      // request that arrives over https, or a deployment that terminates TLS in
+      // front of the process, always gets the Secure attribute.
+      const secure = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
       res.setHeader(
         'Set-Cookie',
-        `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(TOKEN_TTL_MS / 1000)}${secure}`,
+        `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(TOKEN_TTL_MS / 1000)}${secure}`,
       );
       res.json({ ok: true, status: { required: true, authenticated: true } });
     },
     logout(_req, res) {
-      res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+      res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
       res.json({ ok: true, status: { required, authenticated: !required } });
     },
   };

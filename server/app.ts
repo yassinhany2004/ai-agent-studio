@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { loadConfig, DEFAULT_TOKEN_BUDGET, type AppConfig } from './config';
 import { StudioDB, DEFAULT_PROJECT_ID, type ModelRow } from './db';
 import { Vault, maskSecret } from './crypto';
+import { describeStorage, isSealedText, logEvent, redactForLog, transportSecurity } from './privacy';
 import { EventBus } from './events';
 import { ProviderService } from './providers/service';
 import { McpService } from './mcp/service';
@@ -87,6 +88,28 @@ function ah(fn: AsyncHandler) {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
+}
+
+/**
+ * The transcript a locked chat sends with each turn: the browser decrypted it
+ * and the server keeps it only for the length of the run. Bounded so a client
+ * cannot use the field as unbounded storage.
+ */
+function sanitizeLockedHistory(raw: unknown): ChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ChatMessage[] = [];
+  let total = 0;
+  for (const item of raw.slice(-200)) {
+    if (!item || typeof item !== 'object') continue;
+    const role = (item as any).role;
+    if (role !== 'user' && role !== 'assistant') continue;
+    const content = typeof (item as any).content === 'string' ? String((item as any).content) : '';
+    if (!content || content.length > 100_000) continue;
+    total += content.length;
+    if (total > 2_000_000) break;
+    out.push({ role, content, attachments: [] } as ChatMessage);
+  }
+  return out;
 }
 
 function asString(value: unknown, max = 10_000): string {
@@ -288,11 +311,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const app = express();
   app.disable('x-powered-by');
   if (config.nodeEnv === 'production') app.set('trust proxy', 1);
-  app.use((req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    next();
-  });
+  // HTTPS only, HSTS, CSP, no-store on API responses. See server/privacy.ts.
+  app.use(transportSecurity(config));
   app.use(express.json({ limit: '30mb' }));
 
   // ---- Pairing a phone to one chat ------------------------------------------
@@ -325,7 +345,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       developerUrl: config.developerUrl,
       year,
       copyright: `© ${year} ${developer}. All rights reserved.`,
-      license: 'Proprietary — original code and design. Third-party components keep their own licenses.',
+      license: 'MIT License — see the LICENSE file. Third-party components keep their own licenses.',
       description:
         'Local-first, mobile-first AI agent studio with multi-provider chat, progressive skills, token optimization, Live Screen, an AI Game Arena, Screen Pilot and an Application Reverse-Engineering Lab.',
       stack: ['React 18', 'TypeScript', 'Vite', 'Node.js 22', 'Express', 'SQLite', 'Three.js', 'PWA'],
@@ -680,6 +700,104 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   }));
   app.delete('/api/accounts/:id', ah(async (req, res) => {
     await auth.removeUser(req, res);
+  }));
+
+  // ---------------------------------------------------------------------------
+  // Privacy: locked storage, transport facts and the honest status page
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The account's lock state. When a lock exists the browser holds the only key:
+   * the server keeps a random salt and a sealed test string, which is enough to
+   * tell a right passphrase from a wrong one in the browser and useless for
+   * reading anything. There is no passphrase, no key and no recovery code here.
+   */
+  async function lockState(req: Request): Promise<{ locked: boolean; salt: string; verifier: string; since: number | null }> {
+    const scope = settingsScope(req);
+    const enabled = (await scope.get('privacy_lock_enabled')) === '1';
+    const salt = (await scope.get('privacy_lock_salt')) || '';
+    const verifier = (await scope.get('privacy_lock_verifier')) || '';
+    const sinceRaw = await scope.get('privacy_lock_since');
+    return { locked: enabled && !!salt && !!verifier, salt, verifier, since: sinceRaw ? Number(sinceRaw) || null : null };
+  }
+
+  app.get('/api/privacy/status', ah(async (req, res) => {
+    const state = await lockState(req);
+    const scope = settingsScope(req);
+    const providers = await db.listProviderRows(ownerFilter(req));
+    const rows = await db.listSessions(undefined, ownerFilter(req));
+    let sealedMessages = 0;
+    let plainMessages = 0;
+    for (const row of rows.slice(0, 50)) {
+      const messages = await db.getMessages(row.id);
+      for (const m of messages) {
+        if (m.role !== 'user' && m.role !== 'assistant') continue;
+        if (isSealedText(m.content)) sealedMessages += 1;
+        else if (m.content) plainMessages += 1;
+      }
+    }
+    res.json({
+      locked: state.locked,
+      since: state.since,
+      salt: state.salt,
+      verifier: state.verifier,
+      kdf: { name: 'PBKDF2-SHA-256', iterations: 600000, saltBytes: 16 },
+      cipher: 'AES-256-GCM',
+      transport: {
+        httpsForced: config.forceHttps,
+        hsts: config.forceHttps,
+        secureCookies: config.nodeEnv === 'production',
+        sameSite: 'Strict',
+      },
+      storage: {
+        engine: db.storeLabel,
+        sealedMessages,
+        plainMessages,
+        privateChatsInMemory: db.privateSessions.ids().length,
+        keyLocation: 'browser only (passphrase-derived, never sent)',
+        saltLocation: 'account settings row on the server',
+      },
+      providers: providers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        host: (() => {
+          try {
+            return new URL(p.base_url).host;
+          } catch {
+            return p.base_url;
+          }
+        })(),
+        protocol: p.protocol,
+        zeroRetentionFlag:
+          p.protocol === 'openai-responses' || /api\.openai\.com/i.test(p.base_url)
+            ? 'store=false on every request'
+            : 'not offered by this API',
+      })),
+      note: 'The model provider reads the prompt while it answers. Nothing stored here can be read without the passphrase.',
+      utilityProviderId: await scope.get('utility_provider_id'),
+    });
+  }));
+
+  app.post('/api/privacy/lock', ah(async (req, res) => {
+    const salt = String(req.body?.salt || '').trim();
+    const verifier = String(req.body?.verifier || '').trim();
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(salt)) throw badRequest('A lock needs a 16-byte base64url salt.', 'BAD_SALT');
+    if (!isSealedText(verifier)) throw badRequest('A lock needs the sealed verifier produced by the browser.', 'BAD_VERIFIER');
+    const scope = settingsScope(req);
+    await scope.set('privacy_lock_salt', salt);
+    await scope.set('privacy_lock_verifier', verifier);
+    await scope.set('privacy_lock_since', String(Date.now()));
+    await scope.set('privacy_lock_enabled', '1');
+    res.json({ ok: true, locked: true });
+  }));
+
+  app.delete('/api/privacy/lock', ah(async (req, res) => {
+    const scope = settingsScope(req);
+    await scope.set('privacy_lock_enabled', '0');
+    await scope.set('privacy_lock_salt', null);
+    await scope.set('privacy_lock_verifier', null);
+    await scope.set('privacy_lock_since', null);
+    res.json({ ok: true, locked: false, warning: 'Chats that were already sealed stay sealed; without their passphrase they cannot be read again.' });
   }));
 
   // ---------------------------------------------------------------------------
@@ -1900,6 +2018,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         modelId,
         workspaceDir,
         tokenBudget,
+        private: body.private === true,
       });
       res.status(201).json(await decorateSession(session));
     }),
@@ -2050,10 +2169,22 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         modelId = def.modelId;
       }
 
+      // A locked account never stores prompt text: the browser sends the sealed
+      // copy that goes to disk and the plaintext only for this one run.
+      const lock = await lockState(req);
+      const contentCipher = typeof body.contentCipher === 'string' ? body.contentCipher.trim() : '';
+      if (lock.locked && !isSealedText(contentCipher)) {
+        throw badRequest(
+          'This account is locked. Messages must arrive sealed by the browser.',
+          'SEALED_REQUIRED',
+          'الحساب مقفول. الرسالة لازم توصل مشفرة من المتصفح.',
+        );
+      }
+      const history = lock.locked ? sanitizeLockedHistory(body.history) : undefined;
       const message = await db.addMessage({
         sessionId: session.id,
         role: 'user',
-        content,
+        content: lock.locked ? contentCipher : content,
         attachments,
         tokensEst: estimateMessageTokens({ role: 'user', content, attachments }),
       });
@@ -2063,7 +2194,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         content,
         attachments: attachmentMeta,
         model: { providerId, modelId },
-      });
+      }, { ephemeral: lock.locked });
       // The built-in local model runs in the browser, so the server only stores
       // the message and hands it back; no server-side run starts.
       if (body.local === true) {
@@ -2071,7 +2202,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         return;
       }
       const language = body.language === 'ar' || body.language === 'en' ? body.language : undefined;
-      const { runId } = await runner.startRun(session.id, { language });
+      const { runId } = await runner.startRun(session.id, { language, history, locked: lock.locked });
       res.status(202).json({ ok: true, runId, message });
     }),
   );
@@ -2092,6 +2223,35 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         meta: { local: true, model },
       });
       await bus.emit(session.id, 'assistant_message', { messageId: message.id, role: 'assistant', content, local: true, model });
+      res.status(201).json({ ok: true, message });
+    }),
+  );
+
+  /**
+   * Locked chats only: the browser seals the assistant reply it just streamed and
+   * posts the ciphertext here, so the stored row is readable only with the key.
+   * If the tab closes before this call, the reply is not stored at all - there is
+   * no plaintext copy on the server to fall back to.
+   */
+  app.post(
+    '/api/sessions/:id/seal',
+    ah(async (req, res) => {
+      const session = await getSessionOr404(req.params.id, req);
+      const lock = await lockState(req);
+      if (!lock.locked) throw badRequest('Sealing is only used on a locked account.', 'NOT_LOCKED', 'الحساب مش مقفول.');
+      const body = req.body || {};
+      const role = body.role === 'assistant' || body.role === 'user' ? body.role : null;
+      if (!role) throw badRequest('Seal a message with role "assistant" or "user".', 'BAD_SEAL_ROLE');
+      const cipher = typeof body.cipher === 'string' ? body.cipher.trim() : '';
+      if (!isSealedText(cipher)) throw badRequest('cipher must be a sealed string produced by the browser.', 'BAD_CIPHER');
+      const message = await db.addMessage({
+        sessionId: session.id,
+        role,
+        content: cipher,
+        tokensEst: Number(body.tokensEst) || 0,
+        usage: body.usage && typeof body.usage === 'object' ? body.usage : null,
+        meta: { sealed: true, ...(body.meta && typeof body.meta === 'object' ? body.meta : {}) },
+      });
       res.status(201).json({ ok: true, message });
     }),
   );
@@ -3058,7 +3218,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     const { status, body } = errorResponseBody(err);
     if (status >= 500) {
       // Internal details stay in the server log; never include request bodies or keys.
-      console.error('[api] internal error:', (err as Error)?.message || err);
+      logEvent('error', 'api', err);
     }
     res.status(status).json(body);
   });

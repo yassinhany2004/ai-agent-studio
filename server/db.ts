@@ -29,6 +29,7 @@ import type {
 } from '../shared/types';
 import { DEFAULT_TOOL_PERMISSIONS } from '../shared/types';
 import { DEFAULT_TOKEN_BUDGET } from './config';
+import { PrivateStore } from './privateStore';
 
 const DEFAULT_PROJECT_ID = 'prj_default';
 const DAY_MS = 86_400_000;
@@ -92,6 +93,10 @@ export interface SessionRow {
   memory: string;
   compacted_count: number;
   permissions_override: string;
+  sub_agent?: number;
+  parent_session_id?: string | null;
+  /** 1 when this row describes a private chat (memory only). */
+  private?: number;
   created_at: number;
   updated_at: number;
 }
@@ -257,6 +262,11 @@ export interface AuthSessionRow {
 
 export class StudioDB {
   readonly sql: SqlDriver;
+  /**
+   * Private chats are held only in this process. Every session/message/event
+   * path below checks it first, so a private chat never reaches the store.
+   */
+  readonly privateSessions = new PrivateStore();
   readonly dataDir: string;
   readonly dialect: SqlDialect;
 
@@ -613,6 +623,7 @@ export class StudioDB {
       usage,
       messageCount: Number(count?.c || 0),
       isDefaultTitle: !row.title,
+      private: false,
     };
   }
 
@@ -626,10 +637,27 @@ export class StudioDB {
     modelId?: string | null;
     workspaceDir?: string;
     tokenBudget?: number;
+    /** Memory-only chat: no row, no messages, no events are written anywhere. */
+    private?: boolean;
   }): Promise<SessionPublic> {
+    let projectId = input.projectId || (await this.getDefaultProjectId(input.ownerId));
+    if (input.private) {
+      if (!(await this.getProject(projectId, input.ownerId))) projectId = await this.getDefaultProjectId(input.ownerId);
+      const privateRow = this.privateSessions.create({
+        ownerId: input.ownerId,
+        projectId,
+        title: input.title,
+        mode: input.mode,
+        personaId: input.personaId,
+        providerId: input.providerId,
+        modelId: input.modelId,
+        workspaceDir: path.resolve(input.workspaceDir || path.join(this.dataDir, 'workspaces', 'private')),
+        tokenBudget: input.tokenBudget,
+      });
+      return this.privateSessions.toPublic(privateRow);
+    }
     const id = uid('ses');
     const now = Date.now();
-    let projectId = input.projectId || (await this.getDefaultProjectId(input.ownerId));
     if (!(await this.getProject(projectId, input.ownerId))) projectId = await this.getDefaultProjectId(input.ownerId);
     let workspaceDir = input.workspaceDir || path.join(this.dataDir, 'workspaces', id);
     workspaceDir = path.resolve(workspaceDir);
@@ -657,6 +685,11 @@ export class StudioDB {
   }
 
   async getSessionRow(id: string, ownerId?: string | null): Promise<SessionRow | null> {
+    const privateRow = this.privateSessions.getRow(id);
+    if (privateRow) {
+      if (ownerId && privateRow.owner_id && privateRow.owner_id !== ownerId) return null;
+      return privateRow as unknown as SessionRow;
+    }
     const row = (ownerId
       ? await this.sql.prepare('SELECT * FROM sessions WHERE id = ? AND (owner_id = ? OR owner_id IS NULL)').get(id, ownerId)
       : await this.sql.prepare('SELECT * FROM sessions WHERE id = ?').get(id)) as unknown as SessionRow;
@@ -674,12 +707,22 @@ export class StudioDB {
   }
 
   async getSession(id: string, ownerId?: string | null): Promise<SessionPublic | null> {
+    const privateRow = this.privateSessions.getRow(id);
+    if (privateRow) return this.privateSessions.toPublic(privateRow);
     const row = await this.getSessionRow(id, ownerId);
     return row ? await this.buildSessionPublic(row) : null;
   }
 
   async listSessions(query?: string, ownerId?: string | null): Promise<SessionPublic[]> {
     const q = (query || '').trim();
+    if (q) {
+      const hits = this.privateSessions
+        .listRows(ownerId)
+        .filter((r) => (r.title || '').includes(q));
+      const list = await this.listSessions(undefined, ownerId);
+      const matched = list.filter((s) => s.title.includes(q) || this.privateSessions.has(s.id));
+      return [...hits.map((r) => this.privateSessions.toPublic(r)), ...matched.filter((s) => !this.privateSessions.has(s.id))];
+    }
     let rows: SessionRow[];
     if (q) {
       const like = `%${q.replace(/[%_]/g, '')}%`;
@@ -699,7 +742,9 @@ export class StudioDB {
             .all(ownerId)
         : await this.sql.prepare('SELECT * FROM sessions WHERE COALESCE(sub_agent, 0) = 0 ORDER BY updated_at DESC LIMIT 300').all()) as unknown as SessionRow[];
     }
-    return Promise.all(rows.map((r) => this.buildSessionPublic(r)));
+    const publicRows = await Promise.all(rows.map((r) => this.buildSessionPublic(r)));
+    const privateRows = this.privateSessions.listRows(ownerId).map((r) => this.privateSessions.toPublic(r));
+    return [...privateRows, ...publicRows].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 300);
   }
 
   async updateSessionRow(
@@ -720,6 +765,19 @@ export class StudioDB {
       updatedAt?: number;
     },
   ): Promise<SessionPublic | null> {
+    if (this.privateSessions.has(id)) {
+      const cur = this.privateSessions.getRow(id)!;
+      const updated = this.privateSessions.updateRow(id, {
+        title: patch.title ?? cur.title,
+        mode: patch.mode ?? cur.mode,
+        persona_id: patch.personaId ?? cur.persona_id,
+        provider_id: patch.providerId !== undefined ? patch.providerId : cur.provider_id,
+        model_id: patch.modelId !== undefined ? patch.modelId : cur.model_id,
+        token_budget: patch.tokenBudget ?? cur.token_budget,
+        updated_at: patch.updatedAt ?? Date.now(),
+      });
+      return updated ? this.privateSessions.toPublic(updated) : null;
+    }
     const cur = await this.getSessionRow(id);
     if (!cur) return null;
     await this.sql
@@ -747,10 +805,15 @@ export class StudioDB {
   }
 
   async touchSession(id: string, ts: number = Date.now()): Promise<void> {
+    if (this.privateSessions.has(id)) {
+      this.privateSessions.updateRow(id, { updated_at: ts });
+      return;
+    }
     await this.sql.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(ts, id);
   }
 
   async deleteSession(id: string): Promise<boolean> {
+    if (this.privateSessions.has(id)) return this.privateSessions.delete(id);
     const result = await this.sql.prepare('DELETE FROM sessions WHERE id = ?').run(id);
     return Number(result.changes) > 0;
   }
@@ -772,6 +835,7 @@ export class StudioDB {
     meta?: Record<string, any>;
     createdAt?: number;
   }): Promise<StoredMessage> {
+    if (this.privateSessions.has(input.sessionId)) return this.privateSessions.addMessage(input);
     const now = input.createdAt ?? Date.now();
     // RETURNING keeps the inserted row identical on SQLite and Postgres, where
     // there is no `lastInsertRowid`.
@@ -798,6 +862,7 @@ export class StudioDB {
   }
 
   async getMessages(sessionId: string): Promise<StoredMessage[]> {
+    if (this.privateSessions.has(sessionId)) return this.privateSessions.getMessages(sessionId);
     const rows = await this.sql.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY id ASC').all(sessionId) as any[];
     return rows.map(toStoredMessage);
   }
@@ -811,6 +876,7 @@ export class StudioDB {
   // -------------------------------------------------------------------------
 
   async addEvent(sessionId: string, type: LiveEventType, data: Record<string, any>, ts: number = Date.now()): Promise<LiveEvent> {
+    if (this.privateSessions.has(sessionId)) return this.privateSessions.addEvent(sessionId, type, data, ts);
     const maxRow = await this.sql.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE session_id = ?').get(sessionId) as any;
     const seq = Number(maxRow?.m || 0) + 1;
     await this.sql.prepare('INSERT INTO events (session_id, seq, type, data, ts) VALUES (?, ?, ?, ?, ?)').run(sessionId, seq, type, JSON.stringify(data), ts);
@@ -818,6 +884,7 @@ export class StudioDB {
   }
 
   async getEvents(sessionId: string, afterSeq = 0, limit = 5000): Promise<LiveEvent[]> {
+    if (this.privateSessions.has(sessionId)) return this.privateSessions.getEvents(sessionId, afterSeq, limit);
     const rows = await this.sql
       .prepare('SELECT session_id, seq, type, data, ts FROM events WHERE session_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?')
       .all(sessionId, afterSeq, limit) as any[];
@@ -831,6 +898,7 @@ export class StudioDB {
   }
 
   async getLatestEvents(sessionId: string, limit = 5000): Promise<LiveEvent[]> {
+    if (this.privateSessions.has(sessionId)) return this.privateSessions.getLatestEvents(sessionId, limit);
     const rows = await this.sql
       .prepare('SELECT session_id, seq, type, data, ts FROM events WHERE session_id = ? ORDER BY seq DESC LIMIT ?')
       .all(sessionId, limit) as any[];
@@ -844,6 +912,7 @@ export class StudioDB {
   }
 
   async deleteEvents(sessionId: string): Promise<void> {
+    if (this.privateSessions.has(sessionId)) return;
     await this.sql.prepare('DELETE FROM events WHERE session_id = ?').run(sessionId);
   }
 
@@ -865,7 +934,9 @@ export class StudioDB {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
-        input.sessionId || null,
+        // A private chat has no session row, so its spend is recorded against the
+        // account (session_id NULL) rather than a chat that does not exist.
+        input.sessionId && !this.privateSessions.has(input.sessionId) ? input.sessionId : null,
         input.providerId,
         input.modelId,
         input.purpose,

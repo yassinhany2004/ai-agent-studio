@@ -24,6 +24,8 @@ import { DeviceService } from './devices/service';
 import { AgentRunner } from './agent/runner';
 import { HttpError, badRequest, conflict, errorResponseBody, notFound } from './errors';
 import { setDeviceRunner } from './tools/deviceBridge';
+import { SupportService } from './support/service';
+import { SUPPORT_AMOUNTS_NOTE, SUPPORT_PURPOSE, visibleSupportMethods } from '../shared/support';
 import { seedOwnerPersona, seedPersonas, seedSkills } from './seed';
 import { resolveWorkspacePath, safeFileName, toRel } from './tools/fsSafe';
 import { assertPublicHttpUrl } from './tools/webTools';
@@ -202,6 +204,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });
   const devices = new DeviceService(db);
   setDeviceRunner(devices);
+  const support = new SupportService(db);
+  await support.migrate();
   await devices.migrate();
 
   // Defaults / seeds -----------------------------------------------------------
@@ -324,6 +328,18 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.sendFile(file);
   });
 
+  // Support page: public read so the page works for anyone with the link.
+  // Only methods the owner actually filled in are exposed, and the wall below
+  // is names only - no totals, no counts.
+  app.get('/api/support', ah(async (_req, res) => {
+    res.json({
+      methods: visibleSupportMethods(),
+      purpose: SUPPORT_PURPOSE,
+      amountsNote: SUPPORT_AMOUNTS_NOTE,
+      supporters: await support.list(),
+    });
+  }));
+
   // Everything below /api (except the public routes above) needs a signed-in
   // account, or the legacy access code while it is still configured.
   app.use('/api', auth.middleware());
@@ -339,6 +355,41 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.delete('/api/devices/:id', ah(async (req, res) => {
     const revoked = await devices.revoke(req.auth!.user!.id, req.params.id);
     if (!revoked) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    res.json({ ok: true });
+  }));
+
+  // Thank-you wall admin: the owner adds and hides names. There is deliberately
+  // no public write path, so nobody can post arbitrary text on the page.
+  function requireOwner(req: Request): void {
+    if (!req.auth?.user?.isOwner) throw new HttpError(403, 'FORBIDDEN', 'Only the owner can manage the support wall.', 'الصفحة دي للمالك بس.');
+  }
+
+  app.get('/api/support/admin', ah(async (req, res) => {
+    requireOwner(req);
+    res.json({ supporters: await support.list(true) });
+  }));
+
+  app.post('/api/support/supporters', ah(async (req, res) => {
+    requireOwner(req);
+    const name = String((req.body || {}).name || '').trim();
+    if (!name) throw badRequest('A donor name is required.', 'VALIDATION_ERROR');
+    if (name.length > 60) throw badRequest('Keep the name under 60 characters.', 'VALIDATION_ERROR');
+    const note = String((req.body || {}).note || '');
+    res.json({ supporter: await support.add(name, note) });
+  }));
+
+  app.patch('/api/support/supporters/:id', ah(async (req, res) => {
+    requireOwner(req);
+    const hidden = !!(req.body || {}).hidden;
+    const ok = await support.setHidden(req.params.id, hidden);
+    if (!ok) throw notFound('Supporter not found.', 'SUPPORTER_NOT_FOUND');
+    res.json({ ok: true });
+  }));
+
+  app.delete('/api/support/supporters/:id', ah(async (req, res) => {
+    requireOwner(req);
+    const ok = await support.remove(req.params.id);
+    if (!ok) throw notFound('Supporter not found.', 'SUPPORTER_NOT_FOUND');
     res.json({ ok: true });
   }));
 

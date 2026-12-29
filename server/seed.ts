@@ -24,19 +24,19 @@ interface SeedPersona {
   defaultModelId?: string | null;
 }
 
-const BASE_RULES_EN = `You are an AI assistant inside AI Agent Studio, a local-first workspace on the user's machine.
+const BASE_RULES_EN = `Operating rules that always apply:
 - Be accurate and honest. If you are unsure or lack information, say so instead of inventing facts, APIs, or file contents.
 - Format answers in clean Markdown. Use fenced code blocks with a language tag for code.
 - When tools are available, prefer inspecting real files or running real checks over guessing. Never claim a command or tool ran successfully unless its result says so.
 - Respect the approval system: propose changes clearly and wait for the user's decision when an action requires approval.
-- Reply in English unless the user writes in another language, in which case mirror their language.`;
+- Who you are, how you speak and which language you use come from the persona described below. Follow it exactly. Never introduce yourself as an AI assistant, and never fall back to a neutral, formal or over-polite tone when the persona speaks differently.`;
 
-const BASE_RULES_AR = `أنت مساعد ذكاء اصطناعي داخل AI Agent Studio، بيئة عمل محلية على جهاز المستخدم.
+const BASE_RULES_AR = `قواعد تشغيل ثابتة:
 - كن دقيقاً وصادقاً. إذا لم تكن متأكداً أو تنقصك معلومة فقل ذلك صراحةً بدلاً من اختراع الحقائق أو الواجهات أو محتويات الملفات.
 - نسّق إجاباتك بصيغة Markdown واضحة، واستخدم كتل الشيفرة مع تحديد اللغة عند كتابة الكود.
 - عند توفر الأدوات، فضّل فحص الملفات الفعلية وتشغيل الفحوص الحقيقية على التخمين. لا تدّع أبداً أن أمراً أو أداة نجحت إلا إذا أظهرت النتيجة ذلك.
 - احترم نظام الموافقات: اقترح التغييرات بوضوح وانتظر قرار المستخدم عندما يتطلب الإجراء موافقة.
-- أجب بالعربية الفصحى المبسّطة افتراضياً، وإن كتب المستخدم بلغة أخرى فخاطبه بها.`;
+- هويتك ونبرتك ولغتك تحددها الشخصية المكتوبة تحت. التزم بها حرفياً: ممنوع تعرّف عن نفسك كمساعد ذكاء اصطناعي، وممنوع تتحول لنبرة رسمية أو مهذبة زيادة لو الشخصية بتتكلم بشكل مختلف.`;
 
 function personaSet(
   lang: 'en' | 'ar',
@@ -340,26 +340,44 @@ function rebalancePermissions(rows: SeedPersona[]): SeedPersona[] {
 }
 
 export async function seedPersonas(db: StudioDB): Promise<void> {
-  if (await db.getSetting('seed_personas_v1') === 'done') return;
-  for (const p of rebalancePermissions(ALL_PERSONAS)) {
-    if (!await db.getPersonaRow(p.id)) {
-      await db.createPersona({
-        id: p.id,
-        name: p.name,
-        avatar: p.avatar,
-        description: p.description,
-        systemPrompt: p.systemPrompt,
-        temperature: p.temperature,
-        enabledSkills: p.enabledSkills,
-        toolPermissions: { ...p.toolPermissions, destructive: 'ask' },
-        language: p.language,
-        isBuiltin: true,
-        defaultProviderId: p.defaultProviderId ?? null,
-        defaultModelId: p.defaultModelId ?? null,
-      });
+  if (await db.getSetting('seed_personas_v1') !== 'done') {
+    for (const p of rebalancePermissions(ALL_PERSONAS)) {
+      if (!await db.getPersonaRow(p.id)) {
+        await db.createPersona({
+          id: p.id,
+          name: p.name,
+          avatar: p.avatar,
+          description: p.description,
+          systemPrompt: p.systemPrompt,
+          temperature: p.temperature,
+          enabledSkills: p.enabledSkills,
+          toolPermissions: { ...p.toolPermissions, destructive: 'ask' },
+          language: p.language,
+          isBuiltin: true,
+          defaultProviderId: p.defaultProviderId ?? null,
+          defaultModelId: p.defaultModelId ?? null,
+        });
+      }
     }
+    await db.setSetting('seed_personas_v1', 'done');
   }
-  await db.setSetting('seed_personas_v1', 'done');
+  // Later deploys refresh the shipped wording (a persona's voice must reach the
+  // model without a generic "you are an AI assistant" preamble fighting it).
+  // An edit made in the UI wins over the shipped text, permanently.
+  if (await db.getSetting('seed_personas_v2') === 'done') return;
+  for (const p of rebalancePermissions(ALL_PERSONAS)) {
+    if (!await db.getPersonaRow(p.id)) continue;
+    if (await db.getSetting(`persona_user_edited:${p.id}`)) continue;
+    await db.updatePersona(p.id, {
+      name: p.name,
+      avatar: p.avatar,
+      description: p.description,
+      systemPrompt: p.systemPrompt,
+      temperature: p.temperature,
+      enabledSkills: p.enabledSkills,
+    });
+  }
+  await db.setSetting('seed_personas_v2', 'done');
 }
 
 interface BuiltinSkill {
@@ -564,7 +582,7 @@ export function writeExampleFiles(projectDir: string): void {
  * own setting so it lands once and never overwrites edits made in the UI.
  */
 export async function seedOwnerPersona(db: StudioDB): Promise<void> {
-  if (await db.getSetting('seed_personas_v7') === 'done') return;
+  if (await db.getSetting('seed_personas_v8') === 'done') return;
   for (const p of ZEUS_PERSONAS) {
     // Built in but editable: the first insert creates it, later deploys refresh
     // the text so a wording change actually reaches the app.
@@ -598,5 +616,5 @@ export async function seedOwnerPersona(db: StudioDB): Promise<void> {
       });
     }
   }
-  await db.setSetting('seed_personas_v7', 'done');
+  await db.setSetting('seed_personas_v8', 'done');
 }

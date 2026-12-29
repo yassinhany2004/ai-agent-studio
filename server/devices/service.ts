@@ -24,7 +24,10 @@ export const DEVICES_SCHEMA = `
     created_at BIGINT NOT NULL,
     last_seen_at BIGINT,
     revoked_at BIGINT,
-    input_enabled INTEGER NOT NULL DEFAULT 0
+    input_enabled INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'computer',
+    target TEXT NOT NULL DEFAULT '',
+    parent_id TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS device_jobs (
     id TEXT PRIMARY KEY,
@@ -53,6 +56,9 @@ export interface DeviceRow {
   last_seen_at: number | null;
   revoked_at: number | null;
   input_enabled?: number;
+  kind?: string;
+  target?: string;
+  parent_id?: string;
 }
 
 export interface DevicePublic {
@@ -62,6 +68,11 @@ export interface DevicePublic {
   online: boolean;
   /** Local input control switch: off until the user turns it on. */
   inputEnabled: boolean;
+  /** 'computer' (the worker itself) or 'phone' (an Android device behind it). */
+  kind: 'computer' | 'phone';
+  /** adb serial for a phone, empty for the computer. */
+  target: string;
+  parentId: string;
   createdAt: number;
   lastSeenAt: number | null;
 }
@@ -74,7 +85,16 @@ export type DeviceJobKind =
   | 'screen_shot'
   | 'mouse'
   | 'keys'
-  | 'windows';
+  | 'windows'
+  | 'phone_shot'
+  | 'phone_tap'
+  | 'phone_swipe'
+  | 'phone_type'
+  | 'phone_keys'
+  | 'phone_apps'
+  | 'phone_pair'
+  | 'phone_connect'
+  | 'phone_info';
 
 export interface DeviceJobResult {
   ok: boolean;
@@ -110,7 +130,14 @@ export class DeviceService {
   constructor(private readonly db: any) {}
 
   async migrate(): Promise<void> {
-    await this.db.sql.prepare('ALTER TABLE devices ADD COLUMN IF NOT EXISTS input_enabled INTEGER NOT NULL DEFAULT 0').run().catch(() => undefined);
+    for (const ddl of [
+      'ALTER TABLE devices ADD COLUMN IF NOT EXISTS input_enabled INTEGER NOT NULL DEFAULT 0',
+      "ALTER TABLE devices ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'computer'",
+      "ALTER TABLE devices ADD COLUMN IF NOT EXISTS target TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE devices ADD COLUMN IF NOT EXISTS parent_id TEXT NOT NULL DEFAULT ''",
+    ]) {
+      await this.db.sql.prepare(ddl).run().catch(() => undefined);
+    }
     await this.db.sql.exec(DEVICES_SCHEMA);
     try {
       await this.db.sql.exec('ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_id TEXT');
@@ -159,6 +186,9 @@ export class DeviceService {
       platform: r.platform,
       online: this.streams.has(r.id),
       inputEnabled: !!r.input_enabled,
+      kind: (r.kind === 'phone' ? 'phone' : 'computer') as 'computer' | 'phone',
+      target: r.target || '',
+      parentId: r.parent_id || '',
       createdAt: r.created_at,
       lastSeenAt: r.last_seen_at,
     }));
@@ -194,6 +224,61 @@ export class DeviceService {
     if (!token) return null;
     const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL').get(hashToken(token))) as DeviceRow | undefined;
     return row || null;
+  }
+
+  /** True when this device row belongs to the account (used by the phone routes). */
+  async owns(ownerId: string, deviceId: string): Promise<boolean> {
+    const row = (await this.db.sql.prepare('SELECT owner_id FROM devices WHERE id = ? AND revoked_at IS NULL').get(deviceId)) as { owner_id: string } | undefined;
+    return !!row && row.owner_id === ownerId;
+  }
+
+  async get(id: string): Promise<DevicePublic | null> {
+    const r = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ?').get(id)) as DeviceRow | undefined;
+    if (!r) return null;
+    return {
+      id: r.id,
+      name: r.name,
+      platform: r.platform,
+      online: this.streams.has(r.kind === 'phone' && r.parent_id ? r.parent_id : r.id),
+      inputEnabled: !!r.input_enabled,
+      kind: (r.kind === 'phone' ? 'phone' : 'computer') as 'computer' | 'phone',
+      target: r.target || '',
+      parentId: r.parent_id || '',
+      createdAt: r.created_at,
+      lastSeenAt: r.last_seen_at,
+    };
+  }
+
+  /** A phone the worker connected over adb becomes its own device row. */
+  async registerPhone(input: { parentId: string; ownerId: string; name: string; serial: string }): Promise<DevicePublic> {
+    const existing = (await this.db.sql
+      .prepare("SELECT * FROM devices WHERE parent_id = ? AND kind = 'phone' AND target = ? AND revoked_at IS NULL")
+      .get(input.parentId, input.serial)) as DeviceRow | undefined;
+    if (existing) {
+      await this.db.sql.prepare('UPDATE devices SET name = ?, last_seen_at = ? WHERE id = ?').run(input.name || existing.name, Date.now(), existing.id);
+    } else {
+      const id = uid('dev');
+      await this.db.sql
+        .prepare(
+          "INSERT INTO devices (id, owner_id, name, platform, token_hash, created_at, last_seen_at, input_enabled, kind, target, parent_id) VALUES (?, ?, ?, 'android', '', ?, ?, 0, 'phone', ?, ?)",
+        )
+        .run(id, input.ownerId, input.name || 'Android phone', Date.now(), Date.now(), input.serial, input.parentId);
+    }
+    const row = (await this.db.sql
+      .prepare("SELECT * FROM devices WHERE parent_id = ? AND kind = 'phone' AND target = ? AND revoked_at IS NULL")
+      .get(input.parentId, input.serial)) as DeviceRow;
+    return {
+      id: row.id,
+      name: row.name,
+      platform: row.platform,
+      online: this.streams.has(row.parent_id || ''),
+      inputEnabled: !!row.input_enabled,
+      kind: 'phone',
+      target: row.target || '',
+      parentId: row.parent_id || '',
+      createdAt: row.created_at,
+      lastSeenAt: row.last_seen_at,
+    };
   }
 
   async setInputEnabled(ownerId: string, deviceId: string, on: boolean): Promise<boolean> {
@@ -276,12 +361,16 @@ export class DeviceService {
     payload: Record<string, unknown>,
     opts: { sessionId?: string; callId?: string; timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<DeviceJobResult> {
-    const stream = this.streams.get(deviceId);
-    if (!stream) return { ok: false, output: 'The paired device is not connected. Start the worker on that machine.', error: 'DEVICE_OFFLINE' };
+    const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId)) as DeviceRow | undefined;
+    // A phone is driven through the computer that runs the worker, so its jobs
+    // travel on the parent's stream.
+    const streamId = row?.kind === 'phone' && row.parent_id ? row.parent_id : deviceId;
+    const stream = this.streams.get(streamId);
+    if (!stream) return { ok: false, output: row?.kind === 'phone' ? 'The computer that owns this phone is not connected. Start the worker there.' : 'The paired device is not connected. Start the worker on that machine.', error: 'DEVICE_OFFLINE' };
     const jobId = uid('job');
     await this.db.sql
       .prepare('INSERT INTO device_jobs (id, device_id, session_id, call_id, kind, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(jobId, deviceId, opts.sessionId || '', opts.callId || '', kind, JSON.stringify(payload), 'sent', Date.now());
+      .run(jobId, deviceId, opts.sessionId || '', opts.callId || '', kind, JSON.stringify({ ...payload, __serial: row?.target || '' }), 'sent', Date.now());
 
     const timeoutMs = Math.max(1_000, Math.min(180_000, opts.timeoutMs ?? 60_000));
     const result = await new Promise<DeviceJobResult>((resolve) => {

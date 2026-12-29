@@ -46,6 +46,27 @@ html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-r
   background-attachment: fixed;
 }
 
+/* The shell paints an opaque plate (sukoon-theme sets .app-main to --bg with
+   !important). With art on, the shell has to let it through; the sidebar, the
+   chat header and the composer keep their own plates on top. */
+html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-rooftop'], [data-backdrop='calm-room'], [data-backdrop='day-sky']) .app-main,
+html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-rooftop'], [data-backdrop='calm-room'], [data-backdrop='day-sky']) .app-content,
+html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-rooftop'], [data-backdrop='calm-room'], [data-backdrop='day-sky']) .app-view,
+html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-rooftop'], [data-backdrop='calm-room'], [data-backdrop='day-sky']) .chat-page,
+html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-rooftop'], [data-backdrop='calm-room'], [data-backdrop='day-sky']) .chat-scroll,
+html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-rooftop'], [data-backdrop='calm-room'], [data-backdrop='day-sky']) .page {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+/* The composer dock keeps a plate, but translucent, so the art continues to
+   the bottom edge instead of stopping at a hard band. */
+html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-rooftop'], [data-backdrop='calm-room'], [data-backdrop='day-sky']) .composer-wrap {
+  background: rgba(9 13 11 / 0.62);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
 /* The existing body::before gradient layer becomes the scrim, so there is no
    extra element and no extra paint layer. */
 html[data-theme='dark']:is([data-backdrop='neon-street'], [data-backdrop='dusk-rooftop'], [data-backdrop='calm-room'], [data-backdrop='day-sky']) body::before {

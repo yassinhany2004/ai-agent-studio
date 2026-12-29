@@ -650,6 +650,14 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       utilityProviderId = utilPid;
       utilityModelId = utilMid;
     }
+    const defPid = await scope.get('default_provider_id');
+    const defMid = await scope.get('default_model_id');
+    let defaultProviderId: string | null = null;
+    let defaultModelId: string | null = null;
+    if (defPid && defMid && await db.getProviderRow(defPid) && await db.getModelByProviderModel(defPid, defMid)) {
+      defaultProviderId = defPid;
+      defaultModelId = defMid;
+    }
     const enc = await scope.get('web_search_key_enc');
     const cache = await db.getCacheStats();
     // Tool detection launches JVM-based tools (jadx/apktool/keytool) and can
@@ -662,6 +670,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       autoApproveTools: (await scope.get('auto_approve_tools')) === 'true',
       utilityProviderId,
       utilityModelId,
+      defaultProviderId,
+      defaultModelId,
       hasWebSearchKey: !!enc,
       webSearchKeyHint: (await scope.get('web_search_key_hint')) || '',
       cacheEnabled: cache.enabled,
@@ -1741,10 +1751,26 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
           throw badRequest('The selected model is not configured for that provider.', 'MODEL_NOT_FOUND');
         }
       } else {
-        const def = await resolveDefaultModelForPersona(persona);
-        if (def) {
-          providerId = def.providerId;
-          modelId = def.modelId;
+        // The account's primary provider comes first: one setting decides what
+        // a new chat starts on, ahead of any persona default.
+        const primaryScope = settingsScope(req);
+        const primaryPid = await primaryScope.get('default_provider_id');
+        const primaryMid = await primaryScope.get('default_model_id');
+        if (primaryPid && primaryMid) {
+          try {
+            const r = await providers.resolveModelForRun(primaryPid, primaryMid);
+            providerId = r.provider.id;
+            modelId = r.model.model_id;
+          } catch {
+            /* the saved primary provider is gone; fall back below */
+          }
+        }
+        if (!providerId) {
+          const def = await resolveDefaultModelForPersona(persona);
+          if (def) {
+            providerId = def.providerId;
+            modelId = def.modelId;
+          }
         }
       }
       let workspaceDir: string | undefined;
@@ -2590,6 +2616,25 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
           await scope.set('utility_model_id', null);
         } else {
           throw badRequest('Select both a utility provider and a utility model, or clear both.', 'VALIDATION_ERROR');
+        }
+      }
+      if ('defaultProviderId' in body || 'defaultModelId' in body) {
+        const curPid = await scope.get('default_provider_id');
+        const curMid = await scope.get('default_model_id');
+        const nextPid = 'defaultProviderId' in body ? (body.defaultProviderId ? String(body.defaultProviderId) : null) : curPid;
+        const nextMid = 'defaultModelId' in body ? (body.defaultModelId ? String(body.defaultModelId) : null) : curMid;
+        if (!nextPid && !nextMid) {
+          await scope.set('default_provider_id', null);
+          await scope.set('default_model_id', null);
+        } else if (nextPid && nextMid) {
+          if (!await db.getProviderRow(nextPid)) throw badRequest('Primary provider not found.', 'PROVIDER_NOT_FOUND');
+          if (!await db.getModelByProviderModel(nextPid, nextMid)) {
+            throw badRequest('The primary model is not configured for the selected provider.', 'DEFAULT_MODEL_NOT_FOUND');
+          }
+          await scope.set('default_provider_id', nextPid);
+          await scope.set('default_model_id', nextMid);
+        } else {
+          throw badRequest('Select both a primary provider and a primary model, or clear both.', 'VALIDATION_ERROR');
         }
       }
       res.json(await getSettingsPublic(req));

@@ -520,9 +520,9 @@ body::after,
 }
 .schedule-pop {
   min-width: 300px; max-width: 380px;
-  /* Anchor to the button's inline-end so the popover opens into the chat column
-     instead of sliding under the live panel on the right. */
-  inset-inline-start: auto; inset-inline-end: 0;
+  /* Pin the popover's right edge to the clock button so it opens leftwards into
+     the chat column instead of sliding under the live panel on the right. */
+  left: auto; right: 0; top: calc(100% + 6px);
   z-index: 40;
 }
 .schedule-row {

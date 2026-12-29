@@ -13,6 +13,8 @@ export interface ToolRuntime {
   ownerId?: string | null;
   callId: string;
   workspaceDir: string;
+  /** When set, terminal/file tools run on this paired local device instead. */
+  deviceId?: string | null;
   dataDir: string;
   signal: AbortSignal;
   /** Emits events on the session live bus (persisted). */

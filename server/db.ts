@@ -1320,6 +1320,34 @@ export class StudioDB {
     return Number(result.changes) > 0;
   }
 
+  // ---- Free-tier daily counters -------------------------------------------
+  // One row per account per UTC day. `local` stands for a single-user install
+  // running on the legacy access code, where there is no account to count.
+
+  async getFreeTierUsed(userId: string, day: string): Promise<number> {
+    const row = (await this.sql
+      .prepare('SELECT used FROM free_tier_usage WHERE user_id = ? AND day = ?')
+      .get(userId, day)) as { used?: number } | null;
+    return Number(row?.used || 0);
+  }
+
+  async addFreeTierReply(userId: string, day: string): Promise<void> {
+    await this.sql
+      .prepare(
+        `INSERT INTO free_tier_usage (user_id, day, used) VALUES (?, ?, 1)
+         ON CONFLICT(user_id, day) DO UPDATE SET used = free_tier_usage.used + 1`,
+      )
+      .run(userId, day);
+  }
+
+  /** Replies the whole server has spent on the free endpoint for one UTC day. */
+  async getFreeTierDayTotal(day: string): Promise<number> {
+    const row = (await this.sql
+      .prepare('SELECT COALESCE(SUM(used), 0) AS total FROM free_tier_usage WHERE day = ?')
+      .get(day)) as { total?: number } | null;
+    return Number(row?.total || 0);
+  }
+
   async getUserSetting(userId: string, key: string): Promise<string | null> {
     const row = (await this.sql.prepare('SELECT value FROM user_settings WHERE user_id = ? AND key = ?').get(userId, key)) as any;
     return row ? String(row.value) : null;

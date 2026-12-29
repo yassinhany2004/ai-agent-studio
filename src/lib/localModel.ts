@@ -78,10 +78,9 @@ export function localModelSupported(): boolean {
 
 async function loadWebllm(): Promise<any> {
   if (webllmModule) return webllmModule;
-  // Loaded on demand from a CDN so the studio bundle stays small and anyone who
-  // never touches the local model never pays for it.
-  const url = 'https://esm.run/@mlc-ai/web-llm';
-  webllmModule = await import(/* @vite-ignore */ url);
+  // Bundled and code-split: the engine and its worker load from our own origin
+  // on first use, so a CDN is never on the critical path of "works offline".
+  webllmModule = await import('@mlc-ai/web-llm');
   return webllmModule;
 }
 

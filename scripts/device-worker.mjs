@@ -11,7 +11,7 @@
  * No config file. The pairing token is written to ~/.aias-device.json (0600).
  */
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { homedir, hostname, platform } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -95,6 +95,190 @@ function runTerminal(command, timeoutMs) {
 }
 
 const ACTIVE = new Set();
+
+/**
+ * Local input control.
+ *
+ * Everything that moves the mouse or types is refused while PANIC is set, and
+ * PANIC can be thrown by the studio (a "panic" event on the stream) or right
+ * here in this terminal (type "stop" and Enter, or press Ctrl+C). Nothing is
+ * ever held down across a panic: a drag in progress gets its button released.
+ */
+let PANIC = false;
+let INPUT_OFF_REASON = '';
+
+function refuseInput(what) {
+  if (!PANIC) return null;
+  return { ok: false, output: `Input is stopped on this device${INPUT_OFF_REASON ? ` (${INPUT_OFF_REASON})` : ''}. Turn it back on from Settings → Devices in the studio, or restart the worker.`, error: 'INPUT_STOPPED', exitCode: null };
+}
+
+function panic(reason) {
+  PANIC = true;
+  INPUT_OFF_REASON = reason || 'stopped';
+  // Release anything a drag may have left pressed.
+  try {
+    if (process.platform === 'win32') {
+      spawn('powershell', ['-NoProfile', '-Command', 'Add-Type -MemberDefinition "[DllImport(\"user32.dll\")]public static extern void mouse_event(int f,int x,int y,int d,int e);" -Name M -Namespace W; [W.M]::mouse_event(4,0,0,0,0)'], { stdio: 'ignore' });
+    } else {
+      spawn('xdotool', ['mouseup', '1'], { stdio: 'ignore' });
+      spawn('xdotool', ['mouseup', '3'], { stdio: 'ignore' });
+    }
+  } catch {
+    /* nothing was held */
+  }
+  console.log(`\n[STOP] Local input disabled (${INPUT_OFF_REASON}). The agent can still read the screen and run terminal commands.`);
+}
+
+function run(cmd, args, timeoutMs = 15_000) {
+  return new Promise((resolvePromise) => {
+    let out = '';
+    let err = '';
+    const child = spawn(cmd, args, { windowsHide: true });
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* gone */ }
+      resolvePromise({ code: -1, out, err: `${err}\n[timed out after ${Math.round(timeoutMs / 1000)}s]` });
+    }, timeoutMs);
+    child.stdout.on('data', (c) => { out += c.toString(); });
+    child.stderr.on('data', (c) => { err += c.toString(); });
+    child.on('error', (e) => { clearTimeout(timer); resolvePromise({ code: -1, out, err: String(e?.message || e) }); });
+    child.on('close', (code) => { clearTimeout(timer); resolvePromise({ code, out, err }); });
+  });
+}
+
+function ps(script, timeoutMs = 20_000) {
+  return run('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], timeoutMs);
+}
+
+const WIN_MOUSE = `Add-Type -MemberDefinition '[DllImport("user32.dll")]public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")]public static extern void mouse_event(int dwFlags,int dx,int dy,int dwData,int dwExtraInfo);' -Name U -Namespace W;`;
+
+async function captureScreen() {
+  if (process.platform === 'win32') {
+    const file = join(process.env.TEMP || '.', `aias-shot-${Date.now()}.png`);
+    const res = await ps(`${WIN_MOUSE}
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing;
+$b = [System.Windows.Forms.SystemInformation]::VirtualScreen;
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height;
+$g = [System.Drawing.Graphics]::FromImage($bmp);
+$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size);
+$bmp.Save('${file.replace(/\\/g, '/')}', [System.Drawing.Imaging.ImageFormat]::Png);
+Write-Output "$($b.Width)x$($b.Height)"`, 25_000);
+    if (res.code !== 0) return { ok: false, output: `Could not capture the screen: ${res.err || res.out}`, exitCode: res.code };
+    const bytes = readFileSync(file);
+    try { unlinkSync(file); } catch { /* temp */ }
+    return { ok: true, output: `Screenshot ${res.out.trim()}`, image: bytes.toString('base64'), exitCode: 0 };
+  }
+  // Linux / macOS: ImageMagick's import for the root window, then scrot as backup.
+  const file = `/tmp/aias-shot-${Date.now()}.png`;
+  let res = await run('import', ['-window', 'root', file]);
+  if (res.code !== 0 || !existsSync(file)) res = await run('scrot', ['-o', file]);
+  if (!existsSync(file)) {
+    return { ok: false, output: `Could not capture the screen. Is a display available (DISPLAY=${process.env.DISPLAY || 'unset'})? ${res.err || res.out}`, exitCode: 1 };
+  }
+  const bytes = readFileSync(file);
+  try { unlinkSync(file); } catch { /* temp */ }
+  return { ok: true, output: `Screenshot ${Math.round(bytes.length / 1024)} KB`, image: bytes.toString('base64'), exitCode: 0 };
+}
+
+async function mouseAction(payload) {
+  const stopped = refuseInput('mouse');
+  if (stopped) return stopped;
+  const x = Math.round(Number(payload.x) || 0);
+  const y = Math.round(Number(payload.y) || 0);
+  const action = String(payload.action || 'click');
+  if (process.platform === 'win32') {
+    const flags = { leftdown: '0x0002', leftup: '0x0004', rightdown: '0x0008', rightup: '0x0010', wheel: '0x0800' };
+    let script = `${WIN_MOUSE} [W.U]::SetCursorPos(${x}, ${y}); Start-Sleep -Milliseconds 60;`;
+    if (action === 'move') script += ' Write-Output "moved";';
+    else if (action === 'click') script += ` [W.U]::mouse_event(${flags.leftdown},0,0,0,0); [W.U]::mouse_event(${flags.leftup},0,0,0,0); Write-Output "clicked";`;
+    else if (action === 'double') script += ` [W.U]::mouse_event(${flags.leftdown},0,0,0,0); [W.U]::mouse_event(${flags.leftup},0,0,0,0); Start-Sleep -Milliseconds 90; [W.U]::mouse_event(${flags.leftdown},0,0,0,0); [W.U]::mouse_event(${flags.leftup},0,0,0,0); Write-Output "double-clicked";`;
+    else if (action === 'right') script += ` [W.U]::mouse_event(${flags.rightdown},0,0,0,0); [W.U]::mouse_event(${flags.rightup},0,0,0,0); Write-Output "right-clicked";`;
+    else if (action === 'scroll') script += ` [W.U]::mouse_event(${flags.wheel},0,0,${-Math.round(Number(payload.amount) || 3) * 120},0); Write-Output "scrolled";`;
+    else if (action === 'drag') {
+      const tx = Math.round(Number(payload.toX) || x);
+      const ty = Math.round(Number(payload.toY) || y);
+      script += ` [W.U]::mouse_event(${flags.leftdown},0,0,0,0); Start-Sleep -Milliseconds 120; [W.U]::SetCursorPos(${tx}, ${ty}); Start-Sleep -Milliseconds 120; [W.U]::mouse_event(${flags.leftup},0,0,0,0); Write-Output "dragged";`;
+    } else return { ok: false, output: `Unknown mouse action "${action}".`, exitCode: 1 };
+    const res = await ps(script, 20_000);
+    return { ok: res.code === 0, output: res.code === 0 ? `${res.out.trim() || action} at ${x},${y}` : `Mouse action failed: ${res.err || res.out}`, exitCode: res.code };
+  }
+  const xd = (args) => run('xdotool', args, 12_000);
+  let res;
+  if (action === 'move') res = await xd(['mousemove', String(x), String(y)]);
+  else if (action === 'click') res = await xd(['mousemove', String(x), String(y), 'click', '1']);
+  else if (action === 'double') res = await xd(['mousemove', String(x), String(y), 'click', '--repeat', '2', '--delay', '90', '1']);
+  else if (action === 'right') res = await xd(['mousemove', String(x), String(y), 'click', '3']);
+  else if (action === 'scroll') {
+    const amount = Math.round(Number(payload.amount) || 3);
+    const button = amount < 0 ? '4' : '5';
+    const times = Math.max(1, Math.abs(amount));
+    res = await xd(['mousemove', String(x), String(y), 'click', '--repeat', String(times), '--delay', '40', button]);
+  } else if (action === 'drag') {
+    const tx = Math.round(Number(payload.toX) || x);
+    const ty = Math.round(Number(payload.toY) || y);
+    res = await xd(['mousemove', String(x), String(y), 'mousedown', '1', 'mousemove', String(tx), String(ty), 'mouseup', '1']);
+  } else return { ok: false, output: `Unknown mouse action "${action}".`, exitCode: 1 };
+  return { ok: res.code === 0, output: res.code === 0 ? `${action} at ${x},${y}` : `Mouse action failed: ${res.err || res.out}. Is xdotool installed and DISPLAY set?`, exitCode: res.code };
+}
+
+async function keyAction(payload) {
+  const stopped = refuseInput('keys');
+  if (stopped) return stopped;
+  const text = typeof payload.text === 'string' ? payload.text : '';
+  const combo = typeof payload.combo === 'string' ? payload.combo.trim() : '';
+  if (!text && !combo) return { ok: false, output: 'Give either text to type or a key combo to press.', exitCode: 1 };
+  if (process.platform === 'win32') {
+    const escape = (t) => t.replace(/[+^%~(){}[\]]/g, (m) => `{${m}}`);
+    const keys = combo ? combo.split('+').map((k) => (k.length === 1 ? k : `{${k.toUpperCase()}}`)).join('') : '';
+    const script = `Add-Type -AssemblyName System.Windows.Forms; ${text ? `[System.Windows.Forms.SendKeys]::SendWait('${escape(text).replace(/'/g, "''")}');` : ''} ${keys ? `[System.Windows.Forms.SendKeys]::SendWait('${keys}');` : ''} Write-Output "sent"`;
+    const res = await ps(script, 20_000);
+    return { ok: res.code === 0, output: res.code === 0 ? `Sent ${text ? `text (${text.length} chars)` : ''}${combo ? ` ${combo}` : ''}`.trim() : `Keys failed: ${res.err || res.out}`, exitCode: res.code };
+  }
+  let res;
+  if (text) res = await run('xdotool', ['type', '--delay', '25', '--', text], 30_000);
+  if (combo && (!res || res.code === 0)) {
+    const mapped = combo.replace(/\+/g, '+');
+    res = await run('xdotool', ['key', '--clearmodifiers', mapped], 15_000);
+  }
+  return { ok: !!res && res.code === 0, output: res && res.code === 0 ? `Sent ${text ? `text (${text.length} chars)` : ''}${combo ? ` ${combo}` : ''}`.trim() : `Keys failed: ${res ? res.err || res.out : 'no display'}. Is xdotool installed and DISPLAY set?`, exitCode: res ? res.code : 1 };
+}
+
+async function windowAction(payload) {
+  const action = String(payload.action || 'list');
+  if (process.platform === 'win32') {
+    const script = `Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object -First 40 Id,ProcessName,MainWindowTitle | ConvertTo-Json -Compress`;
+    const res = await ps(script, 20_000);
+    if (res.code !== 0) return { ok: false, output: `Could not list windows: ${res.err || res.out}`, exitCode: res.code };
+    let list = [];
+    try { list = JSON.parse(res.out.trim() || '[]'); } catch { list = []; }
+    if (!Array.isArray(list)) list = [list];
+    const titles = list.map((w) => `${w.Id}\t${w.ProcessName}\t${w.MainWindowTitle}`);
+    if (action === 'focus') {
+      const want = String(payload.name || '').toLowerCase();
+      const hit = list.find((w) => String(w.MainWindowTitle || '').toLowerCase().includes(want));
+      if (!hit) return { ok: false, output: `No window matching "${payload.name}". Open windows:\n${titles.join('\n')}`, exitCode: 1 };
+      const focus = await ps(`Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate(${hit.Id}) | Out-Null; Write-Output "focused"`, 15_000);
+      return { ok: focus.code === 0, output: focus.code === 0 ? `Focused ${hit.MainWindowTitle}` : `Could not focus: ${focus.err || focus.out}`, exitCode: focus.code };
+    }
+    return { ok: true, output: titles.length ? titles.join('\n') : 'No visible windows.', exitCode: 0 };
+  }
+  const res = await run('wmctrl', ['-l'], 12_000);
+  if (res.code !== 0) return { ok: false, output: `Could not list windows: ${res.err || res.out}. Is wmctrl installed and a window manager running?`, exitCode: res.code };
+  const rows = res.out.trim().split('\n').filter(Boolean).map((line) => {
+    const parts = line.split(/\s+/);
+    const id = parts[0];
+    const title = line.replace(/^\S+\s+\S+\s+\S+\s+/, '');
+    return { id, title };
+  });
+  if (action === 'focus') {
+    const want = String(payload.name || '').toLowerCase();
+    const hit = rows.find((w) => w.title.toLowerCase().includes(want));
+    if (!hit) return { ok: false, output: `No window matching "${payload.name}". Open windows:\n${rows.map((w) => w.title).join('\n')}`, exitCode: 1 };
+    const focus = await run('wmctrl', ['-a', hit.title], 12_000);
+    return { ok: focus.code === 0, output: focus.code === 0 ? `Focused ${hit.title}` : `Could not focus: ${focus.err || focus.out}`, exitCode: focus.code };
+  }
+  return { ok: true, output: rows.length ? rows.map((w) => `${w.id}\t${w.title}`).join('\n') : 'No windows open.', exitCode: 0 };
+}
+
 const CANCELLED = new Set();
 
 function handleJob(job) {
@@ -124,6 +308,10 @@ function handleJob(job) {
       return { ok: false, output: String(err?.message || err), exitCode: null };
     }
   }
+  if (kind === 'screen_shot') return captureScreen();
+  if (kind === 'mouse') return mouseAction(payload || {});
+  if (kind === 'keys') return keyAction(payload || {});
+  if (kind === 'windows') return windowAction(payload || {});
   if (kind === 'file_list') {
     const p = resolve(String(payload.path || '.'));
     try {
@@ -163,6 +351,10 @@ async function connect(token) {
         console.log(`Connected to ${server}. Waiting for jobs…`);
         continue;
       }
+      if (event === 'panic') {
+        panic('stopped from the studio');
+        continue;
+      }
       if (event === 'revoked') {
         const err = new Error('revoked');
         err.revoked = true;
@@ -194,7 +386,19 @@ async function connect(token) {
   }
 }
 
+function watchKeyboardStop() {
+  if (!process.stdin.isTTY) return;
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk) => {
+    if (/^\s*(stop|s)\s*$/i.test(String(chunk))) panic('stopped from the worker terminal');
+  });
+  process.on('SIGINT', () => {
+    panic('Ctrl+C in the worker terminal');
+  });
+}
+
 async function main() {
+  watchKeyboardStop();
   const state = loadState();
   let token = state?.token;
   if (!token) {

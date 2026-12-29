@@ -23,7 +23,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="1.0.0"
+VERSION="1.2.0"
 PKG="com.aiagentstudio.app"
 DEPS_DIR="${AIAS_APK_DEPS:-/tmp/android-deps}"
 FRAMEWORK_RES="${AIAS_FRAMEWORK_RES:-/usr/share/android-framework-res/framework-res.apk}"
@@ -144,7 +144,7 @@ aapt2 link -o "$STAGE/base.apk" \
   "$STAGE/res.zip" \
   --min-sdk-version 24 \
   --target-sdk-version 31 \
-  --version-code 1 \
+  --version-code 3 \
   --version-name "$VERSION"
 
 # ---------------------------------------------------------------------------

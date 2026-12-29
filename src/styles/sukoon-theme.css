@@ -518,7 +518,13 @@ body::after,
   background: color-mix(in oklab, var(--accent) 22%, transparent);
   color: var(--accent); font-weight: 600;
 }
-.schedule-pop { min-width: 300px; max-width: 380px; }
+.schedule-pop {
+  min-width: 300px; max-width: 380px;
+  /* Anchor to the button's inline-end so the popover opens into the chat column
+     instead of sliding under the live panel on the right. */
+  inset-inline-start: auto; inset-inline-end: 0;
+  z-index: 40;
+}
 .schedule-row {
   display: flex; align-items: flex-start; gap: 10px;
   padding: 9px 12px; border-bottom: 1px solid var(--hairline);

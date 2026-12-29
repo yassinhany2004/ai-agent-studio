@@ -508,6 +508,9 @@ body::after,
 .support-admin-row .support-muted { margin-inline-start: auto; font-size: 11.5px; }
 
 /* --- Scheduled wakes (chat header) --------------------------------------- */
+/* Header popovers (persona, device, schedules) must paint above the live panel,
+   which is a later static sibling and used to cover them. */
+.chat-head { position: relative; z-index: 30; }
 .schedule-btn { position: relative; gap: 6px; }
 .schedule-btn.has-schedules { color: var(--accent); }
 .schedule-count {

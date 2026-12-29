@@ -15,6 +15,7 @@ import {
   Globe,
   Clock,
   Hammer,
+  ShieldAlert,
   Laptop,
   Loader2,
   MessageSquare,
@@ -370,6 +371,16 @@ function DeviceMenu() {
   }, []);
 
   const current = devices.find((d) => d.id === activeSession?.deviceId) || null;
+  const panic = async () => {
+    if (!current) return;
+    try {
+      await api.panicDevice(current.id);
+      pushToast('success', t('devices.panicked'));
+      setDevices((list) => list.map((d) => (d.id === current.id ? { ...d, inputEnabled: false } : d)));
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    }
+  };
   const choose = async (deviceId: string | null) => {
     setOpen(false);
     if (!activeSession) return;
@@ -426,6 +437,11 @@ function DeviceMenu() {
             </button>
           ))}
           {devices.length === 0 && <p className="menu-empty">{t('chat.noDevices')}</p>}
+          {current?.inputEnabled && (
+            <button type="button" className="menu-item device-panic" onClick={() => void panic()}>
+              <ShieldAlert size={14} /> <span className="menu-item-label">{t('chat.panic')}</span>
+            </button>
+          )}
         </div>
       )}
     </div>

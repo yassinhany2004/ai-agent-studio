@@ -13,6 +13,7 @@ import {
   FolderOpen,
   Gamepad2,
   Globe,
+  Clock,
   Hammer,
   Laptop,
   Loader2,
@@ -431,6 +432,99 @@ function DeviceMenu() {
   );
 }
 
+
+/** The agent's own schedules for this chat: what it will do, and when, with cancel. */
+function ScheduleMenu() {
+  const t = useApp((s) => s.t);
+  const lang = useApp((s) => s.lang);
+  const activeSession = useActiveSession();
+  const pushToast = useApp((s) => s.pushToast);
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<Array<{ id: string; prompt: string; kind: 'once' | 'cadence'; nextFireAt: number; intervalMinutes: number; status: string }>>([]);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const load = async () => {
+    if (!activeSession) return;
+    try {
+      const res = await api.listSchedules(activeSession.id);
+      setRows(res.schedules);
+    } catch {
+      /* signed out or offline */
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    const id = window.setInterval(load, 15000);
+    return () => window.clearInterval(id);
+  }, [activeSession?.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const cancel = async (id: string) => {
+    if (!activeSession) return;
+    try {
+      await api.cancelSchedule(activeSession.id, id);
+      pushToast('success', t('chat.scheduleCancelled'));
+      await load();
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    }
+  };
+
+  const activeCount = rows.filter((r) => r.status === 'active').length;
+  if (!activeSession) return null;
+
+  return (
+    <div className="persona-menu" ref={ref}>
+      <button
+        type="button"
+        className={cx('control-btn schedule-btn', activeCount > 0 && 'has-schedules')}
+        onClick={() => setOpen((v) => !v)}
+        title={t('chat.schedules')}
+        aria-expanded={open}
+      >
+        <Clock size={15} />
+        {activeCount > 0 && <span className="schedule-count">{activeCount}</span>}
+      </button>
+      {open && (
+        <div className="menu-pop persona-pop schedule-pop" role="menu">
+          <div className="menu-heading">{t('chat.schedules')}</div>
+          {rows.length === 0 && <p className="menu-empty">{t('chat.schedulesEmpty')}</p>}
+          {rows.map((r) => (
+            <div key={r.id} className="schedule-row">
+              <div className="schedule-meta">
+                <span className="schedule-when">
+                  {r.kind === 'cadence' ? t('chat.scheduleEvery', { min: String(r.intervalMinutes) }) : t('chat.scheduleOnce')}
+                  {' · '}
+                  {r.status === 'active'
+                    ? t('chat.scheduleNext', { when: new Date(r.nextFireAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) })
+                    : r.status === 'done'
+                      ? t('chat.scheduleDone')
+                      : t('chat.scheduleCancelledState')}
+                </span>
+                <span className="schedule-prompt">{r.prompt.slice(0, 140)}</span>
+              </div>
+              {r.status === 'active' && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void cancel(r.id)}>
+                  {t('chat.scheduleCancel')}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PersonaMenu() {
   const t = useApp((s) => s.t);
   const personas = useApp((s) => s.personas);
@@ -564,6 +658,7 @@ function ChatHeader() {
       <div className="chat-head-spacer" />
       <PersonaMenu />
       <DeviceMenu />
+      <ScheduleMenu />
       <button
         type="button"
         className={cx('control-btn model-btn', !model && 'needs-model')}

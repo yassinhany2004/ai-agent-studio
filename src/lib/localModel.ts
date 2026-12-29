@@ -107,6 +107,9 @@ export async function ensureLocalEngine(modelId: string = DEFAULT_LOCAL_MODEL): 
     });
     engine = created;
     engineModel = modelId;
+    // Kept on window so a support session can inspect the live engine; it holds
+    // no user data, only the loaded model.
+    (window as any).__mlc = created;
     setStatus({ state: 'ready', modelId, progress: 1, text: 'Ready' });
     return created;
   })()

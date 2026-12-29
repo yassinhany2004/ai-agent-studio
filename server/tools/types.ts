@@ -23,6 +23,10 @@ export interface ToolRuntime {
   allowedSkillSlugs: string[] | null;
   /** Optional Tavily API key for web_search. */
   webSearchKey?: string;
+  /** Hosted browser driver, present when a browser provider is configured. */
+  browser?: unknown;
+  /** Schedule store, present when the server runs a schedule ticker. */
+  schedules?: unknown;
 }
 
 export interface ToolResult {

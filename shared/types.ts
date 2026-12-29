@@ -1,6 +1,6 @@
 // Shared domain types used by both the server and the web client.
 
-export type Protocol = 'openai' | 'anthropic' | 'gemini';
+export type Protocol = 'openai' | 'openai-responses' | 'anthropic' | 'gemini';
 export type AgentMode = 'chat' | 'plan' | 'build';
 export type PermissionLevel = 'allow' | 'ask' | 'deny';
 export type ToolKind = 'read' | 'write' | 'shell' | 'network' | 'destructive';
@@ -306,6 +306,9 @@ export interface SettingsPublic {
   language: 'en' | 'ar';
   utilityProviderId: string | null;
   utilityModelId: string | null;
+  /** The account's primary provider: new chats start on this model. */
+  defaultProviderId?: string | null;
+  defaultModelId?: string | null;
   hasWebSearchKey: boolean;
   webSearchKeyHint: string;
   cacheEnabled: boolean;
@@ -479,12 +482,14 @@ export const MODE_LABELS: Record<AgentMode, { en: string; ar: string }> = {
 
 export const PROTOCOL_LABELS: Record<Protocol, string> = {
   openai: 'OpenAI-compatible',
+  'openai-responses': 'OpenAI Responses',
   anthropic: 'Anthropic Claude',
   gemini: 'Google Gemini',
 };
 
 export const PROTOCOL_DEFAULT_BASE: Record<Protocol, string> = {
   openai: 'https://api.openai.com/v1',
+  'openai-responses': 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
   gemini: 'https://generativelanguage.googleapis.com/v1beta',
 };

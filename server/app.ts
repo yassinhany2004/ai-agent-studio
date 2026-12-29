@@ -31,6 +31,7 @@ import { setDeviceRunner } from './tools/deviceBridge';
 import { SupportService } from './support/service';
 import { BrowserService, screenKey } from './browser/service';
 import { ScheduleService, ScheduleTicker } from './schedule/service';
+import { AutonomyLoop, AutonomyService, mountAutonomyRoutes } from './autonomy/service';
 import { SUPPORT_AMOUNTS_NOTE, SUPPORT_PURPOSE, visibleSupportMethods } from '../shared/support';
 import { seedOwnerPersona, seedPersonas, seedSkills } from './seed';
 import { resolveWorkspacePath, safeFileName, toRel } from './tools/fsSafe';
@@ -267,6 +268,13 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   await support.migrate();
   await devices.migrate();
 
+  // Autonomous mode: a loop the app owns, so a run keeps going after the tab
+  // closes and picks itself up again after a deploy.
+  const autonomy = new AutonomyService(db, runner, bus);
+  await autonomy.migrate();
+  const autonomyLoop = new AutonomyLoop(autonomy);
+  autonomyLoop.start();
+
   // Defaults / seeds -----------------------------------------------------------
   if (!await db.getSetting('language')) await db.setSetting('language', 'ar');
   if (!await db.getSetting('user_name')) await db.setSetting('user_name', 'User');
@@ -430,6 +438,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Everything below /api (except the public routes above) needs a signed-in
   // account, or the legacy access code while it is still configured.
   app.use('/api', auth.middleware());
+
+  mountAutonomyRoutes(app, autonomy);
 
   app.get('/api/devices', ah(async (req, res) => {
     res.json({ devices: await devices.list(req.auth!.user!.id) });

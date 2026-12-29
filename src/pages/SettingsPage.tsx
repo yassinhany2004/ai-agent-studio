@@ -10,8 +10,9 @@ import { cx, formatDateTime } from '../lib/format';
 import { PROTOCOL_LABELS, type ModelPublic, type ProviderPublic, type ReToolStatus, type TestConnectionResult } from '../../shared/types';
 import type { I18nKey } from '../i18n';
 import { ACCENT_CHOICES, BACKDROP_CHOICES } from '../../shared/appearance';
+import { PrivacyTab } from './PrivacyPage';
 
-type Tab = 'general' | 'appearance' | 'providers' | 'mcp' | 'plugins' | 'optimization';
+type Tab = 'general' | 'appearance' | 'providers' | 'mcp' | 'plugins' | 'optimization' | 'privacy';
 
 const TABS: Array<{ key: Tab; label: I18nKey; icon: typeof SettingsIcon }> = [
   { key: 'general', label: 'settings.tab.general', icon: SettingsIcon },
@@ -20,6 +21,7 @@ const TABS: Array<{ key: Tab; label: I18nKey; icon: typeof SettingsIcon }> = [
   { key: 'plugins', label: 'settings.tab.plugins', icon: Puzzle },
   { key: 'providers', label: 'settings.tab.providers', icon: Server },
   { key: 'optimization', label: 'settings.tab.optimization', icon: Zap },
+  { key: 'privacy', label: 'settings.tab.privacy', icon: ShieldCheck },
 ];
 
 // ---------------------------------------------------------------------------
@@ -1043,6 +1045,7 @@ export function SettingsPage() {
       {tab === 'general' && <DevicesSection />}
       {tab === 'providers' && <ProvidersTab />}
       {tab === 'optimization' && <OptimizationTab />}
+      {tab === 'privacy' && <PrivacyTab />}
     </div>
   );
 }

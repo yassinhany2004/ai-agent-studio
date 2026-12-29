@@ -12,6 +12,8 @@ import { createTerminalTool } from './terminalTool';
 import type { TerminalService } from '../terminal/service';
 import type { BrowserService } from '../browser/service';
 import type { ScheduleService } from '../schedule/service';
+import type { DeviceService } from '../devices/service';
+import { createDeviceControlTools } from './deviceControlTools';
 import { createBrowserTools } from './browserTools';
 import { createScheduleTools } from './scheduleTools';
 
@@ -28,6 +30,7 @@ export function createToolRegistry(deps: {
   terminal?: TerminalService;
   browser?: BrowserService;
   schedules?: ScheduleService;
+  devices?: DeviceService;
 }): ToolRegistry {
   const all: AgentTool[] = [
     listFilesTool,
@@ -44,6 +47,7 @@ export function createToolRegistry(deps: {
     ...(deps.terminal ? [createTerminalTool(deps.terminal)] : []),
     ...(deps.browser ? createBrowserTools(deps.browser) : []),
     ...(deps.schedules ? createScheduleTools(deps.schedules) : []),
+    ...(deps.devices ? createDeviceControlTools(deps.devices) : []),
   ];
   const byName = new Map(all.map((t) => [t.name, t]));
   const forMode = (mode: AgentMode) => (mode === 'chat' ? [] : all.filter((t) => t.modes.includes(mode)));

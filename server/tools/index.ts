@@ -14,6 +14,7 @@ import type { BrowserService } from '../browser/service';
 import type { ScheduleService } from '../schedule/service';
 import type { DeviceService } from '../devices/service';
 import { createDeviceControlTools } from './deviceControlTools';
+import { createPhoneTools } from './phoneTools';
 import { createBrowserTools } from './browserTools';
 import { createScheduleTools } from './scheduleTools';
 
@@ -48,6 +49,13 @@ export function createToolRegistry(deps: {
     ...(deps.browser ? createBrowserTools(deps.browser) : []),
     ...(deps.schedules ? createScheduleTools(deps.schedules) : []),
     ...(deps.devices ? createDeviceControlTools(deps.devices) : []),
+    ...(deps.devices
+      ? createPhoneTools({
+          run: (id, kind, payload, opts) => deps.devices!.run(id, kind, payload, opts),
+          inputEnabled: (id) => deps.devices!.inputEnabled(id),
+          kindOf: async (id) => (await deps.devices!.get(id))?.kind || 'computer',
+        })
+      : []),
   ];
   const byName = new Map(all.map((t) => [t.name, t]));
   const forMode = (mode: AgentMode) => (mode === 'chat' ? [] : all.filter((t) => t.modes.includes(mode)));

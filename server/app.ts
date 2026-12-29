@@ -540,7 +540,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   }));
 
   app.get('/api/sessions/:id/screen/stream', ah(async (req, res) => {
-    const session = await getSessionOr404(req, req);
+    const session = await getSessionOr404(req.params.id, req);
     const key = screenKey(session.id);
     const live = browser.client(session.id);
     if (!live) {
@@ -581,7 +581,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
 
   // A phone that may watch (and optionally drive) this chat for a few hours.
   app.post('/api/sessions/:id/pair', ah(async (req, res) => {
-    const session = await getSessionOr404(req, req);
+    const session = await getSessionOr404(req.params.id, req);
     const ownerId = req.auth?.userId || 'owner';
     const grant = pair.create(session.id, ownerId, !!req.body?.control);
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');

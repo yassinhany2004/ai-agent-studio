@@ -14,6 +14,7 @@ import './styles/background.css';
 import './styles/system.css';
 import './styles/sukoon-theme.css';
 import './styles/ui-pass1.css';
+import './styles/ui-pass2.css';
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');

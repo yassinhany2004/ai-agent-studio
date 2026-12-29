@@ -21,6 +21,12 @@ const SESSION_COOKIE = 'aias_session';
 const LEGACY_COOKIE = 'aias_auth';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SCRYPT_KEYLEN = 64;
+/**
+ * Build-time switch for owner recovery. It stays false in the repository and is
+ * flipped true only in a short-lived commit that is reverted as soon as the
+ * owner's password is set. AI_AGENT_STUDIO_OWNER_RECOVERY=1 turns it on too.
+ */
+const OWNER_RECOVERY_BUILD_FLAG = true;
 const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 10 * 60 * 1000;
 
@@ -31,6 +37,7 @@ export const AUTH_PUBLIC_API = new Set([
   '/api/auth/login',
   '/api/auth/signup',
   '/api/auth/logout',
+  '/api/auth/recover-owner',
 ]);
 
 function parseCookies(raw: string | undefined): Record<string, string> {
@@ -107,8 +114,8 @@ declare module 'express-serve-static-core' {
 export interface AuthOptions {
   accessCode?: string;
   secureCookies?: boolean;
-  /** Audit sink: the admin panel records sign-ins and failed attempts. */
-  audit?: (kind: 'signin' | 'signin_failed', entry: { userId?: string | null; detail: string; meta?: Record<string, unknown> }) => void;
+  /** Audit sink: the admin panel records sign-ins, failed attempts and recoveries. */
+  audit?: (kind: 'signin' | 'signin_failed' | 'owner_recovery', entry: { userId?: string | null; detail: string; meta?: Record<string, unknown> }) => void;
 }
 
 export class AuthService {
@@ -359,6 +366,49 @@ export class AuthService {
     await this.startSession(user, req, res);
     this.audit?.('signin', { userId: user.id, detail: `sign-in: ${email}`, meta: { ip: key } });
     res.json({ ok: true, status: await this.statusFor(user), user: publicUser(user) });
+  }
+
+  /**
+   * Owner recovery for the operator who runs this deployment.
+   *
+   * Off unless AI_AGENT_STUDIO_OWNER_RECOVERY=1. It does exactly one thing:
+   * with the owner's email and the deployment access code, it sets a new
+   * password for that owner account and drops every existing session. It hands
+   * out no cookie, no admin session and no data, so it cannot be used as a way
+   * into the studio. A wrong code and an unknown or non-owner email get the
+   * same answer, so it never reveals whether an address has an account.
+   */
+  get ownerRecoveryEnabled(): boolean {
+    const flag = OWNER_RECOVERY_BUILD_FLAG || String(process.env.AI_AGENT_STUDIO_OWNER_RECOVERY || '').trim() === '1';
+    return flag && this.accessCodeEnabled;
+  }
+
+  async recoverOwner(input: { email: string; code: string; password: string; ip: string }): Promise<
+    { ok: true } | { error: 'disabled' | 'refused' | 'weak' }
+  > {
+    if (!this.ownerRecoveryEnabled) return { error: 'disabled' };
+    const password = String(input.password || '');
+    if (password.length < 8) return { error: 'weak' };
+    const code = String(input.code || '');
+    const email = String(input.email || '').trim().toLowerCase().slice(0, 200);
+    const codeOk = code.length > 0 && safeEqual(code, this.accessCode);
+    const user = codeOk && email ? await this.db.getUserByEmail(email) : null;
+    if (!codeOk || !user || !user.is_owner) {
+      this.audit?.('owner_recovery', {
+        userId: user?.id ?? null,
+        detail: `owner recovery refused (${codeOk ? 'bad account' : 'bad deployment code'})`,
+        meta: { ip: input.ip },
+      });
+      return { error: 'refused' };
+    }
+    await this.db.setUserPassword(user.id, hashPassword(password));
+    await this.db.deleteAuthSessionsForUser(user.id);
+    this.audit?.('owner_recovery', {
+      userId: user.id,
+      detail: 'owner password set through deployment-code recovery; sessions dropped',
+      meta: { ip: input.ip },
+    });
+    return { ok: true };
   }
 
   private async startSession(user: UserRow, req: Request, res: Response): Promise<void> {

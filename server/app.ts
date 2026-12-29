@@ -489,6 +489,43 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.post('/api/auth/logout', ah(async (req, res) => {
     await auth.logout(req, res);
   }));
+
+  // Owner recovery for whoever operates this deployment: the owner's email plus
+  // the deployment access code sets a new owner password. It grants no session
+  // and no admin cookie, and it is dark unless switched on, either with
+  // AI_AGENT_STUDIO_OWNER_RECOVERY=1 or with the build flag below.
+  const recoveryAttempts = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/auth/recover-owner', ah(async (req, res) => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const now = Date.now();
+    const bucket = recoveryAttempts.get(ip);
+    if (bucket && bucket.resetAt > now && bucket.count >= 5) {
+      res.setHeader('Retry-After', String(Math.ceil((bucket.resetAt - now) / 1000)));
+      res.status(429).json({ error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many attempts. Try again shortly.', messageAr: 'محاولات كثيرة. حاول بعد قليل.' } });
+      return;
+    }
+    const result = await auth.recoverOwner({
+      email: String(req.body?.email || ''),
+      code: String(req.body?.code || ''),
+      password: String(req.body?.password || ''),
+      ip,
+    });
+    if ('error' in result) {
+      if (result.error === 'disabled') {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.', messageAr: 'غير موجود.' } });
+        return;
+      }
+      if (result.error === 'weak') {
+        res.status(400).json({ error: { code: 'WEAK_PASSWORD', message: 'Use at least 8 characters.', messageAr: 'استخدم 8 أحرف على الأقل.' } });
+        return;
+      }
+      recoveryAttempts.set(ip, bucket && bucket.resetAt > now ? { ...bucket, count: bucket.count + 1 } : { count: 1, resetAt: now + 10 * 60 * 1000 });
+      res.status(401).json({ error: { code: 'RECOVERY_REFUSED', message: 'Wrong deployment code or account.', messageAr: 'رمز النشر أو الحساب غير صحيح.' } });
+      return;
+    }
+    recoveryAttempts.delete(ip);
+    res.json({ ok: true });
+  }));
   // ---------------------------------------------------------------------------
   // Paired local devices — the worker side authenticates with its own token, so
   // these routes sit above the account wall. Nothing here is reachable without a

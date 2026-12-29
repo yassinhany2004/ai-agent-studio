@@ -1480,6 +1480,16 @@ export class StudioDB {
   async deleteExpiredAuthSessions(now: number = Date.now()): Promise<void> {
     await this.sql.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now);
   }
+
+  /** Replaces an account's password hash. Callers own the hashing. */
+  async setUserPassword(userId: string, passwordHash: string, now: number = Date.now()): Promise<void> {
+    await this.sql.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(passwordHash, now, userId);
+  }
+
+  /** Drops every session of one account, so a password change signs devices out. */
+  async deleteAuthSessionsForUser(userId: string): Promise<void> {
+    await this.sql.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(userId);
+  }
 }
 
 export { DEFAULT_PROJECT_ID };

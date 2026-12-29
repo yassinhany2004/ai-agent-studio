@@ -31,6 +31,26 @@ export interface ProviderPreset {
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
+    id: 'jarvis',
+    name: 'Jarvis',
+    nameAr: 'جارفس',
+    protocol: 'openai-responses',
+    baseUrl: 'https://jarvisai.to/v1',
+    authStyle: 'bearer',
+    keyRequired: true,
+    docsUrl: 'https://jarvisai.to',
+    blurb: {
+      en: 'GPT models through Jarvis (jarvisai.to). It speaks the OpenAI Responses API only, so it uses the Responses wire format with streaming.',
+      ar: 'موديلات GPT عبر جارفس (jarvisai.to). بيكلم OpenAI Responses API بس، فبيستخدم صيغة Responses مع الستريمينج.',
+    },
+    models: [
+      { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol (main balance)' },
+      { id: 'gpt-6-astra', label: 'GPT-6 Astra (daily allowance)' },
+      { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra (daily allowance)' },
+    ],
+    listsModels: true,
+  },
+  {
     id: 'openai',
     name: 'OpenAI',
     nameAr: 'OpenAI',

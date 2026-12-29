@@ -567,3 +567,13 @@ body::after,
   background: color-mix(in oklab, var(--accent) 18%, transparent);
   color: var(--accent);
 }
+
+/* --- Device input control (Settings row + chat panic) -------------------- */
+.device-input-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--fg-muted); cursor: pointer; user-select: none;
+  white-space: nowrap;
+}
+.device-input-toggle input { accent-color: var(--accent); width: 14px; height: 14px; }
+.device-panic { color: #e06c75; }
+.device-panic:hover { background: color-mix(in oklab, #e06c75 14%, transparent); }

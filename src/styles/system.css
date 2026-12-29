@@ -506,3 +506,8 @@ textarea.input {
 /* the persistent right panel was a violet radial gradient over navy, plus glass blur */
 .right-panel{background:var(--bg-elev);backdrop-filter:none;-webkit-backdrop-filter:none;border-inline-start:1px solid var(--border)}
 .right-tab.active::after{background:var(--accent)}
+
+/* model picker: the built-in local model block */
+.mp-local{margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.mp-local .mp-item{width:100%}
+.mp-local .link-btn{margin-top:8px}

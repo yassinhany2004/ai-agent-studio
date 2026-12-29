@@ -163,6 +163,15 @@ export interface ReReportSummary {
   };
 }
 
+export interface DevicePublic {
+  id: string;
+  name: string;
+  platform: string;
+  online: boolean;
+  createdAt: number;
+  lastSeenAt: number | null;
+}
+
 export const api = {
   // ---- Branding, access gate & metadata -----------------------------------
   getAbout: () => request<AboutInfo>('/api/about'),
@@ -194,6 +203,11 @@ export const api = {
   // ---- Screen Pilot (vision planning; frames are not stored server-side) --
   pilotPlan: (body: PilotPlanRequest) =>
     request<PilotPlanResponse>('/api/pilot/plan', { method: 'POST', body: JSON.stringify(body) }),
+
+  // ---- Paired local devices ----------------------------------------------
+  listDevices: () => request<{ devices: DevicePublic[] }>('/api/devices'),
+  createDevicePairingCode: () => request<{ code: string; expiresAt: number }>('/api/devices/pairing-code', { method: 'POST' }),
+  revokeDevice: (id: string) => request<{ ok: boolean }>(`/api/devices/${enc(id)}`, { method: 'DELETE' }),
 
   // ---- Settings -----------------------------------------------------------
   getSettings: () => request<SettingsPublic>('/api/settings'),
@@ -268,6 +282,7 @@ export const api = {
       providerId: string | null;
       modelId: string | null;
       tokenBudget: number;
+      deviceId: string | null;
       permissionsOverride: Record<string, string>;
     }>,
   ) => request<SessionPublic>(`/api/sessions/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),

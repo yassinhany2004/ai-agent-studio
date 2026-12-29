@@ -64,7 +64,12 @@ async function pair(code) {
 
 function runTerminal(command, timeoutMs) {
   return new Promise((resolvePromise) => {
-    const child = spawn('bash', ['-lc', command], { cwd: process.cwd(), env: process.env });
+    // bash on Linux/macOS (and Windows via Git Bash/WSL on PATH); cmd.exe on a
+    // bare Windows box, which has no bash.
+    const isWin = process.platform === 'win32';
+    const child = isWin
+      ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', command], { cwd: process.cwd(), env: process.env, windowsVerbatimArguments: true })
+      : spawn('bash', ['-lc', command], { cwd: process.cwd(), env: process.env });
     let out = '';
     let done = false;
     const finish = (result) => {

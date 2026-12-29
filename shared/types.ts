@@ -226,6 +226,8 @@ export type LiveEventType =
   | 'budget_warning'
   | 'title'
   | 'persona_changed'
+  | 'browser_active'
+  | 'browser_closed'
   | 'error';
 
 export interface LiveEvent {

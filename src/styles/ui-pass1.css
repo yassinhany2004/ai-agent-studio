@@ -1,0 +1,52 @@
+/* ==========================================================================
+   UI pass 1 — chat readability at 1920x1080, Arabic RTL first.
+   Reviewed against the design bar: one accent, no gradients, no glow, AA text.
+   Loaded last on purpose (after system.css and sukoon-theme.css) so these
+   overrides win on source order, without !important.
+   ========================================================================== */
+
+/* 1. The conversation and the composer share one measure. 860px inside a
+   ~1240px column left the thread reading small with a wide empty gutter. */
+.messages,
+.composer {
+  max-inline-size: 1080px;
+  margin-inline: auto;
+}
+
+/* 2. Arabic body text at reading size: 14px at 1080p is too tight, and the
+   ascenders/descenders need the extra line height. */
+.messages .user-text,
+.messages .markdown-body {
+  font-size: 15.5px;
+  line-height: 1.75;
+}
+
+.messages .markdown-body p {
+  margin-block-end: 0.9em;
+}
+
+/* 3. The user bubble carried a violet drop shadow left over from the old
+   indigo palette; on the sage theme it is both a glow and the wrong hue. */
+.user-bubble {
+  box-shadow: none;
+}
+
+/* 4. Nav badges painted a gradient. They are labels, not decoration. */
+.nav-badge,
+.nav-badge.accent {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 10px;
+  letter-spacing: 0.01em;
+}
+
+/* 5. Muted text sits at 4.6:1, which reads as haze at 10.5-11px. Lift it on
+   the dark theme only; the light theme value already passes. */
+:root:root:not([data-theme='light']) {
+  --text-3: #8b968e;
+}
+
+/* 6. Timestamps and token counts stay meta, not micro. */
+.messages .msg-usage {
+  font-size: 12px;
+}

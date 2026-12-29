@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Laptop, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
 import { api, apiErrorText, type DevicePublic } from '../api';
 import { useApp } from '../store';
-import type { AuthUser, InvitePublic } from '../../shared/types';
+import type { AuthUser } from '../../shared/types';
 import { ProviderForm } from '../components/ProviderForm';
 import { ModelEditModal } from '../components/ModelEditModal';
 import { cx, formatDateTime } from '../lib/format';
@@ -1045,17 +1045,14 @@ export function SettingsPage() {
 }
 
 
-/** Admin-only: invites and the account list. */
+/** Admin-only: the account list. Registration itself is open to anyone. */
 function AccountsSection() {
   const t = useApp((s) => s.t);
   const auth = useApp((s) => s.auth);
   const pushToast = useApp((s) => s.pushToast);
   const lang = useApp((s) => s.lang);
-  const [invites, setInvites] = useState<InvitePublic[]>([]);
   const [accounts, setAccounts] = useState<Array<AuthUser & { createdAt: number }>>([]);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
-  const [days, setDays] = useState('7');
 
   const isAdmin = !!auth.user?.isOwner;
   const confirm = useApp((s) => s.confirm);
@@ -1084,8 +1081,7 @@ function AccountsSection() {
   const refresh = async () => {
     if (!isAdmin) return;
     try {
-      const [inv, acc] = await Promise.all([api.listInvites(), api.listAccounts()]);
-      setInvites(inv.invites);
+      const acc = await api.listAccounts();
       setAccounts(acc.users);
     } catch (err) {
       pushToast('error', apiErrorText(err, lang));
@@ -1099,32 +1095,6 @@ function AccountsSection() {
 
   if (!isAdmin) return null;
 
-  const create = async () => {
-    setBusy(true);
-    try {
-      const hours = Number(days) > 0 ? Number(days) * 24 : undefined;
-      const res = await api.createInvite({ note: note.trim() || undefined, expiresInHours: hours });
-      setNote('');
-      await refresh();
-      await navigator.clipboard?.writeText(res.invite.code).catch(() => undefined);
-      pushToast('success', t('settings.accounts.created', { code: res.invite.code }));
-    } catch (err) {
-      pushToast('error', apiErrorText(err, lang));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const revoke = async (code: string) => {
-    try {
-      await api.revokeInvite(code);
-      await refresh();
-      pushToast('success', t('settings.accounts.revoked'));
-    } catch (err) {
-      pushToast('error', apiErrorText(err, lang));
-    }
-  };
-
   return (
     <section className="card" style={{ marginTop: 18 }}>
       <div className="card-head">
@@ -1133,53 +1103,6 @@ function AccountsSection() {
         </h2>
       </div>
       <p className="hint">{t('settings.accounts.hint')}</p>
-
-      <div className="row-inline" style={{ marginTop: 12, gap: 8, flexWrap: 'wrap' }}>
-        <input className="input" placeholder={t('settings.accounts.note')} value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} />
-        <select className="input" value={days} onChange={(e) => setDays(e.target.value)}>
-          <option value="1">{t('settings.accounts.day1')}</option>
-          <option value="7">{t('settings.accounts.day7')}</option>
-          <option value="30">{t('settings.accounts.day30')}</option>
-          <option value="0">{t('settings.accounts.never')}</option>
-        </select>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => void create()} disabled={busy}>
-          {busy ? <Loader2 size={14} className="spin" /> : <Plus size={14} />} {t('settings.accounts.create')}
-        </button>
-      </div>
-
-      <div className="table-wrap" style={{ marginTop: 14 }}>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>{t('settings.accounts.code')}</th>
-              <th>{t('settings.accounts.noteCol')}</th>
-              <th>{t('settings.accounts.status')}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {invites.map((inv) => (
-              <tr key={inv.code}>
-                <td><code>{inv.code}</code></td>
-                <td>{inv.note || '—'}</td>
-                <td>{t(`settings.accounts.state.${inv.status}`)}</td>
-                <td>
-                  {inv.status === 'active' && (
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => void revoke(inv.code)}>
-                      <Trash2 size={14} /> {t('settings.accounts.revoke')}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {!invites.length && (
-              <tr>
-                <td colSpan={4} className="muted">{t('settings.accounts.empty')}</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
 
       <h3 style={{ marginTop: 18 }}>{t('settings.accounts.people')}</h3>
       <ul className="list-plain">

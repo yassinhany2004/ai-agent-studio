@@ -155,7 +155,14 @@ export async function runLocalCompletion(
         timeoutMs,
       );
       const text = String(reply?.choices?.[0]?.message?.content || '');
-      if (text) opts.onDelta?.(text, text);
+      if (!text) {
+        // An empty completion is the worst failure mode: it looks like a hang and
+        // leaves nothing to debug, so keep the raw response where it can be seen.
+        const raw = JSON.stringify(reply || {}).slice(0, 240);
+        setStatus({ state: 'error', modelId, text: 'The local model returned an empty reply.', error: raw });
+        throw new Error('empty reply: ' + raw);
+      }
+      opts.onDelta?.(text, text);
       return text;
     }
     return await streamCompletion(eng, messages, opts);

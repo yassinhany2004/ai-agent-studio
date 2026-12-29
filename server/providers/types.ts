@@ -200,3 +200,18 @@ export function safeJsonParse<T>(text: string): T | null {
     return null;
   }
 }
+
+/**
+ * Which providers expose a per-request "do not store this" switch.
+ *
+ * OpenAI does (Chat Completions and Responses, `store: false`). Anthropic and
+ * Gemini have no such field: their retention is set by contract or account
+ * configuration, not per request, so nothing is added to those bodies. A custom
+ * OpenAI-compatible gateway may reject unknown fields, so the flag is only sent
+ * to OpenAI itself unless the caller opts in.
+ */
+export function supportsStoreFlag(cfg: ProviderConfig): boolean {
+  if (cfg.protocol === 'openai-responses') return true;
+  const base = String(cfg.baseUrl || '').toLowerCase();
+  return base.includes('api.openai.com') || base.includes('openai.azure.com');
+}

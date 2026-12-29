@@ -8,6 +8,7 @@
  */
 import type { AgentTool } from './types';
 import type { TerminalService } from '../terminal/service';
+import { runOnDevice } from './deviceBridge';
 
 const ANSI = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[()][A-Za-z0-9]/g;
 const MAX_OUTPUT = 2500;
@@ -42,6 +43,10 @@ export function createTerminalTool(terminal: TerminalService): AgentTool {
       const command = String(args.command ?? '').trim();
       if (!command) return { output: 'No command was given.' };
       const timeoutMs = Math.min(120, Math.max(5, Number(args.timeout_seconds) || 20)) * 1000;
+      // Session targets a paired device: the command runs on that machine, in its worker.
+      if (ctx.deviceId) {
+        return await runOnDevice(ctx, 'terminal', { command, timeoutMs }, { timeoutMs: timeoutMs + 10_000 });
+      }
       const info = terminal.open(ctx.ownerId ?? null, ctx.sessionId);
       let captured = '';
       const unsubscribe = terminal.subscribe(info.key, (chunk) => {

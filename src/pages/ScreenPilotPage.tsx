@@ -35,6 +35,7 @@ import {
   type NativeControlInfo,
 } from '../lib/native';
 import type { PilotAction, PilotActionType, PilotPlan } from '../../shared/types';
+import { PhonePairCard } from '../components/PhonePairCard';
 
 interface Frame {
   dataUrl: string;
@@ -501,6 +502,8 @@ export function ScreenPilotPage() {
       </div>
 
       <div className="pilot-layout">
+        <PhonePairCard />
+
         <section className="pilot-stage glass-card">
           <div className="pilot-panel-head">
             <div className="pilot-panel-title">

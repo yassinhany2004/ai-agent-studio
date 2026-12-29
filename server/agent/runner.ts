@@ -7,6 +7,7 @@ import type { EventBus } from '../events';
 import type { Vault } from '../crypto';
 import type { ProviderService } from '../providers/service';
 import { ProviderError, errorCodeToMessages } from '../providers/errors';
+import { FREE_TIER_PER_ACCOUNT_DAILY, FREE_TIER_SERVER_CEILING, FREE_TIER_SHARED_DAILY, consumeFreeTierReply, isFreeTierProvider } from '../freeTier';
 import type { ChatResult, ProviderChatRequest, ToolDefinition } from '../providers/types';
 import type { SkillEngine } from '../skills/engine';
 import { buildAgentContext, getAllowedSkills, resolveLanguage, type LoadedSkillInfo } from './context';
@@ -86,12 +87,6 @@ export interface AgentRunnerDeps {
  */
 const FREE_TIER_CHAR_LIMIT = 16000;
 const FREE_TIER_MARGIN = 700;
-
-function isFreeTierProvider(provider: { baseUrl?: string | null; name?: string | null }): boolean {
-  const url = String(provider?.baseUrl || '').toLowerCase();
-  const name = String(provider?.name || '').toLowerCase();
-  return url.includes('pollinations.ai') || name.includes('(free)') || name.includes('free tier');
-}
 
 function trimForFreeTier(
   system: string,
@@ -554,6 +549,29 @@ export class AgentRunner {
         let requestMessages = context.messages;
         let requestTools: ToolDefinition[] | undefined = toolSchemas.length ? toolSchemas : undefined;
         if (isFreeTierProvider(provider as any)) {
+          // One shared endpoint, open registration: count the reply per account
+          // and per UTC day before spending the server's shared allowance.
+          const quota = await consumeFreeTierReply(db, session.ownerId ?? null);
+          if (!quota.allowed) {
+            const accountCap = quota.reason === 'account';
+            await this.emit(run, 'notice', {
+              code: 'FREE_TIER_CAP',
+              limit: quota.limit,
+              used: quota.used,
+              messageAr: accountCap
+                ? `الخطة المجانية تسمح بـ ${FREE_TIER_PER_ACCOUNT_DAILY} ردود يومياً لكل حساب، وحسابك استهلكها. تتجدد الساعة 12 منتصف الليل UTC. للنموذج الكامل أضف مفتاح مزوّد أو استخدم النموذج المحلي المدمج.`
+                : `الخطة المجانية المشتركة خلصت النهاردة: استُهلك ${FREE_TIER_SERVER_CEILING} من ${FREE_TIER_SHARED_DAILY} رد على مستوى الخادم. تتجدد الساعة 12 منتصف الليل UTC. أضف مفتاح مزوّد أو استخدم النموذج المحلي المدمج.`,
+              messageEn: accountCap
+                ? `The free trial allows ${FREE_TIER_PER_ACCOUNT_DAILY} replies a day per account, and this account has used them.`
+                : `The shared free trial is used up for today (${FREE_TIER_SERVER_CEILING} of ${FREE_TIER_SHARED_DAILY} replies across this server).`,
+            });
+            throw new RunnerError(
+              accountCap
+                ? `The free trial allows ${FREE_TIER_PER_ACCOUNT_DAILY} replies a day per account, and this account has used them. It resets at 00:00 UTC. Add a provider key or use the built-in local model for unlimited replies.`
+                : `The shared free trial is out of replies for today: ${FREE_TIER_SERVER_CEILING} of its ${FREE_TIER_SHARED_DAILY} daily replies are already used across this server. It resets at 00:00 UTC. Add a provider key or use the built-in local model.`,
+              'FREE_TIER_CAP',
+            );
+          }
           const trimmed = trimForFreeTier(context.system, context.messages as any, toolSchemas);
           requestSystem = trimmed.system;
           requestMessages = trimmed.messages;
@@ -564,9 +582,9 @@ export class AgentRunner {
               code: 'FREE_TIER_TRIMMED',
               dropped: trimmed.dropped,
               messageAr:
-                'الخطة المجانية (تجربة): نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، وأدوات الوكيل معطّلة، والسياق مختصر. للنموذج الكامل استخدم النموذج المحلي المدمج أو أضف مفتاح مزوّد.',
+                `الخطة المجانية (تجربة): نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، وبحد أقصى ${FREE_TIER_PER_ACCOUNT_DAILY} لكل حساب، وأدوات الوكيل معطّلة، والسياق مختصر. للنموذج الكامل استخدم النموذج المحلي المدمج أو أضف مفتاح مزوّد.`,
               messageEn:
-                'Free trial: about 100 replies a day shared by everyone on this server, agent tools off, context trimmed. For the full experience use the built-in local model or add a provider key.',
+                `Free trial: about 100 replies a day shared by everyone on this server, at most ${FREE_TIER_PER_ACCOUNT_DAILY} per account, agent tools off, context trimmed. For the full experience use the built-in local model or add a provider key.`,
             });
           }
         }

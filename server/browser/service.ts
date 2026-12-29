@@ -26,6 +26,15 @@ interface LiveBrowser {
   createdAt: number;
   lastUsedAt: number;
   shots: number;
+  url: string;
+  title: string;
+}
+
+/** The Screen panel and the browser tools must share ONE provider session per
+ *  chat, or the free plan's 3 slots get eaten by the same conversation. Both
+ *  sides address it by this key. */
+export function screenKey(sessionId: string): string {
+  return `chat:${sessionId}`;
 }
 
 const NAV_TIMEOUT_MS = 30_000;
@@ -56,7 +65,26 @@ function evalExpr(cdp: CdpClient, expression: string): Promise<any> {
 export class BrowserService {
   private live = new Map<string, LiveBrowser>();
 
-  constructor(private deps: { screen: ScreenService; dataDir: string }) {}
+  constructor(private deps: { screen: ScreenService; dataDir: string; emit?: (sessionId: string, type: string, data: Record<string, any>) => void }) {}
+
+  private notify(sessionId: string, type: string, data: Record<string, any>): void {
+    try {
+      this.deps.emit?.(sessionId, type, data);
+    } catch {
+      /* a dead bus must never fail a tool call */
+    }
+  }
+
+  /** What the Screen panel needs to know about this chat's browser. */
+  info(sessionId: string): { open: boolean; url: string; title: string } {
+    const entry = this.live.get(sessionId);
+    return entry ? { open: true, url: entry.url, title: entry.title } : { open: false, url: '', title: '' };
+  }
+
+  /** The live CDP client, for the panel's take-over input. */
+  client(sessionId: string): CdpClient | null {
+    return this.live.get(sessionId)?.cdp ?? null;
+  }
 
   /** True when a browser provider key exists at all. */
   available(): boolean {
@@ -73,7 +101,7 @@ export class BrowserService {
       throw new Error('No browser provider is configured on this server (STEEL_API_KEY is missing).');
     }
     const screen = await withTimeout(
-      this.deps.screen.open(ownerId || 'shared', `tools:${sessionId}`),
+      this.deps.screen.open(ownerId || 'shared', screenKey(sessionId)),
       45_000,
       'The browser provider took too long to start a session.',
     );
@@ -81,7 +109,16 @@ export class BrowserService {
     await cdp.attachToPage();
     await cdp.send('Page.enable').catch(() => undefined);
     await cdp.send('Runtime.enable').catch(() => undefined);
-    const entry: LiveBrowser = { sessionId, ownerId: ownerId || 'shared', cdp, createdAt: Date.now(), lastUsedAt: Date.now(), shots: 0 };
+    const entry: LiveBrowser = {
+      sessionId,
+      ownerId: ownerId || 'shared',
+      cdp,
+      createdAt: Date.now(),
+      lastUsedAt: Date.now(),
+      shots: 0,
+      url: '',
+      title: '',
+    };
     this.live.set(sessionId, entry);
     return entry;
   }
@@ -108,8 +145,13 @@ export class BrowserService {
     await withTimeout(browser.cdp.send('Page.navigate', { url: full }), NAV_TIMEOUT_MS, `The page did not start loading within ${NAV_TIMEOUT_MS / 1000}s.`);
     await this.waitForLoad(browser.cdp);
     const title = await evalExpr(browser.cdp, 'document.title').then((r) => String(r?.result?.value ?? '')).catch(() => '');
+    const currentUrl = (await this.currentUrl(sessionId, ownerId).catch(() => '')) || full;
+    browser.url = currentUrl;
+    browser.title = title || currentUrl;
+    // Tell the UI a page is live so the Screen panel can attach by itself.
+    this.notify(sessionId, 'browser_active', { url: browser.url, title: browser.title });
     const text = await this.read(sessionId, ownerId, 4000).catch(() => '');
-    return { url: full, title: title || full, text };
+    return { url: currentUrl, title: browser.title, text };
   }
 
   async read(sessionId: string, ownerId: string | null, limit = 8000): Promise<string> {
@@ -217,10 +259,11 @@ export class BrowserService {
       /* already gone */
     }
     try {
-      await this.deps.screen.close(`tools:${sessionId}`);
+      await this.deps.screen.close(screenKey(sessionId));
     } catch {
       /* the provider reaps it on its own timeout */
     }
+    this.notify(sessionId, 'browser_closed', {});
     return true;
   }
 

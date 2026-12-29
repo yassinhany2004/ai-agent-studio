@@ -1,0 +1,168 @@
+/**
+ * Local control of the user's own machine: screen, mouse, keyboard, windows.
+ *
+ * These only exist for a session that targets a paired device. Reading the
+ * screen and listing windows are `read` tools; anything that moves the mouse or
+ * types is a `write` tool that always asks, and both are refused unless the user
+ * has turned input on for that device. The worker enforces the same rule on its
+ * side, so a stale session cannot type into a machine whose switch is off.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AgentTool, ToolRuntime } from './types';
+
+export interface DeviceControlDeps {
+  run(
+    deviceId: string,
+    kind: 'screen_shot' | 'mouse' | 'keys' | 'windows',
+    payload: Record<string, unknown>,
+    opts: { sessionId?: string; callId?: string; timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<{ ok: boolean; output: string; exitCode?: number | null; error?: string; image?: string }>;
+  inputEnabled(deviceId: string): Promise<boolean>;
+}
+
+function str(args: Record<string, any>, key: string): string {
+  const v = args?.[key];
+  return v === undefined || v === null ? '' : String(v);
+}
+
+export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
+  const needDevice = (ctx: ToolRuntime): string => {
+    if (!ctx.deviceId) throw new Error('This chat does not target a paired device. Pick the device in the chat header first.');
+    return ctx.deviceId;
+  };
+  const needInput = async (ctx: ToolRuntime): Promise<string> => {
+    const id = needDevice(ctx);
+    if (!(await deps.inputEnabled(id))) {
+      throw new Error('Input control is off for that device. Turn it on in Settings → Devices, or the agent cannot touch the mouse or keyboard.');
+    }
+    return id;
+  };
+
+  const screenshot: AgentTool = {
+    name: 'device_screenshot',
+    description:
+      'Take a screenshot of the paired computer’s whole screen and return a link to the PNG. Read-only, and the only way to see what is actually on that machine. Use it before device_mouse or device_keys so you aim at what is really there.',
+    parameters: { type: 'object', properties: {} },
+    kind: 'read',
+    modes: ['plan', 'build'],
+    preview: async () => ({ title: 'Device screenshot', summary: 'Capture the paired computer’s screen', kind: 'read' as const }),
+    execute: async (_args, ctx) => {
+      const deviceId = needDevice(ctx);
+      const result = await deps.run(deviceId, 'screen_shot', {}, { sessionId: ctx.sessionId, callId: ctx.callId, signal: ctx.signal, timeoutMs: 40_000 });
+      if (!result.ok || !result.image) return { output: `Error: ${result.output || 'the device did not return a screenshot'}` };
+      const dir = path.join(ctx.dataDir, 'device-shots');
+      fs.mkdirSync(dir, { recursive: true });
+      const name = `${deviceId}-${Date.now()}.png`;
+      const bytes = Buffer.from(result.image, 'base64');
+      fs.writeFileSync(path.join(dir, name), bytes);
+      const url = `/api/device/shots/${encodeURIComponent(name)}`;
+      return {
+        output: `${result.output}\n![device screen](${url})\nOpen it at ${url}`,
+        data: { url, bytes: bytes.length },
+      };
+    },
+  };
+
+  const windows: AgentTool = {
+    name: 'device_windows',
+    description:
+      'List the windows open on the paired computer, or focus one by (part of) its title. Read-only. Use it to find the app the user means before clicking blindly, and to bring it to the front.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: '"list" (default) or "focus".' },
+        name: { type: 'string', description: 'Part of the window title to focus, when action is "focus".' },
+      },
+    },
+    kind: 'read',
+    modes: ['plan', 'build'],
+    preview: async (args) => ({ title: 'Device windows', summary: str(args, 'action') === 'focus' ? `Focus "${str(args, 'name')}"` : 'List open windows', kind: 'read' as const }),
+    execute: async (args, ctx) => {
+      const deviceId = needDevice(ctx);
+      const result = await deps.run(
+        deviceId,
+        'windows',
+        { action: str(args, 'action') || 'list', name: str(args, 'name') },
+        { sessionId: ctx.sessionId, callId: ctx.callId, signal: ctx.signal, timeoutMs: 25_000 },
+      );
+      return { output: result.ok ? result.output : `Error: ${result.output}` };
+    },
+  };
+
+  const mouse: AgentTool = {
+    name: 'device_mouse',
+    description:
+      'Move, click, double-click, right-click, drag or scroll the mouse on the paired computer, in screen pixels. This acts on the user’s real machine, so it always asks first. Take a device_screenshot first and aim at what you see.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: 'move, click (default), double, right, drag or scroll.' },
+        x: { type: 'number', description: 'Screen X in pixels.' },
+        y: { type: 'number', description: 'Screen Y in pixels.' },
+        toX: { type: 'number', description: 'Drag target X (action=drag).' },
+        toY: { type: 'number', description: 'Drag target Y (action=drag).' },
+        amount: { type: 'number', description: 'Scroll notches, negative scrolls up (action=scroll).' },
+      },
+      required: ['x', 'y'],
+    },
+    kind: 'write',
+    modes: ['build'],
+    preview: async (args) => ({
+      title: `Device mouse: ${str(args, 'action') || 'click'}`,
+      summary: `${str(args, 'action') || 'click'} at ${str(args, 'x')},${str(args, 'y')}`,
+      kind: 'write' as const,
+      alwaysAsk: true,
+    }),
+    execute: async (args, ctx) => {
+      const deviceId = await needInput(ctx);
+      const result = await deps.run(
+        deviceId,
+        'mouse',
+        {
+          action: str(args, 'action') || 'click',
+          x: Number(args?.x) || 0,
+          y: Number(args?.y) || 0,
+          toX: args?.toX,
+          toY: args?.toY,
+          amount: args?.amount,
+        },
+        { sessionId: ctx.sessionId, callId: ctx.callId, signal: ctx.signal, timeoutMs: 20_000 },
+      );
+      return { output: result.ok ? result.output : `Error: ${result.output}` };
+    },
+  };
+
+  const keys: AgentTool = {
+    name: 'device_keys',
+    description:
+      'Type text or press a key combination on the paired computer (for example combo "ctrl+s" or "alt+tab"). This acts on the user’s real machine, so it always asks first. Click the field with device_mouse first so the text lands in the right place.',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Text to type.' },
+        combo: { type: 'string', description: 'Key combination, e.g. "ctrl+s", "alt+tab", "Return".' },
+      },
+    },
+    kind: 'write',
+    modes: ['build'],
+    preview: async (args) => ({
+      title: 'Device keys',
+      summary: [str(args, 'text') && `type "${str(args, 'text').slice(0, 80)}"`, str(args, 'combo') && `press ${str(args, 'combo')}`].filter(Boolean).join(' · ') || 'Send keys',
+      kind: 'write' as const,
+      alwaysAsk: true,
+    }),
+    execute: async (args, ctx) => {
+      const deviceId = await needInput(ctx);
+      const result = await deps.run(
+        deviceId,
+        'keys',
+        { text: str(args, 'text'), combo: str(args, 'combo') },
+        { sessionId: ctx.sessionId, callId: ctx.callId, signal: ctx.signal, timeoutMs: 30_000 },
+      );
+      return { output: result.ok ? result.output : `Error: ${result.output}` };
+    },
+  };
+
+  return [screenshot, windows, mouse, keys];
+}

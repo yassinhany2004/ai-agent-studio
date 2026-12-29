@@ -14,7 +14,7 @@
         padding: 24px calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
         background: #080b12;
         color: #eef1f9;
-        font-family: 'Manrope', system-ui, -apple-system, sans-serif;
+        font-family: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', 'Noto Naskh Arabic', 'Droid Arabic Naskh', 'Segoe UI', Tahoma, system-ui, sans-serif;
       }
       .card { max-width: 380px; text-align: center; }
       h1 { font-size: 19px; font-weight: 650; margin: 0 0 8px; }
@@ -30,7 +30,14 @@
         font-weight: 600;
       }
     </style>
-  </head>
+  <style>
+/* Arabic has to render even when no webfont arrives: the shipped Plex Arabic
+   face covers Arabic, and the stack names the Arabic families Android and
+   Windows actually ship before any Latin-only family. */
+@font-face{font-family:'IBM Plex Sans Arabic';src:url('/fonts/IBMPlexSansArabic-400.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0898-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC,U+2000-206F,U+20AC,U+2122}
+@font-face{font-family:'IBM Plex Sans Arabic';src:url('/fonts/IBMPlexSansArabic-600.woff2') format('woff2');font-weight:600;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0898-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC,U+2000-206F,U+20AC,U+2122}
+</style>
+</head>
   <body>
     <div class="card">
       <h1>No connection</h1>

@@ -16,6 +16,9 @@ import { TerminalCredentials } from './terminal/credentials';
 import { AgentService } from './agents/service';
 import { ScreenService } from './screen/service';
 import { CdpClient } from './screen/cdp';
+import { ScreenHub } from './screen/hub';
+import { PairService } from './pair/service';
+import { mountPairRoutes } from './pair/routes';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -197,8 +200,10 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const agents = new AgentService(db, config.dataDir);
   const screen = new ScreenService();
   const screenClients = new Map<string, CdpClient>();
-  // One screencast per session: the frames go to whichever response is attached now.
-  const screenSinks = new Map<string, (frame: { data: string; width: number; height: number }) => void>();
+  // One adaptive capture per chat, shared by every viewer: the desktop panel and
+  // any phone paired to the chat draw the same frames, each at its own rate.
+  const screenHub = new ScreenHub();
+  const pair = new PairService();
   const skills = new SkillEngine(db, config.dataDir);
   const analyzer = new ReAnalyzer(config.dataDir);
   const browser = new BrowserService({
@@ -262,6 +267,22 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     next();
   });
   app.use(express.json({ limit: '30mb' }));
+
+  // ---- Pairing a phone to one chat ------------------------------------------
+  // Registered here, above the /api account wall, because a phone authorises
+  // with the pairing code and never holds the account cookie.
+  mountPairRoutes(app, {
+    pair,
+    hub: screenHub,
+    bus,
+    browser,
+    keyFor: (sessionId) => screenKey(sessionId),
+    sessionInfo: async (sessionId) => {
+      const session = await db.getSession(sessionId);
+      return session ? { id: session.id, title: session.title, active: runner.isRunning(session.id) } : null;
+    },
+    distDir: config.distDir,
+  });
 
   // ---------------------------------------------------------------------------
   // Public metadata, access gate & auth routes
@@ -519,7 +540,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   }));
 
   app.get('/api/sessions/:id/screen/stream', ah(async (req, res) => {
-    const session = await getSessionOr404(req.params.id, req);
+    const session = await getSessionOr404(req, req);
     const key = screenKey(session.id);
     const live = browser.client(session.id);
     if (!live) {
@@ -540,33 +561,37 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       'X-Accel-Buffering': 'no',
     });
     res.write(`event: ready\ndata: ${JSON.stringify({ url: info.url, title: info.title })}\n\n`);
-    screenSinks.set(key, (frame) => {
-      res.write(`event: frame\ndata: ${JSON.stringify({ d: frame.data, w: frame.width, h: frame.height })}\n\n`);
-    });
-    try {
-      const existing = screenClients.get(key);
-      if (!existing) {
-        screenClients.set(key, live);
-        await live.startScreencast(
-          (frame) => {
-            const sink = screenSinks.get(key);
-            if (sink) sink(frame);
-          },
-          { width: 1280, height: 800, quality: 60 },
-        );
+    // The profile is the viewer's own request; the hub picks the encoding every
+    // viewer on this chat can draw and paces each one separately.
+    const detach = screenHub.attach(key, live, res, typeof req.query.profile === 'string' ? req.query.profile : '');
+    const ping = setInterval(() => {
+      try {
+        res.write('event: ping\ndata: {}\n\n');
+      } catch {
+        /* the socket is gone */
       }
-    } catch (err) {
-      res.write(`event: error\ndata: ${JSON.stringify({ message: (err as Error).message })}\n\n`);
-      res.end();
-      return;
-    }
-    const ping = setInterval(() => res.write('event: ping\ndata: {}\n\n'), 20_000);
+    }, 20_000);
     const cleanup = () => {
       clearInterval(ping);
-      screenSinks.delete(key);
+      detach();
     };
     req.on('close', cleanup);
     res.on('close', cleanup);
+  }));
+
+  // A phone that may watch (and optionally drive) this chat for a few hours.
+  app.post('/api/sessions/:id/pair', ah(async (req, res) => {
+    const session = await getSessionOr404(req, req);
+    const ownerId = req.auth?.userId || 'owner';
+    const grant = pair.create(session.id, ownerId, !!req.body?.control);
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https');
+    res.status(201).json({
+      code: grant.code,
+      url: `${proto}://${host}/p/${grant.code}`,
+      control: grant.control,
+      expiresAt: grant.expiresAt,
+    });
   }));
 
   app.post('/api/sessions/:id/screen/input', ah(async (req, res) => {
@@ -587,9 +612,10 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.post('/api/sessions/:id/screen/close', ah(async (req, res) => {
     const session = await getSessionOr404(req.params.id, req);
     const key = screenKey(session.id);
+    screenHub.shutdown(key);
+    pair.revokeSession(session.id);
     screenClients.get(key)?.close();
     screenClients.delete(key);
-    screenSinks.delete(key);
     const closed = await browser.close(session.id);
     res.json({ ok: true, closed });
   }));
@@ -1168,9 +1194,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const owner = termOwner(req);
       if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
       await agents.get(owner, req.params.id);
+      screenHub.shutdown(req.params.id);
       screenClients.get(req.params.id)?.close();
       screenClients.delete(req.params.id);
-      screenSinks.delete(req.params.id);
       await screen.close(req.params.id);
       res.json({ ok: true });
     }),
@@ -1220,22 +1246,12 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       });
       res.write(`event: ready\ndata: ${JSON.stringify({ sessionId: session.id, liveUrl: session.liveUrl, expiresAt: session.expiresAt })}\n\n`);
 
-      screenSinks.set(agentId, (frame) => {
-        res.write(`event: frame\ndata: ${JSON.stringify({ d: frame.data, w: frame.width, h: frame.height })}\n\n`);
-      });
+      let client = screenClients.get(agentId);
       try {
-        let client = screenClients.get(agentId);
         if (!client) {
           client = await CdpClient.connect(session.cdpUrl);
           await client.attachToPage();
           screenClients.set(agentId, client);
-          await client.startScreencast(
-            (frame) => {
-              const sink = screenSinks.get(agentId);
-              if (sink) sink(frame);
-            },
-            { width: 1280, height: 800, quality: 60 },
-          );
         }
         screen.touch(agentId);
       } catch (err) {
@@ -1243,11 +1259,12 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         res.end();
         return;
       }
+      const detach = screenHub.attach(agentId, client, res, typeof req.query.profile === 'string' ? req.query.profile : '');
 
       const ping = setInterval(() => res.write('event: ping\ndata: {}\n\n'), 20_000);
       const cleanup = () => {
         clearInterval(ping);
-        screenSinks.delete(agentId);
+        detach();
         screen.release(agentId);
       };
       req.on('close', cleanup);

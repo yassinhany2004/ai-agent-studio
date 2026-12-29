@@ -1,0 +1,20 @@
+/* ==========================================================================
+   ui-pass7-fonts - Arabic-first font stack.
+   The shipped Plex Arabic face covers Arabic, but the stacks declared earlier
+   put Latin-only families (Inter, system-ui, -apple-system, 'Segoe UI') ahead
+   of any Arabic system family. On a device that resolves those to a font with
+   no Arabic coverage - Android WebView, some ROMs - Arabic came out as tofu
+   boxes. Arabic-capable system families now come before the Latin-only ones,
+   so a missing webfont still lands on a real Arabic face.
+   ========================================================================== */
+
+:root,
+[data-theme='dark'],
+[data-theme='light'] {
+  --font-sans: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', 'Noto Naskh Arabic',
+    'Droid Arabic Naskh', 'Noto Sans', Inter, system-ui, -apple-system,
+    'Segoe UI', Tahoma, sans-serif;
+  --sk-font-family: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', 'Noto Naskh Arabic',
+    'Droid Arabic Naskh', 'Noto Sans', Inter, system-ui, -apple-system,
+    'Segoe UI', Tahoma, sans-serif;
+}

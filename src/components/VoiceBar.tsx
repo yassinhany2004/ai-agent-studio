@@ -187,7 +187,7 @@ export function VoiceBar({ onCommitSend }: VoiceBarProps) {
         : null;
 
   return (
-    <div dir={isAr ? 'rtl' : 'ltr'} style={{ width: '100%' }}>
+    <div dir={isAr ? 'rtl' : 'ltr'} className="voice-bar">
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <button
           type="button"

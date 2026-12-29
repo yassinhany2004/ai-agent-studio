@@ -34,6 +34,7 @@ import { assertPublicHttpUrl } from './tools/webTools';
 import { buildSessionExport, parseImportedMarkdown, renderSessionMarkdown } from './transfer';
 import { estimateMessageTokens } from '../shared/tokens';
 import { clampNumber } from '../shared/tokens';
+import { MAX_SYSTEM_PROMPT_CHARS } from '../shared/constants';
 import { AuthService } from './accounts';
 import { GameService, planScreenPilot } from './games/service';
 import type {
@@ -751,7 +752,20 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     if (!partial || body.description !== undefined) out.description = String(body.description ?? '').trim().slice(0, 500);
     if (!partial || body.systemPrompt !== undefined) {
       const sp = String(body.systemPrompt ?? '').trim();
-      if (sp.length > 20_000) throw badRequest('System prompt is too long (max 20,000 characters).', 'VALIDATION_ERROR');
+      // Count characters the way the person writing them counts them: one Arabic
+      // letter or one emoji is one character, not two UTF-16 units and not two
+      // UTF-8 bytes. The old check measured UTF-16 units against a 20,000 wall,
+      // which a long pasted prompt hit only at save time, with no warning first.
+      const spChars = [...sp].length;
+      if (spChars > MAX_SYSTEM_PROMPT_CHARS) {
+        const max = MAX_SYSTEM_PROMPT_CHARS.toLocaleString('en-US');
+        const got = spChars.toLocaleString('en-US');
+        throw badRequest(
+          `System prompt is too long (max ${max} characters; this one is ${got}).`,
+          'SYSTEM_PROMPT_TOO_LONG',
+          `موجّه النظام طويل جداً (الحد ${max} حرف، وموجّهك ${got}). اختصره ثم احفظ.`,
+        );
+      }
       out.systemPrompt = sp;
     }
     if (body.temperature !== undefined) out.temperature = clampNumber(body.temperature, 0, 2, 0.7);

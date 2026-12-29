@@ -35,6 +35,7 @@ import type {
   ReScanResponse,
   ReUploadResponse,
 } from '../shared/types';
+import type { AutonomyRunView, AutonomySettings, AutonomyState } from '../shared/autonomy';
 
 export class ApiError extends Error {
   readonly code: string;
@@ -473,6 +474,15 @@ export const api = {
     ),
   reDeleteReport: (base: string, sessionId?: string) =>
     request<{ ok: boolean }>(`/api/re/reports/${enc(base)}${sessionId ? `?sessionId=${enc(sessionId)}` : ''}`, { method: 'DELETE' }),
+
+  // ---- Autonomous mode ----------------------------------------------------
+  autonomyState: () => request<AutonomyState>('/api/autonomy'),
+  saveAutonomySettings: (body: Partial<AutonomySettings>) =>
+    request<{ settings: AutonomySettings }>('/api/autonomy/settings', { method: 'PUT', body: JSON.stringify(body) }),
+  startAutonomy: (body: { goal?: string } = {}) =>
+    request<{ run: AutonomyRunView }>('/api/autonomy/start', { method: 'POST', body: JSON.stringify(body) }),
+  stopAutonomy: (runId?: string) =>
+    request<{ ok: boolean }>('/api/autonomy/stop', { method: 'POST', body: JSON.stringify(runId ? { runId } : {}) }),
 };
 
 export function errorMessage(err: unknown): string {

@@ -191,6 +191,8 @@ export interface SessionPublic {
   usage?: SessionUsage;
   messageCount?: number;
   isDefaultTitle?: boolean;
+  /** Memory-only chat: nothing about its content is stored on the server. */
+  private?: boolean;
 }
 
 export interface ProjectPublic {
@@ -781,4 +783,37 @@ export interface PilotPlanResponse {
   model: { providerId: string; modelId: string; name: string };
   usage: TokenUsage;
   latencyMs: number;
+}
+
+// ---------------------------------------------------------------------------
+// Privacy
+// ---------------------------------------------------------------------------
+
+export interface PrivacyProviderFacts {
+  id: string;
+  name: string;
+  host: string;
+  protocol: Protocol;
+  zeroRetentionFlag: string;
+}
+
+export interface PrivacyStatus {
+  locked: boolean;
+  since: number | null;
+  salt: string;
+  verifier: string;
+  kdf: { name: string; iterations: number; saltBytes: number };
+  cipher: string;
+  transport: { httpsForced: boolean; hsts: boolean; secureCookies: boolean; sameSite: string };
+  storage: {
+    engine: string;
+    sealedMessages: number;
+    plainMessages: number;
+    privateChatsInMemory: number;
+    keyLocation: string;
+    saltLocation: string;
+  };
+  providers: PrivacyProviderFacts[];
+  note: string;
+  utilityProviderId: string | null;
 }

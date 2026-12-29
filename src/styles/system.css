@@ -345,3 +345,28 @@ textarea.input {
   color: var(--accent) !important;
   fill: currentColor;
 }
+
+/* --------------------------------------------------------------------------
+   Palette: one accent. The theme tokens shipped with an indigo/cyan/blue set
+   (violet-soft gradients, a violet-to-blue user bubble, three glow colors),
+   which is what the audit kept counting as four or five competing accents on
+   every screen. These overrides re-point every one of them at the app accent.
+   -------------------------------------------------------------------------- */
+:root,
+[data-theme='light'] {
+  --gradient-soft: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, transparent), color-mix(in srgb, var(--accent) 6%, transparent));
+  --user-bubble: var(--accent-strong, var(--accent));
+  --user-bubble-text: #08110c;
+  --glow-accent: transparent;
+  --glow-cyan: transparent;
+  --glow-pink: transparent;
+}
+[data-theme='dark'],
+:root:not([data-theme='light']) {
+  --gradient-soft: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 7%, transparent));
+  --user-bubble: var(--accent-strong, var(--accent));
+  --user-bubble-text: #08110c;
+  --glow-accent: transparent;
+  --glow-cyan: transparent;
+  --glow-pink: transparent;
+}

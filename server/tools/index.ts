@@ -10,6 +10,10 @@ import type { AgentTool } from './types';
 import { webFetchTool, webSearchTool } from './webTools';
 import { createTerminalTool } from './terminalTool';
 import type { TerminalService } from '../terminal/service';
+import type { BrowserService } from '../browser/service';
+import type { ScheduleService } from '../schedule/service';
+import { createBrowserTools } from './browserTools';
+import { createScheduleTools } from './scheduleTools';
 
 export interface ToolRegistry {
   all: AgentTool[];
@@ -18,7 +22,13 @@ export interface ToolRegistry {
   schemas: (tools: AgentTool[]) => ToolDefinition[];
 }
 
-export function createToolRegistry(deps: { skills: SkillEngine; analyzer: ReAnalyzer; terminal?: TerminalService }): ToolRegistry {
+export function createToolRegistry(deps: {
+  skills: SkillEngine;
+  analyzer: ReAnalyzer;
+  terminal?: TerminalService;
+  browser?: BrowserService;
+  schedules?: ScheduleService;
+}): ToolRegistry {
   const all: AgentTool[] = [
     listFilesTool,
     readFileTool,
@@ -32,6 +42,8 @@ export function createToolRegistry(deps: { skills: SkillEngine; analyzer: ReAnal
     ...createSkillTools(deps.skills),
     ...createReTools(deps.analyzer),
     ...(deps.terminal ? [createTerminalTool(deps.terminal)] : []),
+    ...(deps.browser ? createBrowserTools(deps.browser) : []),
+    ...(deps.schedules ? createScheduleTools(deps.schedules) : []),
   ];
   const byName = new Map(all.map((t) => [t.name, t]));
   const forMode = (mode: AgentMode) => (mode === 'chat' ? [] : all.filter((t) => t.modes.includes(mode)));

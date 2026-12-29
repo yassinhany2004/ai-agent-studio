@@ -229,6 +229,7 @@ export type LiveEventType =
   | 'persona_changed'
   | 'browser_active'
   | 'browser_closed'
+  | 'subagent'
   | 'error';
 
 export interface LiveEvent {
@@ -242,6 +243,50 @@ export interface LiveEvent {
 }
 
 export type EventFilter = 'all' | 'tools' | 'files' | 'terminal';
+
+// ---------------------------------------------------------------------------
+// Sub-agents (one main agent fanning work out to parallel workers)
+// ---------------------------------------------------------------------------
+
+export type SubAgentState = 'queued' | 'running' | 'done' | 'failed' | 'timeout' | 'stopped';
+
+/** One worker of a fan-out, as the main agent and the UI see it. */
+export interface SubAgentView {
+  batchId: string;
+  index: number;
+  label: string;
+  task: string;
+  state: SubAgentState;
+  /** Tools this worker may call; empty means the mode's whole tool set. */
+  tools?: string[];
+  result?: string;
+  error?: string;
+  startedAt?: number;
+  endedAt?: number;
+  durationMs?: number;
+  /** Tokens and cost spent by this worker alone. */
+  usage?: TokenUsage;
+  /** Tool calls it executed, and the last one it started. */
+  steps?: number;
+  lastStep?: string;
+  sessionId?: string;
+}
+
+/** One fan-out: the workers, the cap they ran under, and what it cost in wall-clock. */
+export interface SubAgentBatchView {
+  batchId: string;
+  runId?: string;
+  items: SubAgentView[];
+  concurrency: number;
+  startedAt: number;
+  endedAt?: number;
+  /** Real elapsed time for the whole fan-out. */
+  wallMs?: number;
+  /** Sum of each worker's own duration: what doing them one after another would cost. */
+  sequentialMs?: number;
+  usage?: TokenUsage;
+  status?: 'running' | 'done';
+}
 
 // ---------------------------------------------------------------------------
 // Skills & personas

@@ -209,7 +209,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   });
   const schedules = new ScheduleService(db);
   await schedules.migrate();
-  const tools = createToolRegistry({ skills, analyzer, terminal, browser, schedules });
+  const devices = new DeviceService(db);
+  setDeviceRunner(devices);
+  const tools = createToolRegistry({ skills, analyzer, terminal, browser, schedules, devices });
   const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, browser, schedules });
   // Scheduled wakes fire from here, not from a browser tab: the prompt is added
   // to the session as a message and a normal run starts, so the answer lands in
@@ -238,8 +240,6 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   setInterval(() => browser.sweep(), 60_000).unref?.();
   const games = new GameService({ db, providers });
   const auth = new AuthService(db, { accessCode: config.accessCode, secureCookies: config.nodeEnv === 'production' });
-  const devices = new DeviceService(db);
-  setDeviceRunner(devices);
   const support = new SupportService(db);
   await support.migrate();
   await devices.migrate();
@@ -348,6 +348,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       output: String(body.output || ''),
       exitCode: typeof body.exitCode === 'number' ? body.exitCode : null,
       error: body.error ? String(body.error) : undefined,
+      image: typeof body.image === 'string' ? body.image : undefined,
     });
     res.json({ ok: accepted });
   }));
@@ -403,6 +404,36 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.get('/api/support/admin', ah(async (req, res) => {
     requireOwner(req);
     res.json({ supporters: await support.list(true) });
+  }));
+
+  // Local input control: the switch, the hard stop, and the screenshots the
+  // device tools take.
+  app.patch('/api/devices/:id', ah(async (req, res) => {
+    const inputEnabled = !!(req.body || {}).inputEnabled;
+    const ok = await devices.setInputEnabled(req.auth!.user!.id, req.params.id, inputEnabled);
+    if (!ok) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    res.json({ ok: true, inputEnabled });
+  }));
+
+  app.post('/api/devices/:id/panic', ah(async (req, res) => {
+    const reason = String((req.body || {}).reason || 'stopped from the studio');
+    const ok = await devices.panic(req.auth!.user!.id, req.params.id, reason);
+    if (!ok) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    // Stop any run that was driving that device, so nothing else fires.
+    for (const session of await db.listSessions(undefined, req.auth!.user!.id)) {
+      if (session.deviceId === req.params.id && runner.isRunning(session.id)) runner.stop(session.id);
+    }
+    res.json({ ok: true });
+  }));
+
+  app.get('/api/device/shots/:name', ah(async (req, res) => {
+    const name = String(req.params.name || '');
+    if (!/^[A-Za-z0-9._-]+\.png$/.test(name)) throw badRequest('Bad screenshot name.', 'VALIDATION_ERROR');
+    const file = path.join(config.dataDir, 'device-shots', name);
+    if (!fs.existsSync(file)) throw notFound('Screenshot not found.', 'NOT_FOUND');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.sendFile(file);
   }));
 
   app.post('/api/support/supporters', ah(async (req, res) => {

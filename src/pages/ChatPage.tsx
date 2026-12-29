@@ -14,6 +14,7 @@ import {
   Gamepad2,
   Globe,
   Hammer,
+  Laptop,
   Loader2,
   MessageSquare,
   MonitorSmartphone,
@@ -34,6 +35,7 @@ import { useApp, useActiveSession, selectActiveSession } from '../store';
 import type { I18nKey } from '../i18n';
 import { ApprovalCard } from '../components/ApprovalCard';
 import { BrandCredit } from '../components/BrandCredit';
+import { api, type DevicePublic } from '../api';
 import { Composer } from '../components/Composer';
 import { Markdown } from '../components/Markdown';
 import { copyText, cx, formatCost, formatDuration, formatTokens } from '../lib/format';
@@ -327,6 +329,108 @@ function AssistantMessageView({
   );
 }
 
+
+/** Shows where tools run for this session and lets the user switch to a paired device. */
+function DeviceMenu() {
+  const t = useApp((s) => s.t);
+  const activeSession = useActiveSession();
+  const updateSession = useApp((s) => s.updateSession);
+  const pushToast = useApp((s) => s.pushToast);
+  const liveActive = useApp((s) => s.live.active);
+  const [open, setOpen] = useState(false);
+  const [devices, setDevices] = useState<DevicePublic[]>([]);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await api.listDevices();
+        if (alive) setDevices(res.devices);
+      } catch {
+        /* ignore */
+      }
+    };
+    void load();
+    const id = window.setInterval(load, 8000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
+
+  const current = devices.find((d) => d.id === activeSession?.deviceId) || null;
+  const choose = async (deviceId: string | null) => {
+    setOpen(false);
+    if (!activeSession) return;
+    try {
+      await updateSession({ deviceId });
+      const picked = devices.find((d) => d.id === deviceId);
+      pushToast('success', picked ? t('chat.deviceSet', { name: picked.name }) : t('chat.targetServer'));
+    } catch (err) {
+      pushToast('error', (err as Error).message);
+    }
+  };
+
+  return (
+    <div className="persona-menu" ref={ref}>
+      <button
+        type="button"
+        className={cx('control-btn device-btn', current && 'on-device')}
+        onClick={() => setOpen((v) => !v)}
+        disabled={!activeSession || liveActive}
+        title={t('chat.targetMenu')}
+        aria-expanded={open}
+      >
+        <Laptop size={15} />
+        <span className="control-label">{current ? current.name : t('chat.targetServer')}</span>
+        <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="menu-pop persona-pop" role="menu">
+          <div className="menu-heading">{t('chat.targetMenu')}</div>
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={!current}
+            className={cx('menu-item persona-item', !current && 'selected')}
+            onClick={() => void choose(null)}
+          >
+            <span className="device-dot online" aria-hidden />
+            <span className="menu-item-label">{t('chat.targetServer')}</span>
+          </button>
+          {devices.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={current?.id === d.id}
+              className={cx('menu-item persona-item', current?.id === d.id && 'selected')}
+              onClick={() => void choose(d.id)}
+            >
+              <span className={cx('device-dot', d.online && 'online')} aria-hidden />
+              <span className="menu-item-label">
+                {d.name}
+                {!d.online && <span className="device-sub"> · {t('chat.deviceOffline')}</span>}
+              </span>
+            </button>
+          ))}
+          {devices.length === 0 && <p className="menu-empty">{t('chat.noDevices')}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PersonaMenu() {
   const t = useApp((s) => s.t);
   const personas = useApp((s) => s.personas);
@@ -459,6 +563,7 @@ function ChatHeader() {
       </span>
       <div className="chat-head-spacer" />
       <PersonaMenu />
+      <DeviceMenu />
       <button
         type="button"
         className={cx('control-btn model-btn', !model && 'needs-model')}

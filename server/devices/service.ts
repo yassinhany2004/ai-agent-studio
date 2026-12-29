@@ -23,7 +23,8 @@ export const DEVICES_SCHEMA = `
     code_expires_at BIGINT,
     created_at BIGINT NOT NULL,
     last_seen_at BIGINT,
-    revoked_at BIGINT
+    revoked_at BIGINT,
+    input_enabled INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS device_jobs (
     id TEXT PRIMARY KEY,
@@ -51,6 +52,7 @@ export interface DeviceRow {
   created_at: number;
   last_seen_at: number | null;
   revoked_at: number | null;
+  input_enabled?: number;
 }
 
 export interface DevicePublic {
@@ -58,17 +60,29 @@ export interface DevicePublic {
   name: string;
   platform: string;
   online: boolean;
+  /** Local input control switch: off until the user turns it on. */
+  inputEnabled: boolean;
   createdAt: number;
   lastSeenAt: number | null;
 }
 
-export type DeviceJobKind = 'terminal' | 'file_read' | 'file_write' | 'file_list';
+export type DeviceJobKind =
+  | 'terminal'
+  | 'file_read'
+  | 'file_write'
+  | 'file_list'
+  | 'screen_shot'
+  | 'mouse'
+  | 'keys'
+  | 'windows';
 
 export interface DeviceJobResult {
   ok: boolean;
   output: string;
   exitCode?: number | null;
   error?: string;
+  /** base64 PNG for screen_shot jobs. */
+  image?: string;
 }
 
 interface Pending {
@@ -96,6 +110,7 @@ export class DeviceService {
   constructor(private readonly db: any) {}
 
   async migrate(): Promise<void> {
+    await this.db.sql.prepare('ALTER TABLE devices ADD COLUMN IF NOT EXISTS input_enabled INTEGER NOT NULL DEFAULT 0').run().catch(() => undefined);
     await this.db.sql.exec(DEVICES_SCHEMA);
     try {
       await this.db.sql.exec('ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_id TEXT');
@@ -143,6 +158,7 @@ export class DeviceService {
       name: r.name,
       platform: r.platform,
       online: this.streams.has(r.id),
+      inputEnabled: !!r.input_enabled,
       createdAt: r.created_at,
       lastSeenAt: r.last_seen_at,
     }));
@@ -178,6 +194,38 @@ export class DeviceService {
     if (!token) return null;
     const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL').get(hashToken(token))) as DeviceRow | undefined;
     return row || null;
+  }
+
+  async setInputEnabled(ownerId: string, deviceId: string, on: boolean): Promise<boolean> {
+    const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ? AND owner_id = ?').get(deviceId, ownerId)) as DeviceRow | undefined;
+    if (!row) return false;
+    await this.db.sql.prepare('UPDATE devices SET input_enabled = ? WHERE id = ?').run(on ? 1 : 0, deviceId);
+    if (!on) this.signal(deviceId, 'panic', { reason: 'turned off by the user' });
+    return true;
+  }
+
+  async inputEnabled(deviceId: string): Promise<boolean> {
+    const row = (await this.db.sql.prepare('SELECT input_enabled FROM devices WHERE id = ?').get(deviceId)) as { input_enabled?: number } | undefined;
+    return !!row?.input_enabled;
+  }
+
+  /** Hard stop: kill input now and keep it off until the user turns it back on. */
+  async panic(ownerId: string, deviceId: string, reason = 'stopped from the studio'): Promise<boolean> {
+    const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ? AND owner_id = ?').get(deviceId, ownerId)) as DeviceRow | undefined;
+    if (!row) return false;
+    await this.db.sql.prepare('UPDATE devices SET input_enabled = 0 WHERE id = ?').run(deviceId);
+    this.signal(deviceId, 'panic', { reason });
+    return true;
+  }
+
+  private signal(deviceId: string, event: string, data: Record<string, unknown>): void {
+    const stream = this.streams.get(deviceId);
+    if (!stream) return;
+    try {
+      stream.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    } catch {
+      /* stream already gone */
+    }
   }
 
   async touch(deviceId: string): Promise<void> {

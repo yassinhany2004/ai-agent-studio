@@ -78,6 +78,56 @@ export interface AgentRunnerDeps {
   schedules?: unknown;
 }
 
+/**
+ * The free endpoint (Pollinations Classic) rejects any request whose prompt plus
+ * tool schemas exceeds 16,000 characters, which a full agent context blows past
+ * on the first message. Detect it and send a trimmed request instead of letting
+ * every run fail with a provider error the user cannot act on.
+ */
+const FREE_TIER_CHAR_LIMIT = 16000;
+const FREE_TIER_MARGIN = 700;
+
+function isFreeTierProvider(provider: { baseUrl?: string | null; name?: string | null }): boolean {
+  const url = String(provider?.baseUrl || '').toLowerCase();
+  const name = String(provider?.name || '').toLowerCase();
+  return url.includes('pollinations.ai') || name.includes('(free)') || name.includes('free tier');
+}
+
+function trimForFreeTier(
+  system: string,
+  messages: { role: string; content: unknown }[],
+  tools: unknown[],
+): { system: string; messages: any[]; trimmed: boolean; dropped: number } {
+  const budget = FREE_TIER_CHAR_LIMIT - FREE_TIER_MARGIN;
+  const toolsChars = JSON.stringify(tools || []).length;
+  const shortSystem = [
+    'You are a concise assistant. Answer in the user language.',
+    'Tool use is unavailable on the free tier: never claim to have read files, run commands or changed anything.',
+    'If the request needs tools, say plainly that the free tier cannot run tools and that a provider key unlocks them.',
+  ].join(' ');
+  // Keep the persona but drop the long rule book and tool catalogue.
+  const head = system.slice(0, 900);
+  let sys = head.length < system.length ? `${shortSystem}\n\n${head}` : shortSystem;
+  if (sys.length > 1600) sys = shortSystem;
+
+  const used = () => sys.length + JSON.stringify(messages).length;
+  let kept = messages.slice();
+  let dropped = 0;
+  while (kept.length > 1 && used() + toolsChars > budget) {
+    kept.shift();
+    dropped += 1;
+  }
+  // Last resort: cut the oldest remaining body.
+  if (used() > budget && kept.length) {
+    const last = kept[kept.length - 1];
+    const room = Math.max(200, budget - sys.length - 200);
+    if (typeof last.content === 'string' && last.content.length > room) {
+      last.content = last.content.slice(0, room);
+    }
+  }
+  return { system: sys, messages: kept, trimmed: true, dropped };
+}
+
 const MAX_TOOL_ROUNDS = 12;
 const MAX_TOOL_OUTPUT_MODEL_CHARS = 7000;
 const MAX_TOOL_OUTPUT_LIVE_CHARS = 12_000;
@@ -381,6 +431,7 @@ export class AgentRunner {
           );
         }
         const { provider, model } = resolved;
+        let freeTierNoticeSent = false;
         const settings = await this.buildSettings(run.options.language);
 
         const allowToolsBase = !!model.tool_calling && session.mode !== 'chat';
@@ -498,14 +549,34 @@ export class AgentRunner {
 
         // ---- Model call ------------------------------------------------------
         void this.emitStatus(run, 'thinking', { round });
+        // Free tier: trim the request to what the endpoint accepts, and say so.
+        let requestSystem = context.system;
+        let requestMessages = context.messages;
+        let requestTools: ToolDefinition[] | undefined = toolSchemas.length ? toolSchemas : undefined;
+        if (isFreeTierProvider(provider as any)) {
+          const trimmed = trimForFreeTier(context.system, context.messages as any, toolSchemas);
+          requestSystem = trimmed.system;
+          requestMessages = trimmed.messages;
+          requestTools = undefined;
+          if (!freeTierNoticeSent) {
+            freeTierNoticeSent = true;
+            await this.emit(run, 'notice', {
+              code: 'FREE_TIER_TRIMMED',
+              dropped: trimmed.dropped,
+              messageAr: 'الخطة المجانية: تم تقليص السياق وأدوات الوكيل معطّلة في هذه الجلسة. أضف مفتاح مزوّد لتشغيل الأدوات.',
+              messageEn: 'Free tier: the context was trimmed and agent tools are off in this session. Add a provider key to run tools.',
+            });
+          }
+        }
+
         const request: Omit<ProviderChatRequest, 'model'> = {
-          system: context.system,
-          messages: context.messages,
+          system: requestSystem,
+          messages: requestMessages,
           maxTokens,
           temperature: typeof persona?.temperature === 'number' ? persona.temperature : model.temperature,
           topP: model.top_p,
           stream: true,
-          tools: toolSchemas.length ? toolSchemas : undefined,
+          tools: requestTools,
           promptCaching: true,
           signal: run.controller.signal,
         };

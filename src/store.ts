@@ -384,7 +384,14 @@ export const useApp = create<AppState>()((set, get) => {
         ]);
         const lang: Lang = settings.language === 'ar' ? 'ar' : 'en';
         applyLangToDocument(lang);
-        const draftModel = readStoredModel(models);
+        // The account's primary provider wins over this device's last pick, so
+        // "make this my main provider" means every new chat, not one browser.
+        const primaryDraft =
+          settings.defaultProviderId && settings.defaultModelId &&
+          models.some((m) => m.providerId === settings.defaultProviderId && m.modelId === settings.defaultModelId)
+            ? { providerId: settings.defaultProviderId, modelId: settings.defaultModelId }
+            : null;
+        const draftModel = primaryDraft || readStoredModel(models);
         const draftPersonaId = defaultPersonaIdFor(lang, personas);
         set({
           booted: true,

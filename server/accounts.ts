@@ -27,6 +27,13 @@ const SCRYPT_KEYLEN = 64;
  * owner's password is set. AI_AGENT_STUDIO_OWNER_RECOVERY=1 turns it on too.
  */
 const OWNER_RECOVERY_BUILD_FLAG = false;
+/**
+ * Public registration. Closed on a hosted deployment: an account is created by
+ * the owner (admin panel -> POST /api/admin/users), not by a stranger who found
+ * the link. A deployment with no accounts at all still lets its first account
+ * through, so a fresh instance can be set up.
+ */
+const SIGNUP_OPEN = false;
 const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 10 * 60 * 1000;
 
@@ -218,8 +225,9 @@ export class AuthService {
       authenticated: auth.via === 'account' || auth.via === 'access_code',
       mode: auth.via === 'account' ? 'accounts' : auth.via === 'access_code' ? 'access_code' : userCount === 0 ? 'setup' : 'accounts',
       hasUsers: userCount > 0,
-      // Registration is open to anyone: no invite code, no admin approval.
-      canSignUp: true,
+      // Registration is closed once the workspace has an owner; only the very
+      // first account of a fresh deployment may be created from this page.
+      canSignUp: SIGNUP_OPEN || userCount === 0,
       accessCodeEnabled: this.accessCodeEnabled,
       user: auth.user,
     };
@@ -280,6 +288,18 @@ export class AuthService {
       res.status(429).json({ error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many attempts. Try again shortly.', messageAr: 'محاولات كثيرة. حاول بعد قليل.' } });
       return;
     }
+    const accounts = await this.db.countUsers();
+    if (!SIGNUP_OPEN && accounts > 0) {
+      res.status(403).json({
+        error: {
+          code: 'SIGNUP_CLOSED',
+          message: 'Registration is closed on this site.',
+          messageAr: 'التسجيل مقفول. الموقع مش بيقبل حسابات جديدة.',
+        },
+      });
+      return;
+    }
+
     const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 200);
     const password = String(req.body?.password || '');
     const name = String(req.body?.name || '').trim().slice(0, 60);
@@ -293,7 +313,7 @@ export class AuthService {
       return;
     }
 
-    const firstUser = (await this.db.countUsers()) === 0;
+    const firstUser = accounts === 0;
 
     if (await this.db.getUserByEmail(email)) {
       this.noteFailure(key);

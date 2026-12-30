@@ -33,9 +33,14 @@ const OWNER_RECOVERY_BUILD_FLAG = false;
  * the link. A deployment with no accounts at all still lets its first account
  * through, so a fresh instance can be set up.
  */
-const SIGNUP_OPEN = false;
+const SIGNUP_MODE_KEY = 'registration_mode';
+const OWNER_EMAIL_KEY = 'owner_email';
 const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 10 * 60 * 1000;
+// Account creation is throttled per address so a bot cannot fill the database,
+// while a person who wants an account is never slowed down.
+const MAX_SIGNUPS_PER_HOUR = 5;
+const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
 
 export const AUTH_PUBLIC_API = new Set([
   '/api/health',
@@ -136,6 +141,7 @@ export class AuthService {
   private readonly secureCookies: boolean;
   private readonly audit?: AuthOptions['audit'];
   private readonly failures = new Map<string, { count: number; resetAt: number }>();
+  private readonly creations = new Map<string, number[]>();
 
   constructor(db: StudioDB, options: AuthOptions = {}) {
     this.db = db;
@@ -229,7 +235,7 @@ export class AuthService {
       hasUsers: userCount > 0,
       // Registration is closed once the workspace has an owner; only the very
       // first account of a fresh deployment may be created from this page.
-      canSignUp: SIGNUP_OPEN || userCount === 0,
+      canSignUp: (await this.registrationMode()) === 'open' || userCount === 0,
       accessCodeEnabled: this.accessCodeEnabled,
       user: auth.user,
     };
@@ -282,6 +288,47 @@ export class AuthService {
     return String(req.ip || req.socket?.remoteAddress || 'unknown');
   }
 
+  /** Registration is open unless the owner closes it from the admin panel. */
+  async registrationMode(): Promise<'open' | 'closed'> {
+    try {
+      const raw = await this.db.getSetting(SIGNUP_MODE_KEY);
+      return raw === 'closed' ? 'closed' : 'open';
+    } catch {
+      return 'open';
+    }
+  }
+
+  async setRegistrationMode(mode: 'open' | 'closed'): Promise<void> {
+    await this.db.setSetting(SIGNUP_MODE_KEY, mode);
+  }
+
+  /** Seconds to wait, or 0 when this address may create another account now. */
+  private creationLimited(key: string): number {
+    const now = Date.now();
+    const hits = (this.creations.get(key) || []).filter((t) => now - t < SIGNUP_WINDOW_MS);
+    this.creations.set(key, hits);
+    if (hits.length >= MAX_SIGNUPS_PER_HOUR) {
+      return Math.max(1, Math.ceil((SIGNUP_WINDOW_MS - (now - hits[0])) / 1000));
+    }
+    return 0;
+  }
+
+  private noteCreation(key: string): void {
+    const hits = (this.creations.get(key) || []).filter((t) => Date.now() - t < SIGNUP_WINDOW_MS);
+    hits.push(Date.now());
+    this.creations.set(key, hits);
+  }
+
+  /** The one account allowed to be admin, if the deployment names one. */
+  private async ownerEmail(): Promise<string> {
+    try {
+      const raw = await this.db.getSetting(OWNER_EMAIL_KEY);
+      return String(raw || '').trim().toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
   async signup(req: Request, res: Response): Promise<void> {
     const key = this.clientKey(req);
     const limited = this.rateLimited(key);
@@ -291,12 +338,26 @@ export class AuthService {
       return;
     }
     const accounts = await this.db.countUsers();
-    if (!SIGNUP_OPEN && accounts > 0) {
+    const mode = await this.registrationMode();
+    if (mode === 'closed' && accounts > 0) {
       res.status(403).json({
         error: {
           code: 'SIGNUP_CLOSED',
           message: 'Registration is closed on this site.',
           messageAr: 'التسجيل مقفول. الموقع مش بيقبل حسابات جديدة.',
+        },
+      });
+      return;
+    }
+
+    const throttled = this.creationLimited(key);
+    if (throttled) {
+      res.setHeader('Retry-After', String(throttled));
+      res.status(429).json({
+        error: {
+          code: 'SIGNUP_THROTTLED',
+          message: 'Too many accounts from this address. Try again later.',
+          messageAr: 'حسابات كثيرة من نفس العنوان. حاول بعد شوية.',
         },
       });
       return;
@@ -315,7 +376,11 @@ export class AuthService {
       return;
     }
 
-    const firstUser = accounts === 0;
+    // Only the very first account of an empty deployment is admin, and only when
+    // it is the account the deployment names as owner. Everyone who signs up on
+    // a site that already has an owner is a plain user.
+    const ownerEmail = await this.ownerEmail();
+    const firstUser = accounts === 0 && (!ownerEmail || email === ownerEmail);
 
     if (await this.db.getUserByEmail(email)) {
       this.noteFailure(key);

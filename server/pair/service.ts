@@ -58,6 +58,9 @@ export class PairService {
     // code that is already on a phone.
     for (const grant of this.grants.values()) {
       if (grant.sessionId !== sessionId) continue;
+      // A code that has already signed a phone in is spent: handing it back
+      // would show a dead code next to a phone that is already connected.
+      if (grant.consumedAt) continue;
       grant.control = control;
       grant.lastSeenAt = now;
       return grant;
@@ -100,7 +103,9 @@ export class PairService {
   /** The live code for one chat, for the page that is showing it. */
   forSession(sessionId: string): PairGrant | null {
     for (const grant of this.grants.values()) {
-      if (grant.sessionId === sessionId) return grant;
+      if (grant.sessionId !== sessionId) continue;
+      if (grant.consumedAt) continue;
+      return grant;
     }
     return null;
   }

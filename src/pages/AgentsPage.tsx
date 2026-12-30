@@ -233,7 +233,7 @@ export function AgentsPage() {
 
       <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))' }}>
         {agents.map((a) => (
-          <div key={a.id} style={card}>
+          <div key={a.id} style={open === a.id ? { ...card, gridColumn: '1 / -1' } : card}>
             <div style={row}>
               <span
                 style={{

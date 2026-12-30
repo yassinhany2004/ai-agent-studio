@@ -258,22 +258,6 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
    * which is the way back in when a password is lost. Every session of that
    * account is dropped: a reset that left old sessions alive is not a reset.
    */
-  /** Remove an account and everything it owns. An admin account is never removed here. */
-  router.delete('/users/:id', gate, async (req: AdminRequest, res: Response) => {
-    const userId = String(req.params.id || '');
-    const target = await deps.db.getUserById(userId);
-    if (!target) {
-      res.status(404).json({ error: { code: 'USER_NOT_FOUND', message: 'No such account.', messageAr: 'الحساب غير موجود.' } });
-      return;
-    }
-    if (target.is_owner) {
-      res.status(400).json({ error: { code: 'OWNER_PROTECTED', message: 'The owner account cannot be deleted.', messageAr: 'حساب المالك لا يُحذف.' } });
-      return;
-    }
-    const removed = await deps.db.deleteUser(userId);
-    res.json({ ok: removed });
-  });
-
   router.post('/users/:id/password', gate, async (req: AdminRequest, res: Response) => {
     const userId = String(req.params.id || '');
     const user = await deps.db.getUserById(userId);
@@ -431,7 +415,10 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     }
     // The allowlist decides who is an admin, not the column: an account that can
     // open this panel can never be deleted from inside it.
-    if (await admin.isAdminUser(target)) {
+    // Two answers, one rule: the allowlist decides who is an admin, and the
+    // column is kept as a second lock so an old owner row can never be deleted
+    // out from under the panel.
+    if (target.is_owner || (await admin.isAdminUser(target))) {
       res.status(400).json({ error: { code: 'OWNER_PROTECTED', message: 'An admin account cannot be deleted.', messageAr: 'حساب الإدارة مايتحذفش.' } });
       return;
     }

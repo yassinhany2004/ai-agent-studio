@@ -414,8 +414,12 @@ export const useApp = create<AppState>()((set, get) => {
     boot: async () => {
       applyThemeToDocument(initialTheme);
       try {
-        const auth = await api.getAuthStatus();
-        const about = await api.getAbout().catch(() => BRAND_FALLBACK);
+        // Both are needed before anything paints, so they go out together: one
+        // round-trip saved is a second off a phone's first open.
+        const [auth, about] = await Promise.all([
+          api.getAuthStatus(),
+          api.getAbout().catch(() => BRAND_FALLBACK),
+        ]);
         if (auth.required && !auth.authenticated) {
           set({ booted: true, bootError: null, locked: true, auth, about });
           return;

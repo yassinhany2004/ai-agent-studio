@@ -21,6 +21,7 @@ import { CdpClient } from './screen/cdp';
 import { ScreenHub } from './screen/hub';
 import { PairService } from './pair/service';
 import { mountPairRoutes } from './pair/routes';
+import { BackupService } from './backup/service';
 import type { VoiceOptions } from './voice';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
@@ -82,6 +83,7 @@ export interface AppServices {
   tools: ReturnType<typeof createToolRegistry>;
   runner: AgentRunner;
   games: GameService;
+  backup: BackupService;
   app: express.Express;
 }
 
@@ -331,6 +333,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Mounted above the studio's account wall: /api/admin has its own cookie and
   // its own gate, and /admin serves a separate page. A normal account session
   // gets 403 here, from the server, not a hidden menu item.
+  // One logical backup a day under the data directory, so a restart or a bad
+  // afternoon is recoverable. `npm run restore -- <file>` puts it back.
+  const backup = new BackupService(db, config.dataDir);
+  backup.start();
+
   mountAdminRoutes(app, {
     admin,
     db,
@@ -339,6 +346,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     distDir: config.distDir,
     dataDir: config.dataDir,
     appVersion: config.appVersion,
+    backup,
   });
 
   // ---- Pairing a browser to one chat: the web companion ----------------------
@@ -932,6 +940,73 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     const sinceRaw = await scope.get('privacy_lock_since');
     return { locked: enabled && !!salt && !!verifier, salt, verifier, since: sinceRaw ? Number(sinceRaw) || null : null };
   }
+
+  /**
+   * Everything this account owns, in one file: its chats with their messages,
+   * its projects, its providers (without the key material), its models and its
+   * settings. Scoped by the same owner filter every other read uses, so it can
+   * only ever contain the caller's rows.
+   */
+  app.get('/api/export/account', ah(async (req, res) => {
+    // An export is the caller's own data, even for the owner: the panel's wider
+    // view is a reading convenience, not a licence to hand one account another's
+    // conversations in a file.
+    const me = req.auth?.user || null;
+    const owner = me ? me.id : null;
+    const projects = await db.listProjects(owner);
+    const sessions = await db.listSessions(undefined, owner);
+    const chats = [];
+    for (const session of sessions) {
+      const messages = await db.getMessages(session.id).catch(() => []);
+      chats.push({
+        session,
+        messages: messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          name: m.name || null,
+          createdAt: m.createdAt,
+          attachments: m.attachments || [],
+        })),
+      });
+    }
+    const providers = (await db.listProviderRows(owner)).map((p) => ({
+      id: p.id,
+      name: p.name,
+      baseUrl: p.base_url,
+      protocol: p.protocol,
+      keyHint: p.key_hint,
+      hasKey: !!p.api_key_enc,
+    }));
+    const models = (await db.listModelsForOwner(owner)).map((m) => ({
+      providerId: m.provider_id,
+      modelId: m.model_id,
+      displayName: m.display_name,
+    }));
+    // Sealed values are useless without the browser's key, so they never leave.
+    const settings = me
+      ? (await db.listUserSettings(me.id)).map((row) => ({
+          key: row.key,
+          value: /_enc$/.test(row.key) ? '<sealed>' : row.value,
+        }))
+      : [];
+    const payload = {
+      app: 'AI Agent Studio',
+      version: config.appVersion,
+      exportedAt: new Date().toISOString(),
+      account: me ? { id: me.id, email: me.email, name: me.name, isOwner: !!me.isOwner } : null,
+      projects,
+      chats,
+      providers,
+      models,
+      settings,
+      privateChatsInMemory: db.privateSessions.ids().length,
+    };
+    const safeName = String(me?.email || 'account').replace(/[^a-z0-9._-]/gi, '_');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="ai-agent-studio-${safeName}-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.send(JSON.stringify(payload, null, 2));
+  }));
 
   app.get('/api/privacy/status', ah(async (req, res) => {
     const state = await lockState(req);
@@ -3483,5 +3558,5 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.status(status).json(body);
   });
 
-  return { config, db, vault, bus, providers, skills, analyzer, tools, runner, games, app };
+  return { config, db, vault, bus, providers, skills, analyzer, tools, runner, games, backup, app };
 }

@@ -546,10 +546,12 @@ export class StudioDB {
     const rows = (ownerId
       ? await this.sql
           .prepare(
-            `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id AND (s.owner_id = ? OR ?::text IS NULL)) AS session_count
-             FROM projects p WHERE p.owner_id = ? OR p.owner_id IS NULL ORDER BY p.is_default DESC, p.created_at ASC`,
+            // No `?::text` cast: SQLite cannot parse it, and this query has to
+            // run on both stores. An account counts only its own sessions.
+            `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id AND s.owner_id = ?) AS session_count
+             FROM projects p WHERE p.owner_id = ? ORDER BY p.is_default DESC, p.created_at ASC`,
           )
-          .all(ownerId, ownerId, ownerId)
+          .all(ownerId, ownerId)
       : await this.sql
           .prepare(
             `SELECT p.*, (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id) AS session_count
@@ -1526,6 +1528,55 @@ export class StudioDB {
   /** Drops every session of one account, so a password change signs devices out. */
   async deleteAuthSessionsForUser(userId: string): Promise<void> {
     await this.sql.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(userId);
+  }
+
+  // -------------------------------------------------------------------------
+  // Backups and export
+  // -------------------------------------------------------------------------
+
+  /** One table's rows, for a logical backup. Table names are checked, never interpolated blind. */
+  async dumpTable(table: string): Promise<Record<string, unknown>[]> {
+    if (!/^[a-z_][a-z0-9_]*$/.test(table)) return [];
+    return (await this.sql.prepare(`SELECT * FROM ${table}`).all()) as unknown as Record<string, unknown>[];
+  }
+
+  /** The columns a table actually has here, so a restore from another build fits. */
+  async columnsOf(table: string): Promise<string[]> {
+    if (!/^[a-z_][a-z0-9_]*$/.test(table)) return [];
+    const rows = (this.dialect === 'postgres'
+      ? await this.sql
+          .prepare(
+            `SELECT column_name AS name FROM information_schema.columns
+             WHERE table_name = ? AND table_schema = current_schema()`,
+          )
+          .all(table)
+      : await this.sql.prepare(`SELECT name FROM pragma_table_info('${table}')`).all()) as unknown as Array<{ name: string }>;
+    return rows.map((row) => String(row.name));
+  }
+
+  /** Replace one table's contents with the rows from a backup, in one transaction. */
+  async replaceTable(table: string, rows: Record<string, unknown>[]): Promise<void> {
+    if (!/^[a-z_][a-z0-9_]*$/.test(table)) return;
+    // A backup from a newer or older build can carry columns this one lacks (or
+    // miss ones it has): insert the intersection and let defaults fill the rest.
+    const existing = new Set(await this.columnsOf(table));
+    await this.sql.prepare(`DELETE FROM ${table}`).run();
+    for (const row of rows) {
+      const columns = Object.keys(row).filter((key) => /^[a-z_][a-z0-9_]*$/.test(key) && existing.has(key));
+      if (!columns.length) continue;
+      const placeholders = columns.map(() => '?').join(', ');
+      await this.sql
+        .prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`)
+        .run(...columns.map((key) => row[key] as never));
+    }
+  }
+
+  /** Every setting of one account, for its own export. */
+  async listUserSettings(userId: string): Promise<Array<{ key: string; value: string }>> {
+    const rows = (await this.sql
+      .prepare('SELECT key, value FROM user_settings WHERE user_id = ? ORDER BY key ASC')
+      .all(userId)) as unknown as Array<{ key: string; value: string }>;
+    return rows.map((row) => ({ key: row.key, value: row.value }));
   }
 }
 

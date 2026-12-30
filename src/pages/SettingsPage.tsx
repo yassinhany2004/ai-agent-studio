@@ -13,6 +13,23 @@ import type { I18nKey } from '../i18n';
 import { ACCENT_CHOICES, BACKDROP_CHOICES } from '../../shared/appearance';
 import { PrivacyTab } from './PrivacyPage';
 
+/**
+ * A provider row used to print whatever the upstream returned, which for a
+ * paused provider was the vendor's own notice in another language with a promo
+ * link inside it. Keep the row readable and keep that text out of the UI.
+ */
+function friendlyProviderError(raw: string, lang: 'en' | 'ar'): string {
+  const ar = lang === 'ar';
+  const status = Number((/HTTP (\d{3})/.exec(raw) || [])[1] || 0);
+  if (status >= 500 || /server error/i.test(raw)) {
+    return ar ? 'المزوّد متوقف أو بيرجّع خطأ في الخادم دلوقتي. جرّب تاني بعد شوية.' : 'The provider is down or returning a server error right now. Try again later.';
+  }
+  if (status === 401 || status === 403) return ar ? 'المفتاح مرفوض. راجع مفتاح API.' : 'The API key was rejected. Check the key.';
+  if (status === 404) return ar ? 'العنوان أو النموذج غير موجود. راجع Base URL.' : 'Endpoint or model not found. Check the Base URL.';
+  if (status === 429) return ar ? 'تجاوزت حد الطلبات. جرّب بعد شوية.' : 'Rate limited. Try again later.';
+  return raw.length > 120 ? `${raw.slice(0, 120)}…` : raw;
+}
+
 type Tab = 'general' | 'appearance' | 'providers' | 'mcp' | 'plugins' | 'optimization' | 'privacy';
 
 const TABS: Array<{ key: Tab; label: I18nKey; icon: typeof SettingsIcon }> = [
@@ -344,8 +361,8 @@ function ProviderCard({
           {provider.modelsFetchedAt ? t('settings.providers.lastFetched', { time: formatDateTime(provider.modelsFetchedAt, lang) }) : t('settings.providers.neverFetched')}
         </span>
         {provider.modelsError && (
-          <span className="provider-error" title={provider.modelsError}>
-            <AlertTriangle size={12} /> {provider.modelsError.slice(0, 120)}
+          <span className="provider-error">
+            <AlertTriangle size={12} /> {friendlyProviderError(provider.modelsError, lang)}
           </span>
         )}
       </div>

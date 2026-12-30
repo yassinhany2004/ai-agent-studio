@@ -318,6 +318,7 @@ export class StudioDB {
       }
     }
     await this.ensureOwnershipColumns();
+    await this.backfillProviderOwners();
     await this.ensureBigIntTimestamps();
     await this.ensureSubAgentColumns();
     const now = Date.now();
@@ -329,14 +330,34 @@ export class StudioDB {
     }
   }
 
+  /**
+   * Providers created before they had an owner belong to the account that owns
+   * the workspace (the first account), so the fix never orphans a live key.
+   * Idempotent: it only touches rows whose owner_id is still NULL.
+   */
+  private async backfillProviderOwners(): Promise<void> {
+    const owner = (await this.sql
+      .prepare('SELECT id FROM users WHERE is_owner = 1 ORDER BY created_at ASC LIMIT 1')
+      .get()) as { id?: string } | null;
+    if (!owner?.id) return;
+    try {
+      await this.sql.prepare('UPDATE providers SET owner_id = ? WHERE owner_id IS NULL').run(owner.id);
+    } catch {
+      /* an old build without owner_id: ensureOwnershipColumns will add it next boot */
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Providers
   // -------------------------------------------------------------------------
 
   async listProviderRows(ownerId?: string | null): Promise<ProviderRow[]> {
     if (!ownerId) return (await this.sql.prepare('SELECT * FROM providers ORDER BY created_at ASC').all()) as unknown as ProviderRow[];
+    // A provider carries a key: it belongs to the account that created it, and
+    // only the workspace owner sees every one. Rows left without an owner (from
+    // before providers had one) are the owner's, never a shared default.
     return (await this.sql
-      .prepare('SELECT * FROM providers WHERE owner_id = ? OR owner_id IS NULL ORDER BY created_at ASC')
+      .prepare('SELECT * FROM providers WHERE owner_id = ? ORDER BY created_at ASC')
       .all(ownerId)) as unknown as ProviderRow[];
   }
 
@@ -398,6 +419,17 @@ export class StudioDB {
   // -------------------------------------------------------------------------
   // Models
   // -------------------------------------------------------------------------
+
+  /** Every model of every provider this account may use. */
+  async listModelsForOwner(ownerId?: string | null): Promise<ModelRow[]> {
+    if (!ownerId) return await this.listModels();
+    return (await this.sql
+      .prepare(
+        `SELECT m.* FROM models m JOIN providers p ON p.id = m.provider_id
+         WHERE p.owner_id = ? ORDER BY m.provider_id ASC, m.model_id ASC`,
+      )
+      .all(ownerId)) as unknown as ModelRow[];
+  }
 
   async listModels(providerId?: string): Promise<ModelRow[]> {
     if (providerId) {

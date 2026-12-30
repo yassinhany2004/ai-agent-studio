@@ -66,7 +66,11 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         });
-        const slow = new Promise((resolve) => setTimeout(() => resolve(null), 1500));
+        // 1.5s was too tight: on a phone an ordinary load can take longer than
+        // that, and the waking page then tells the user the server is asleep when
+        // it is not. Only a genuinely slow answer (a real cold start, a dead
+        // connection) should reach that page.
+        const slow = new Promise((resolve) => setTimeout(() => resolve(null), 5000));
         const first = await Promise.race([network.catch(() => null), slow]);
         if (first) return first;
         // Keep the real request going so its response lands in the cache, and

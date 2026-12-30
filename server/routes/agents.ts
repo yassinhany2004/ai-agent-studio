@@ -36,6 +36,13 @@ export interface AgentRouteDeps {
     ownerId?: string | null,
   ) => Promise<{ providerId: string; modelId: string } | null>;
   ah: (fn: any) => any;
+  /**
+   * The hosted browser, when this build has it. Optional so the module still
+   * mounts on a build without Screen Pilot.
+   */
+  screen?: {
+    setBusyCheck?: (fn: (agentId: string) => Promise<boolean>) => void;
+  };
   notFound: (message: string, code?: string, messageAr?: string) => Error;
   badRequest: (message: string, code?: string, messageAr?: string) => Error;
   conflict: (message: string, code?: string, messageAr?: string) => Error;
@@ -46,6 +53,14 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
   // Typed locally so each handler's req/res are inferred here, not lost at the
   // deps boundary.
   const ah = (fn: (req: Request, res: Response) => unknown) => deps.ah(fn);
+
+  // An agent's browser must outlive the tab that was watching it. The screen
+  // service reaps a session 60 s after the last viewer leaves; while the agent
+  // itself is working, that reaper must not take its browser away.
+  deps.screen?.setBusyCheck?.(async (agentId: string) => {
+    const sessionId = await deps.agents.sessionOf(agentId);
+    return !!sessionId && !!deps.runner.isRunning(sessionId);
+  });
 
   // ---- Agent chat ---------------------------------------------------------
   // An agent's chat is its own durable session. The run starts on the server,

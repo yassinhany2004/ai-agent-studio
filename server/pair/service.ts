@@ -24,6 +24,10 @@ export interface PairGrant {
   phoneSeenAt: number | null;
   /** A short label for that phone, from its own user agent. Never a fingerprint. */
   device: string;
+  /** When the code was traded for a session. A code is good for exactly one. */
+  consumedAt: number | null;
+  /** The phone's own session, so the desktop can still see it after it leaves /p. */
+  deviceSessionHash: string | null;
 }
 
 /** No 0/O/1/I/l: a code is read off a screen and typed on a phone. */
@@ -68,9 +72,29 @@ export class PairService {
       lastSeenAt: now,
       phoneSeenAt: null,
       device: '',
+      consumedAt: null,
+      deviceSessionHash: null,
     };
     this.grants.set(grant.code, grant);
     return grant;
+  }
+
+  /** Spend the code: it signed one device in, and it will not sign another. */
+  consume(code: string, deviceSessionHash?: string): void {
+    const grant = this.grants.get(String(code || '').toUpperCase());
+    if (!grant) return;
+    grant.consumedAt = Date.now();
+    grant.lastSeenAt = grant.consumedAt;
+    if (deviceSessionHash) grant.deviceSessionHash = deviceSessionHash;
+  }
+
+  /** The phone is using the app with the session the code gave it. */
+  touchDevice(sessionHash: string): void {
+    if (!sessionHash) return;
+    const now = Date.now();
+    for (const grant of this.grants.values()) {
+      if (grant.deviceSessionHash && grant.deviceSessionHash === sessionHash) grant.lastSeenAt = now;
+    }
   }
 
   /** The live code for one chat, for the page that is showing it. */

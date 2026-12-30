@@ -71,6 +71,12 @@ export interface PairDeps {
    * and the companion answers "not available" for the parts it did not wire
    * instead of failing to build.
    */
+  /**
+   * Trade a proven code for an ordinary session on that account. The bridge
+   * page uses it; it grants nothing the account could not already do, and the
+   * code is spent by it.
+   */
+  signInDevice?: (userId: string, res: Response) => Promise<{ ok: boolean; sessionHash?: string }>;
   /** The chat's messages, or a "locked" answer instead of ciphertext. */
   history?: (sessionId: string, ownerId: string) => Promise<PairHistory>;
   /** A message typed or spoken on the phone, sent into the chat as the user. */
@@ -191,7 +197,9 @@ export function mountPairRoutes(app: Express, deps: PairDeps): void {
 
   const resolve = (req: Request): PairGrant | null => {
     if (pair.blocked(clientKey(req))) return null;
-    return pair.lookup(req.params.code, clientKey(req), deviceLabel(req));
+    const grant = pair.lookup(req.params.code, clientKey(req), deviceLabel(req));
+    // A spent code signed a device in once; it is not a key to anything else.
+    return grant && !grant.consumedAt ? grant : null;
   };
 
   // ---------------------------------------------------------------------------
@@ -266,6 +274,38 @@ export function mountPairRoutes(app: Express, deps: PairDeps): void {
   // ---------------------------------------------------------------------------
   // Session state, screen stream and live events (unchanged contract).
   // ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // The bridge: a proven code becomes a normal session on that account, and the
+  // phone is sent to the app itself. One code, one sign-in.
+  // ---------------------------------------------------------------------------
+  app.post('/p/:code/session', async (req, res) => {
+    noStore(res);
+    if (pair.blocked(clientKey(req))) {
+      res.status(429).json({ error: 'too_many_attempts' });
+      return;
+    }
+    const grant = pair.lookup(req.params.code, clientKey(req), deviceLabel(req));
+    if (!grant) {
+      res.status(404).json({ error: 'expired_or_unknown' });
+      return;
+    }
+    if (grant.consumedAt) {
+      res.status(409).json({ error: 'code_used' });
+      return;
+    }
+    if (!deps.signInDevice) {
+      res.status(501).json({ error: 'sign_in_unavailable' });
+      return;
+    }
+    const signed = await deps.signInDevice(grant.ownerId, res);
+    if (!signed.ok) {
+      res.status(404).json({ error: 'account_gone' });
+      return;
+    }
+    pair.consume(grant.code, signed.sessionHash);
+    res.json({ ok: true, redirect: '/' });
+  });
+
   app.get('/p/:code/state', async (req, res) => {
     noStore(res);
     if (pair.blocked(clientKey(req))) {

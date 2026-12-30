@@ -13,10 +13,11 @@ import type { StudioDB } from '../db';
  * `isOwner` flag the studio UI renders from - is answered by this one predicate,
  * so a second account can never be shown an admin surface.
  *
- * Bootstrap: while no account with an allowlisted address exists yet (a fresh
- * database, or the owner signing up for the first time), the oldest `is_owner`
- * account is admitted, so the deployment can still be set up. As soon as the
- * allowlisted account exists, that fallback stops applying.
+ * Fails closed. The one exception is a deployment that has exactly one account
+ * and no other: a brand-new studio needs somebody to set it up, and there is no
+ * one else to hand the panel to. The moment a second account exists, that
+ * exception is over and only the allowlist opens the panel. Every use of the
+ * exception is logged, so it cannot quietly become the rule.
  */
 
 export interface AdminIdentityUser {
@@ -28,45 +29,75 @@ export interface AdminIdentity {
   /** The configured addresses, lower-cased. */
   readonly emails: string[];
   isAdmin(user: AdminIdentityUser | null | undefined): Promise<boolean>;
-  /** True when an allowlisted account exists, so the fallback is off. */
-  bound(): Promise<boolean>;
+  /** True while the single-account setup exception applies. */
+  bootstrapActive(): Promise<boolean>;
 }
 
-export function createAdminIdentity(db: StudioDB, configured: string[]): AdminIdentity {
+export interface AdminIdentityOptions {
+  /** Called once per address that was refused, and once when the exception is used. */
+  warn?: (message: string) => void;
+}
+
+export function createAdminIdentity(db: StudioDB, configured: string[], options: AdminIdentityOptions = {}): AdminIdentity {
   const emails = (configured || [])
     .map((value) => String(value || '').trim().toLowerCase())
     .filter((value) => value.length > 3 && value.includes('@'));
-  let cached: { bound: boolean; at: number } | null = null;
 
-  const bound = async (): Promise<boolean> => {
-    if (!emails.length) return false;
-    // Only the positive answer is cached: "no allowlisted account yet" is a
-    // bootstrap state that ends the moment that account signs up, and caching it
-    // would leave the previous owner holding the panel for the rest of the TTL.
-    if (cached && cached.bound) return true;
-    let found = false;
+  // The count only ever matters as "is this a one-account studio". Once it is
+  // not, that answer is permanent until an account is deleted, so the positive
+  // result is cached and the negative one is re-read.
+  let knownMany = false;
+  const warn = options.warn || (() => undefined);
+  const warned = new Set<string>();
+
+  const accountCount = async (): Promise<number> => {
     try {
-      const row = (await db.sql
-        .prepare(`SELECT COUNT(*) AS n FROM users WHERE LOWER(email) IN (${emails.map(() => '?').join(', ')})`)
-        .get(...emails)) as any;
-      found = Number(row?.n || 0) > 0;
+      const row = (await db.sql.prepare('SELECT COUNT(*) AS n FROM users').get()) as any;
+      return Number(row?.n || 0);
     } catch {
-      // A failed lookup must not widen access: treat it as "bound" so the
-      // fallback stays off.
-      found = true;
+      // A failed count must not widen access: report "many" so the exception is off.
+      return 2;
     }
-    cached = { bound: found, at: Date.now() };
-    return found;
+  };
+
+  const bootstrapActive = async (): Promise<boolean> => {
+    if (knownMany) return false;
+    const count = await accountCount();
+    if (count > 1) {
+      knownMany = true;
+      return false;
+    }
+    return true;
   };
 
   const isAdmin = async (user: AdminIdentityUser | null | undefined): Promise<boolean> => {
     if (!user) return false;
     const email = String(user.email || '').trim().toLowerCase();
-    if (!emails.length) return !!user.is_owner;
+    if (!emails.length) {
+      // No allowlist configured: the deployment has not named an admin, so the
+      // ownership column is all there is. Say so once, loudly.
+      if (!warned.has('no-allowlist')) {
+        warned.add('no-allowlist');
+        warn('no admin allowlist is configured; the is_owner account is treated as admin');
+      }
+      return !!user.is_owner;
+    }
     if (emails.includes(email)) return true;
-    if (await bound()) return false;
+
+    if (!(await bootstrapActive())) {
+      if (!warned.has(email)) {
+        warned.add(email);
+        warn(`admin refused for ${email}: not on the admin allowlist`);
+      }
+      return false;
+    }
+    // One account, not on the allowlist: this is a studio being set up.
+    if (!warned.has(`bootstrap:${email}`)) {
+      warned.add(`bootstrap:${email}`);
+      warn(`admin granted to ${email} because this studio has a single account; add the admin address to AI_AGENT_STUDIO_ADMIN_EMAILS`);
+    }
     return !!user.is_owner;
   };
 
-  return { emails, isAdmin, bound };
+  return { emails, isAdmin, bootstrapActive };
 }

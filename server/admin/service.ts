@@ -134,7 +134,15 @@ export class AdminService {
   constructor(db: StudioDB, dataDir: string, adminEmails: string[] = []) {
     this.db = db;
     this.dataDir = dataDir;
-    this.identity = createAdminIdentity(db, adminEmails);
+    this.identity = createAdminIdentity(db, adminEmails, {
+      warn: (message) => {
+        // Loud in the process log and in the panel's own log, so a fallback can
+        // never be something that quietly happened.
+        // eslint-disable-next-line no-console
+        console.warn(`[admin] ${message}`);
+        this.log('admin', { detail: message, meta: { allowlist: adminEmails } });
+      },
+    });
   }
 
   /** The admin allowlist, as configured. */

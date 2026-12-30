@@ -100,6 +100,19 @@ export class ProviderService {
     return (await this.db.listProviderRows(ownerId)).map(toProviderPublic);
   }
 
+  /**
+   * A provider row this account may touch, or a 404. The owner (ownerId null)
+   * may touch any; everyone else only the rows they created. It answers 404 for
+   * someone else's provider on purpose: a member must not learn that an id
+   * exists.
+   */
+  async assertOwned(providerId: string, ownerId?: string | null): Promise<ProviderRow> {
+    const row = await this.db.getProviderRow(providerId);
+    if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+    if (ownerId && row.owner_id !== ownerId) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+    return row;
+  }
+
   async getProvider(id: string): Promise<ProviderPublic> {
     const row = await this.db.getProviderRow(id);
     if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
@@ -112,6 +125,7 @@ export class ProviderService {
       throw badRequest('API key is required for this protocol.', 'API_KEY_REQUIRED', 'مفتاح API مطلوب لهذا البروتوكول.');
     }
     const row = await this.db.createProvider({
+      ownerId: input.ownerId ?? null,
       name: clean.name,
       baseUrl: clean.baseUrl,
       protocol: clean.protocol,
@@ -121,9 +135,8 @@ export class ProviderService {
     return toProviderPublic(row);
   }
 
-  async updateProvider(id: string, patch: Partial<ProviderInput> & { fetchModels?: boolean }): Promise<ProviderFetchResult & { provider: ProviderPublic }> {
-    const row = await this.db.getProviderRow(id);
-    if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+  async updateProvider(id: string, patch: Partial<ProviderInput> & { fetchModels?: boolean }, ownerId?: string | null): Promise<ProviderFetchResult & { provider: ProviderPublic }> {
+    const row = await this.assertOwned(id, ownerId);
     const existingKey = this.vault.decrypt(row.api_key_enc);
     const merged: ProviderInput = {
       name: patch.name !== undefined ? patch.name : row.name,
@@ -151,7 +164,8 @@ export class ProviderService {
     return { provider, ok: true, result: { ok: true, messageEn: 'Provider saved.', messageAr: 'تم حفظ المزوّد.' } };
   }
 
-  async deleteProvider(id: string): Promise<void> {
+  async deleteProvider(id: string, ownerId?: string | null): Promise<void> {
+    await this.assertOwned(id, ownerId);
     if (!await this.db.deleteProvider(id)) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
   }
 
@@ -209,9 +223,8 @@ export class ProviderService {
     }
   }
 
-  async testExistingProvider(id: string): Promise<TestConnectionResult> {
-    const row = await this.db.getProviderRow(id);
-    if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+  async testExistingProvider(id: string, ownerId?: string | null): Promise<TestConnectionResult> {
+    const row = await this.assertOwned(id, ownerId);
     return this.runTest(this.resolveConfig(row));
   }
 
@@ -222,9 +235,8 @@ export class ProviderService {
     return { models, latencyMs: Date.now() - started };
   }
 
-  async fetchAndStoreModelsAsync(id: string): Promise<ProviderFetchResult & { provider: ProviderPublic }> {
-    const row = await this.db.getProviderRow(id);
-    if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+  async fetchAndStoreModelsAsync(id: string, ownerId?: string | null): Promise<ProviderFetchResult & { provider: ProviderPublic }> {
+    const row = await this.assertOwned(id, ownerId);
     const started = Date.now();
     try {
       const { models, latencyMs } = await this.fetchModelsForRow(row);
@@ -254,12 +266,16 @@ export class ProviderService {
   // Models
   // -------------------------------------------------------------------------
 
-  async listModels(providerId?: string): Promise<ModelPublic[]> {
-    return (await this.db.listModels(providerId)).map(toModelPublic);
+  async listModels(providerId?: string, ownerId?: string | null): Promise<ModelPublic[]> {
+    if (providerId) {
+      await this.assertOwned(providerId, ownerId);
+      return (await this.db.listModels(providerId)).map(toModelPublic);
+    }
+    return (await this.db.listModelsForOwner(ownerId)).map(toModelPublic);
   }
 
-  async addManualModel(providerId: string, modelId: string, displayName?: string): Promise<ModelPublic> {
-    if (!await this.db.getProviderRow(providerId)) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+  async addManualModel(providerId: string, modelId: string, displayName?: string, ownerId?: string | null): Promise<ModelPublic> {
+    await this.assertOwned(providerId, ownerId);
     const id = String(modelId || '').trim();
     if (!id) throw badRequest('Model ID is required.', 'MODEL_ID_REQUIRED', 'معرّف النموذج مطلوب.');
     if (id.length > 200) throw badRequest('Model ID is too long.', 'MODEL_ID_TOO_LONG');
@@ -268,9 +284,10 @@ export class ProviderService {
     return toModelPublic(row);
   }
 
-  async updateModel(id: string, patch: ModelPatch): Promise<ModelPublic> {
+  async updateModel(id: string, patch: ModelPatch, ownerId?: string | null): Promise<ModelPublic> {
     const row = await this.db.getModelRow(id);
     if (!row) throw notFound('Model not found.', 'MODEL_NOT_FOUND', 'النموذج غير موجود.');
+    if (ownerId) await this.assertOwned(row.provider_id, ownerId);
     const clean: ModelPatch = {};
     if (patch.displayName !== undefined) clean.displayName = String(patch.displayName).trim().slice(0, 160) || row.model_id;
     if (patch.contextWindow !== undefined) clean.contextWindow = Math.round(clampNumber(patch.contextWindow, 1024, 10_000_000, row.context_window));
@@ -285,7 +302,12 @@ export class ProviderService {
     return toModelPublic((await this.db.updateModel(id, clean))!);
   }
 
-  async deleteModel(id: string): Promise<void> {
+  async deleteModel(id: string, ownerId?: string | null): Promise<void> {
+    if (ownerId) {
+      const row = await this.db.getModelRow(id);
+      if (!row) throw notFound('Model not found.', 'MODEL_NOT_FOUND', 'النموذج غير موجود.');
+      await this.assertOwned(row.provider_id, ownerId);
+    }
     if (!await this.db.deleteModel(id)) throw notFound('Model not found.', 'MODEL_NOT_FOUND', 'النموذج غير موجود.');
   }
 
@@ -334,9 +356,13 @@ export class ProviderService {
     return { ...result, usage };
   }
 
-  private async resolveModel(providerId: string, modelId: string): Promise<{ row: ProviderRow; model: ModelRow; config: ProviderConfig }> {
+  private async resolveModel(providerId: string, modelId: string, ownerId?: string | null): Promise<{ row: ProviderRow; model: ModelRow; config: ProviderConfig }> {
     const row = await this.db.getProviderRow(providerId);
     if (!row) throw new ProviderError('NOT_FOUND', 'The selected provider no longer exists.');
+    // A run may only use a provider its own account owns; the owner runs on
+    // anything. Without this, an id alone would be enough to spend someone
+    // else's key.
+    if (ownerId && row.owner_id !== ownerId) throw new ProviderError('NOT_FOUND', 'The selected provider no longer exists.');
     const model = await this.db.getModelByProviderModel(providerId, modelId);
     if (!model) throw new ProviderError('NOT_FOUND', `Model "${modelId}" is not configured for provider "${row.name}". Fetch models or add it manually.`);
     return { row, model, config: this.resolveConfig(row) };
@@ -408,8 +434,8 @@ export class ProviderService {
   }
 
   // Used by AgentRunner to resolve model settings before a run.
-  async resolveModelForRun(providerId: string, modelId: string): Promise<{ provider: ProviderRow; model: ModelRow; config: ProviderConfig }> {
-    const { row, model, config } = await this.resolveModel(providerId, modelId);
+  async resolveModelForRun(providerId: string, modelId: string, ownerId?: string | null): Promise<{ provider: ProviderRow; model: ModelRow; config: ProviderConfig }> {
+    const { row, model, config } = await this.resolveModel(providerId, modelId, ownerId);
     return { provider: row, model, config };
   }
 

@@ -17,7 +17,18 @@
     <title>AI Agent Studio</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Painted before the app bundle arrives, so a slow first load shows a
+           real state instead of a black screen. React replaces this on mount. -->
+      <div id="boot-placeholder" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0C130F;color:#E8F2EC;direction:rtl;font-family:system-ui,-apple-system,'Segoe UI',sans-serif">
+        <div style="text-align:center;max-width:340px;padding:24px">
+          <div style="width:34px;height:34px;margin:0 auto 16px;border-radius:50%;border:3px solid rgba(124,227,174,.25);border-top-color:#7CE3AE;animation:boot-spin 1s linear infinite"></div>
+          <div style="font-size:16px;font-weight:700">بنجهز الموقع...</div>
+          <div style="font-size:13px;opacity:.65;margin-top:8px;line-height:1.6">أول فتح بعد فترة سكون بياخد ثواني. استنى لحظة وهيفتح لوحده.</div>
+        </div>
+      </div>
+      <style>@keyframes boot-spin{to{transform:rotate(360deg)}}</style>
+    </div>
     <script src="./boot-guard.js" defer></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

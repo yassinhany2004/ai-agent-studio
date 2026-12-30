@@ -232,8 +232,8 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
       send('ready', { key: info.key, cwd: info.cwd, harness: agent.harness });
       const unsubscribe = terminal.subscribe(
         info.key,
-        (chunk) => send('chunk', chunk),
-        (code) => {
+        (chunk: { seq: number; data: string }) => send('chunk', chunk),
+        (code: number) => {
           send('exit', { code });
           res.end();
         },

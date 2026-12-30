@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Laptop, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
+import { AlertTriangle, Users, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Laptop, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
 import { api, apiErrorText, type DevicePublic } from '../api';
 import { useApp } from '../store';
 import type { AuthUser } from '../../shared/types';
@@ -248,6 +248,7 @@ function ProviderCard({
   onEdit: () => void;
   onDeleted: () => void;
 }) {
+  const isAdmin = !!useApp((s) => s.auth.user?.isOwner);
   const t = useApp((s) => s.t);
   const lang = useApp((s) => s.lang);
   const pushToast = useApp((s) => s.pushToast);
@@ -325,9 +326,15 @@ function ProviderCard({
         </div>
         <div className="provider-card-badges">
           <span className="pill-soft accent">{PROTOCOL_LABELS[provider.protocol]}</span>
-          <span className={cx('pill-soft', provider.hasKey ? 'ok' : 'muted')}>
-            <KeyRound size={11} /> {provider.hasKey ? t('settings.providers.keySet', { hint: provider.keyHint }) : t('settings.providers.noKey')}
-          </span>
+          {provider.shared ? (
+            <span className="pill-soft accent" title={t('settings.providers.sharedHint')}>
+              <Users size={11} /> {t('settings.providers.shared')}
+            </span>
+          ) : (
+            <span className={cx('pill-soft', provider.hasKey ? 'ok' : 'muted')}>
+              <KeyRound size={11} /> {provider.hasKey ? t('settings.providers.keySet', { hint: provider.keyHint }) : t('settings.providers.noKey')}
+            </span>
+          )}
         </div>
       </div>
 
@@ -351,12 +358,18 @@ function ProviderCard({
           {busy === 'fetch' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} {busy === 'fetch' ? t('settings.providers.fetching') : t('settings.providers.fetchModels')}
         </button>
         <span className="flex-spacer" />
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onEdit} disabled={!!busy}>
-          <Pencil size={14} /> {t('common.edit')}
-        </button>
-        <button type="button" className="btn btn-ghost btn-sm danger-text" onClick={() => void remove()} disabled={!!busy}>
-          {busy === 'delete' ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />} {t('common.delete')}
-        </button>
+        {/* A shared row belongs to the workspace, not to the account looking at
+            it, so editing and deleting stay with the admin. */}
+        {(!provider.shared || isAdmin) && (
+          <>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onEdit} disabled={!!busy}>
+              <Pencil size={14} /> {t('common.edit')}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm danger-text" onClick={() => void remove()} disabled={!!busy}>
+              {busy === 'delete' ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />} {t('common.delete')}
+            </button>
+          </>
+        )}
       </div>
 
       {result && (
@@ -382,6 +395,7 @@ function ProviderCard({
 }
 
 function ProvidersTab() {
+  const isAdmin = !!useApp((s) => s.auth.user?.isOwner);
   const t = useApp((s) => s.t);
   const lang = useApp((s) => s.lang);
   const providers = useApp((s) => s.providers);
@@ -495,7 +509,7 @@ function ProvidersTab() {
           </div>
         </div>
 
-        {providers.length > 0 && (
+        {providers.some((p) => !p.shared) && (
           <div className="manual-model-row">
             <select
               className="select"
@@ -504,7 +518,7 @@ function ProvidersTab() {
               aria-label={t('common.provider')}
               disabled={!providers.length}
             >
-              {providers.map((p) => (
+              {providers.filter((p) => !p.shared).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -560,14 +574,16 @@ function ProvidersTab() {
                   {m.streaming ? <span className="pill-soft ok">stream</span> : null}
                   <span className="pill-soft muted">{m.source === 'manual' ? t('settings.models.sourceManual') : t('settings.models.sourceFetched')}</span>
                 </div>
-                <div className="model-row-actions">
-                  <button type="button" className="icon-btn sm" onClick={() => setEditingModel(m)} title={t('common.edit')} aria-label={t('common.edit')}>
-                    <Pencil size={14} />
-                  </button>
-                  <button type="button" className="icon-btn sm danger-ghost" onClick={() => void removeModel(m)} title={t('common.delete')} aria-label={t('common.delete')}>
-                    <Trash2 size={14} />
-                  </button>
-                </div>
+                {(isAdmin || !providers.find((p) => p.id === m.providerId)?.shared) && (
+                  <div className="model-row-actions">
+                    <button type="button" className="icon-btn sm" onClick={() => setEditingModel(m)} title={t('common.edit')} aria-label={t('common.edit')}>
+                      <Pencil size={14} />
+                    </button>
+                    <button type="button" className="icon-btn sm danger-ghost" onClick={() => void removeModel(m)} title={t('common.delete')} aria-label={t('common.delete')}>
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

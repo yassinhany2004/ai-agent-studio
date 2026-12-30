@@ -149,6 +149,8 @@ async function browserbaseRelease(cfg: ScreenConfig, id: string): Promise<void> 
 
 export class ScreenService {
   private sessions = new Map<string, ScreenSession>();
+  /** Told whether an agent is still working; see setBusyCheck. */
+  private busy: ((agentId: string) => Promise<boolean>) | null = null;
 
   status(): ScreenStatus {
     const cfg = screenConfig();
@@ -259,13 +261,23 @@ export class ScreenService {
     }
   }
 
+  /**
+   * A session may also belong to an agent that is still working: while it is,
+   * the browser is not idle just because nobody is watching. Wired by the
+   * agents routes; absent, the sweep behaves exactly as before.
+   */
+  setBusyCheck(fn: (agentId: string) => Promise<boolean>): void {
+    this.busy = fn;
+  }
+
   /** Expire sessions at our cap and reap idle ones, so none outlives its viewers. */
-  sweep(): void {
+  async sweep(): Promise<void> {
     const cfg = screenConfig();
     const now = Date.now();
     for (const [agentId, s] of this.sessions) {
       const expired = now >= s.expiresAt;
-      const idle = s.viewers === 0 && now - s.lastViewerAt > cfg.idleGraceMs;
+      const working = this.busy ? await this.busy(agentId).catch(() => false) : false;
+      const idle = !working && s.viewers === 0 && now - s.lastViewerAt > cfg.idleGraceMs;
       if (expired) s.status = 'expired';
       if (expired || idle) void this.close(agentId);
     }

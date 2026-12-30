@@ -50,10 +50,16 @@ export function ModelPicker() {
 
   const close = () => setOpen(false);
 
-  const choose = async (m: ModelPublic) => {
-    await selectModelForCurrent(m.providerId, m.modelId);
-    pushToast('success', t('chat.modelSwitched', { model: m.displayName || m.modelId }));
+  /**
+   * Switching a model is a local choice, so it lands locally: the sheet closes
+   * and the header changes on the tap, and the session row is saved behind it.
+   * Waiting for the server here made every switch feel like a slow page on a
+   * phone, because the round-trip to the host held the sheet open.
+   */
+  const choose = (m: ModelPublic) => {
     close();
+    pushToast('success', t('chat.modelSwitched', { model: m.displayName || m.modelId }));
+    void selectModelForCurrent(m.providerId, m.modelId);
   };
 
   const addManual = async () => {
@@ -66,7 +72,7 @@ export function ModelPicker() {
       await refreshModels();
       pushToast('success', t('settings.models.added'));
       setManualModelId('');
-      await choose(created);
+      choose(created);
     } catch (err) {
       pushToast('error', apiErrorText(err, lang));
     } finally {

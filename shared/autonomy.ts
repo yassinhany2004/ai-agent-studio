@@ -45,6 +45,7 @@ export type AutonomyStopReason =
   | 'wall_clock'
   | 'steps'
   | 'cost'
+  | 'usage_cap'
   | 'session_missing'
   | 'error';
 

@@ -154,6 +154,29 @@ export interface SessionUsage {
   completionTokens: number;
 }
 
+/**
+ * The account's own daily allowance, as the app shows it: what applies today,
+ * what has been used, and when it comes back.
+ */
+export interface UsageCapStatus {
+  capped: boolean;
+  reason: 'tokens' | 'cost' | null;
+  tokensUsed: number;
+  /** 0 = no cap on this side. */
+  tokensLimit: number;
+  costUsed: number;
+  /** 0 = no cap on this side. */
+  costLimit: number;
+  /** The counting day (UTC), YYYY-MM-DD. */
+  day: string;
+  /** When the allowance comes back (epoch ms). */
+  resetAt: number;
+  /** Where the caps came from. */
+  source: 'account' | 'default' | 'none';
+  messageAr: string;
+  messageEn: string;
+}
+
 export interface PendingApproval {
   approvalId: string;
   callId: string;

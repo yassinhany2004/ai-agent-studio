@@ -117,7 +117,7 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
   };
 
   return (
-    <div className={cx('session-row', active && 'active')}>
+    <div className={cx('session-row', active && 'active')} data-session-id={session.id}>
       {renaming ? (
         <input
           className="rename-input"

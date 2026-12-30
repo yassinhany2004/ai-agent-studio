@@ -3,6 +3,7 @@ import { Bot, Plus, RefreshCw, Trash2, Zap } from 'lucide-react';
 import { useApp } from '../store';
 import { AgentScreen } from '../components/AgentScreen';
 import { AgentChat } from '../components/AgentChat';
+import { AgentTerminal } from '../components/AgentTerminal';
 
 /**
  * Agents.
@@ -363,6 +364,7 @@ export function AgentsPage() {
             )}
 
             {open === a.id && <AgentChat agentId={a.id} agentName={a.name} />}
+            {open === a.id && <AgentTerminal agentId={a.id} agentName={a.name} />}
           </div>
         ))}
       </div>

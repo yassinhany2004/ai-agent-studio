@@ -176,7 +176,7 @@ export interface AppState {
   setLiveFilter: (f: EventFilter) => void;
 
   // Notifications & dialogs
-  pushToast: (kind: ToastKind, message: string) => void;
+  pushToast: (kind: ToastKind, message: string) => number;
   dismissToast: (id: number) => void;
   confirm: (opts: { title: string; message: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }) => Promise<boolean>;
   resolveConfirm: (ok: boolean) => void;
@@ -670,6 +670,7 @@ export const useApp = create<AppState>()((set, get) => {
       set({ toasts: [...get().toasts, { id, kind, message }].slice(-5) });
       const ttl = kind === 'error' ? 6500 : 4200;
       setTimeout(() => get().dismissToast(id), ttl);
+      return id;
     },
 
     dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
@@ -1462,7 +1463,18 @@ export const useApp = create<AppState>()((set, get) => {
           if (!s.stopping) return;
           set({ stopping: false, streamingText: '', streamingRunId: null });
         }, 6000);
-        get().pushToast('info', get().t('toast.stopSent'));
+        const stopToast = get().pushToast('info', get().t('toast.stopSent'));
+        // The toast is about a stop that is in progress; the moment the run
+        // reports stopped there is nothing left to tell him, so it goes then,
+        // not on a timer that outlives the stop.
+        const clearWhenStopped = () => {
+          if (!get().stopping) {
+            get().dismissToast(stopToast);
+            return;
+          }
+          window.setTimeout(clearWhenStopped, 250);
+        };
+        window.setTimeout(clearWhenStopped, 250);
       } catch (err) {
         set({ stopping: false });
         get().pushToast('error', apiErrorText(err, get().lang));

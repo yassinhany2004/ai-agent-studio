@@ -324,7 +324,13 @@ function connectSSE(sessionId: string, afterSeq: number): void {
   };
 }
 
+// A session the user deleted must never come back into the list. A load that was
+// already in flight when the delete landed would otherwise re-add it as a ghost
+// row that only a reload clears.
+const deletedSessionIds = new Set<string>();
+
 function upsertSessionInList(list: SessionPublic[], session: SessionPublic): SessionPublic[] {
+  if (deletedSessionIds.has(session.id)) return list;
   const idx = list.findIndex((s) => s.id === session.id);
   if (idx === -1) return [session, ...list];
   const copy = [...list];
@@ -817,7 +823,7 @@ export const useApp = create<AppState>()((set, get) => {
       try {
         const [session, stored, evRes] = await Promise.all([api.getSession(id), api.getMessages(id), api.getEvents(id, 0, 4000)]);
         const messages = await openMessages(stored);
-        if (get().activeSessionId !== id || sessionSwitchToken !== token) return;
+        if (get().activeSessionId !== id || sessionSwitchToken !== token || deletedSessionIds.has(id)) return;
         const events = evRes.events || [];
         for (const ev of events) if (ev.seq > 0) seenEventSeqs.add(ev.seq);
         let live = deriveLive(events);
@@ -1016,6 +1022,7 @@ export const useApp = create<AppState>()((set, get) => {
     deleteSession: async (id) => {
       try {
         await api.deleteSession(id);
+        deletedSessionIds.add(id);
         set((s) => ({ sessions: s.sessions.filter((x) => x.id !== id) }));
         if (get().activeSessionId === id) get().closeActiveSession();
         get().pushToast('success', get().t('toast.sessionDeleted'));

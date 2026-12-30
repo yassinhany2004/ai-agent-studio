@@ -97,6 +97,10 @@
   .msg.assistant .bubble { background: var(--panel-2); border: 1px solid var(--line); border-start-start-radius: 6px; }
   .msg .meta { font-size: 10.5px; color: var(--muted); margin-top: 4px; padding: 0 4px; }
   .msg.user .meta { text-align: end; }
+  /* A run that failed: the phone must say so in the conversation, not only in the log. */
+  .msg.error { align-self: stretch; max-width: 100%; }
+  .msg.error .bubble { background: rgba(224, 98, 93, 0.12); border: 1px solid var(--err); color: #ffd9d7; }
+  .msg.error .meta { color: var(--err); }
   .typing { display: inline-flex; gap: 4px; align-items: center; }
   .typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
   .typing i:nth-child(2) { animation-delay: .15s; }
@@ -556,6 +560,32 @@
     if (stick) scrollToEnd();
   }
 
+  var lastErrorShown = '';
+  /* A failed run is an answer too: put it in the chat, not just in النشاط. */
+  function showRunError(text) {
+    var msg = String(text || '').trim() || 'حصل خطأ والرد ماجاش.';
+    if (streamMsg) { streamMsg.row.remove(); streamMsg = null; }
+    running = false;
+    renderRunState();
+    if (msg === lastErrorShown) return;
+    lastErrorShown = msg;
+    var stick = atEnd();
+    var row = document.createElement('div');
+    row.className = 'msg error';
+    var b = document.createElement('div');
+    b.className = 'bubble';
+    b.textContent = msg;
+    row.appendChild(b);
+    var m = document.createElement('div');
+    m.className = 'meta';
+    m.textContent = fmtTime(Date.now()) + ' · الرد ماجاش';
+    row.appendChild(m);
+    $('msgs').appendChild(row);
+    $('chat-empty').classList.add('hidden');
+    $('chat-count').textContent = String($('msgs').children.length);
+    if (stick) scrollToEnd();
+  }
+
   function finishAssistant(data) {
     var text = String((data && data.content) || '');
     if (streamMsg) {
@@ -648,6 +678,7 @@
     switch (ev.type) {
       case 'run_started':
         running = true;
+        lastErrorShown = '';
         renderRunState();
         addStep({ phase: 'session', name: 'الوكيل بدأ شغل', detail: String(d.mode || ''), ts: ev.ts, status: 'running' });
         break;
@@ -655,6 +686,7 @@
         running = false;
         renderRunState();
         addStep({ phase: 'session', name: d.status === 'done' ? 'خلص الشغل' : 'وقف', detail: String(d.error || d.status || ''), ts: ev.ts, status: d.status === 'done' ? 'ok' : 'error' });
+        if (d.status !== 'done' && d.error) showRunError(String(d.error));
         break;
       case 'user_message':
         addStep({ phase: 'session', name: 'طلب جديد', detail: String(d.content || ''), ts: ev.ts, status: 'ok' });
@@ -697,6 +729,7 @@
         break;
       case 'error':
         addStep({ phase: 'session', name: 'خطأ', detail: String(d.message || ''), ts: ev.ts, status: 'error' });
+        showRunError(String(d.message || ''));
         break;
       default:
         break;

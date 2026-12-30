@@ -64,9 +64,10 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
   // clipped by that scroll container: the lower items existed but were painted
   // outside the visible area. The menu is portalled to the body and placed from
   // the button's rect instead.
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const MENU_HEIGHT = 214;
+  const MENU_WIDTH = 232;
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState(session.title);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -167,9 +168,10 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
               const rect = e.currentTarget.getBoundingClientRect();
               const below = rect.bottom + 4;
               const above = rect.top - MENU_HEIGHT - 4;
+              const left = Math.min(Math.max(8, rect.right - MENU_WIDTH), window.innerWidth - MENU_WIDTH - 8);
               setMenuPos({
                 top: below + MENU_HEIGHT > window.innerHeight - 8 ? Math.max(8, above) : below,
-                right: Math.max(8, window.innerWidth - rect.right),
+                left: Math.max(8, left),
               });
               setMenuOpen((v) => !v);
             }}
@@ -179,7 +181,7 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
             <MoreHorizontal size={16} />
           </button>
           {menuOpen && menuPos && createPortal(
-            <div className="menu-pop menu-pop-fixed" role="menu" ref={menuRef} style={{ top: menuPos.top, right: menuPos.right }}>
+            <div className="menu-pop menu-pop-fixed" role="menu" ref={menuRef} style={{ top: menuPos.top, left: menuPos.left }}>
               <button
                 type="button"
                 className="menu-item"

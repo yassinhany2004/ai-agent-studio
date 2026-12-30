@@ -22,6 +22,27 @@ import './styles/ui-pass6-bg.css';
 import './styles/ui-pass7-fonts.css';
 import './styles/ui-pass8-theme.css';
 
+// A deploy replaces every hashed chunk. A tab that was open across one fails to
+// import a route chunk and lands on the error screen, so reload once and let the
+// tab pick up the new build. The timestamp guard stops a reload loop when a
+// chunk is genuinely missing.
+window.addEventListener('vite:preloadError', () => {
+  const key = 'aias:preload-reload';
+  let last = 0;
+  try {
+    last = Number(window.sessionStorage.getItem(key) || 0);
+  } catch {
+    /* storage can be blocked; the reload below still fixes the tab */
+  }
+  if (Date.now() - last < 30_000) return;
+  try {
+    window.sessionStorage.setItem(key, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+  window.location.reload();
+});
+
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');
 

@@ -477,20 +477,24 @@ export class AgentRunner {
    * model (mini/flash/haiku/lite/...) is used. If neither exists we fall back to
    * deterministic local heuristics instead of spending the main model's tokens.
    */
-  private async resolveUtilityModel(): Promise<{ providerId: string; modelId: string } | null> {
+  private async resolveUtilityModel(ownerId?: string | null): Promise<{ providerId: string; modelId: string } | null> {
     const { db, providers } = this.deps;
+    // Utility work runs on the same account as the chat: its own providers plus
+    // the shared ones, never somebody else's row.
+    const ownerRow = ownerId ? await db.getUserById(ownerId) : null;
+    const ownerScope: string | null = !ownerId || ownerRow?.is_owner ? null : ownerId;
     const pid = await db.getSetting('utility_provider_id');
     const mid = await db.getSetting('utility_model_id');
     if (pid === 'off') return null;
     if (pid && mid) {
       try {
-        await providers.resolveModelForRun(pid, mid);
+        await providers.resolveModelForRun(pid, mid, ownerScope);
         return { providerId: pid, modelId: mid };
       } catch {
         /* stored utility model is gone — fall through to auto routing */
       }
     }
-    const models = await db.listModels();
+    const models = ownerScope ? await db.listModelsForOwner(ownerScope) : await db.listModels();
     const pattern = /(mini|flash|haiku|small|lite|nano|tiny|\b[1-8]b\b)/i;
     const small = models.filter((m) => pattern.test(m.model_id) || pattern.test(m.display_name || ''));
     if (!small.length) return null;
@@ -619,7 +623,7 @@ export class AgentRunner {
           let summary = '';
           let method: 'llm' | 'extractive' = 'extractive';
           let cached = false;
-          const utility = await this.resolveUtilityModel();
+          const utility = await this.resolveUtilityModel(session.ownerId);
           if (utility) {
             try {
               const res = await this.deps.providers.completeUtility({
@@ -1665,7 +1669,7 @@ export class AgentRunner {
       let generatedBy: 'llm' | 'fallback' = 'fallback';
       let cached = false;
 
-      const util = await this.resolveUtilityModel();
+      const util = await this.resolveUtilityModel(session.ownerId);
       if (util) {
         try {
           const res = await providers.completeUtility({

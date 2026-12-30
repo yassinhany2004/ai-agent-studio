@@ -87,6 +87,8 @@ export function commandNeedsApproval(command: string, workspace?: string): { nee
 
 export class TerminalService {
   private readonly sessions = new Map<string, Session>();
+  /** Optional per-session transcript file, used by an agent's own shell. */
+  private readonly logs = new Map<string, string>();
   private readonly dataDir: string;
   private sweeper: NodeJS.Timeout | null = null;
   /** Kernel-level jail in front of every shell; falls back cleanly if absent. */
@@ -127,15 +129,24 @@ export class TerminalService {
     return `${ownerId || 'shared'}::${sessionId}`;
   }
 
-  /** Start (or reuse) the PTY for a session. */
-  open(ownerId: string | null, sessionId: string, shell = '/bin/bash'): TerminalSessionInfo {
+  /**
+   * Start (or reuse) the PTY for a session.
+   *
+   * `workdir` lets an agent's shell run inside the agent's own directory instead
+   * of the generic per-session workspace, so the files it sees are the same ones
+   * its chat writes. It is still confined to the data directory.
+   */
+  open(ownerId: string | null, sessionId: string, shell = '/bin/bash', workdir?: string): TerminalSessionInfo {
     const key = this.keyFor(ownerId, sessionId);
     const existing = this.sessions.get(key);
     if (existing && existing.pty) return { ...existing.info, alive: true };
 
     const require = createRequire(import.meta.url);
     const pty = require('node-pty');
-    const cwd = this.workspaceFor(ownerId, sessionId);
+    const root = path.resolve(this.dataDir);
+    const wanted = workdir ? path.resolve(workdir) : '';
+    const cwd = wanted && (wanted === root || wanted.startsWith(`${root}${path.sep}`)) ? wanted : this.workspaceFor(ownerId, sessionId);
+    fs.mkdirSync(cwd, { recursive: true });
     const home = path.join(cwd, '.home');
     fs.mkdirSync(home, { recursive: true });
 
@@ -202,13 +213,32 @@ export class TerminalService {
       startedAt: Date.now(),
       lastActivity: Date.now(),
     };
-    const session: Session = { info, pty: proc, buffer: '', seq: 0, listeners: new Set(), exitListeners: new Set() };
+    const logPath = this.logs.get(key);
+    let seeded = '';
+    if (logPath) {
+      try {
+        // A restart keeps the agent's shell history: the tail of its transcript
+        // is what a late subscriber would have seen anyway.
+        const text = fs.readFileSync(logPath, 'utf8');
+        seeded = text.slice(-MAX_BUFFER);
+      } catch {
+        /* first run */
+      }
+    }
+    const session: Session = { info, pty: proc, buffer: seeded, seq: 0, listeners: new Set(), exitListeners: new Set() };
     this.sessions.set(key, session);
 
     proc.onData((data: string) => {
       session.info.lastActivity = Date.now();
       session.buffer = (session.buffer + data).slice(-MAX_BUFFER);
       session.seq += 1;
+      if (logPath) {
+        // The transcript belongs to the agent, not to the tab: it is written as
+        // the output arrives, so closing the page loses nothing.
+        fs.appendFile(logPath, data, () => {
+          /* a full disk must not take the shell down */
+        });
+      }
       for (const fn of session.listeners) {
         try {
           fn({ seq: session.seq, data });
@@ -259,6 +289,21 @@ export class TerminalService {
     if (verdict.needsApproval && !approved) return { accepted: false, needsApproval: true, reason: verdict.reason };
     this.write(key, `${command}\n`);
     return { accepted: true, needsApproval: verdict.needsApproval };
+  }
+
+  /**
+   * Keep this session's transcript on disk at `file`, and replay its tail when
+   * the session is opened again.
+   */
+  attachLog(ownerId: string | null, sessionId: string, file: string): void {
+    const key = this.keyFor(ownerId, sessionId);
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.appendFileSync(file, '');
+      this.logs.set(key, file);
+    } catch {
+      /* no transcript is better than a shell that refuses to start */
+    }
   }
 
   /** Replay what a late subscriber missed. */

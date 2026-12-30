@@ -158,6 +158,16 @@ function GeneralTab() {
           </div>
 
           <div className="field">
+            <span>{t('settings.export.title')}</span>
+            <div className="row" style={{ alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <a className="btn btn-ghost btn-sm" href="/api/export/account" download>
+                <Download size={13} /> {t('settings.export.button')}
+              </a>
+              <span className="muted" style={{ fontSize: 12 }}>{t('settings.export.hint')}</span>
+            </div>
+          </div>
+
+          <div className="field">
             <span>{t('settings.general.reTools')}</span>
             <div className="re-tools-list">
               {reTools.map((tool) => (

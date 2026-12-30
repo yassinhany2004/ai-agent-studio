@@ -171,6 +171,8 @@
       } else if (tab === 'limits') {
         var limits = await api('/api/admin/limits');
         renderLimits(limits.users || []);
+        var reg = await api('/api/admin/registration');
+        renderRegistration(reg.mode);
       } else if (tab === 'logs') {
         await loadLogs();
       }
@@ -635,6 +637,32 @@
   }
 
   // ---------------------------------------------------------------- limits
+
+  function renderRegistration(mode) {
+    var el = $('registration-card');
+    if (!el) return;
+    el.innerHTML =
+      '<div class="row" style="padding:14px 16px 0;gap:10px;align-items:center">' +
+      '<strong>التسجيل في الموقع</strong>' +
+      '<span class="badge ' + (mode === 'open' ? 'ok' : '') + '">' + (mode === 'open' ? 'مفتوح' : 'مقفول') + '</span>' +
+      '<span class="spacer"></span>' +
+      '<select id="registration-mode"><option value="open"' + (mode === 'open' ? ' selected' : '') + '>مفتوح: أي حد يقدر يعمل حساب</option>' +
+      '<option value="closed"' + (mode === 'closed' ? ' selected' : '') + '>مقفول: المالك بس يضيف حسابات</option></select>' +
+      '<button class="btn" id="registration-save">حفظ</button>' +
+      '</div><div class="hint" style="padding:6px 16px 14px">كل حساب جديد بيتعمل مستخدم عادي، ومش بيشوف لوحة الإدارة ولا أي حاجة فيها.</div>';
+    var save = $('registration-save');
+    if (save) {
+      save.onclick = async function () {
+        var value = $('registration-mode').value;
+        try {
+          var out = await api('/api/admin/registration', { method: 'PUT', body: { mode: value } });
+          renderRegistration(out.mode);
+        } catch (err) {
+          alert(err && err.message ? err.message : 'تعذر الحفظ');
+        }
+      };
+    }
+  }
 
   function renderLimits(users) {
     if (!users.length) {

@@ -96,7 +96,9 @@ export class BackupService {
         console.error('[backup] failed:', err instanceof Error ? err.message : err);
       }
     };
-    void tick();
+    // Not on the boot path: a first snapshot competes with the requests that
+    // arrive the moment the instance answers, and nobody needs it that second.
+    setTimeout(() => void tick(), 90_000).unref?.();
     this.timer = setInterval(() => void tick(), EVERY_MS);
     this.timer.unref?.();
   }

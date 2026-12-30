@@ -26,7 +26,7 @@ import './styles/ui-pass8-theme.css';
 // import a route chunk and lands on the error screen, so reload once and let the
 // tab pick up the new build. The timestamp guard stops a reload loop when a
 // chunk is genuinely missing.
-window.addEventListener('vite:preloadError', () => {
+function reloadForNewBuild(): void {
   const key = 'aias:preload-reload';
   let last = 0;
   try {
@@ -41,6 +41,22 @@ window.addEventListener('vite:preloadError', () => {
     /* ignore */
   }
   window.location.reload();
+}
+
+// A script that arrived as HTML (a cached error page, an old service worker)
+// fails to parse without ever firing preloadError. The element error is the only
+// signal, so it gets the same one-shot reload.
+window.addEventListener(
+  'error',
+  (event) => {
+    const target = event.target as HTMLScriptElement | null;
+    if (target && target.tagName === 'SCRIPT') reloadForNewBuild();
+  },
+  true,
+);
+
+window.addEventListener('vite:preloadError', () => {
+  reloadForNewBuild();
 });
 
 const rootEl = document.getElementById('root');

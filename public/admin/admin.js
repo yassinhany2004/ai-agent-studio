@@ -693,6 +693,47 @@
     window.location.href = '/admin';
   });
 
+  // ---- Create an account ---------------------------------------------------
+  // Public signup is closed, so this form is how a person gets in. It posts the
+  // same endpoint the API exposes and then reloads the list.
+  var createUserForm = $('new-user-form');
+  if (createUserForm) {
+    createUserForm.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      var emailEl = $('new-user-email');
+      var nameEl = $('new-user-name');
+      var passEl = $('new-user-password');
+      var btn = $('new-user-create');
+      var note = $('new-user-note');
+      var email = String(emailEl.value || '').trim();
+      var name = String(nameEl.value || '').trim();
+      var password = String(passEl.value || '');
+      if (!email || password.length < 8) {
+        note.textContent = 'اكتب بريد صحيح وكلمة مرور ٨ أحرف على الأقل.';
+        return;
+      }
+      btn.disabled = true;
+      note.textContent = 'جاري الإنشاء...';
+      try {
+        var created = await api('/api/admin/users', {
+          method: 'POST',
+          body: { email: email, name: name, password: password },
+        });
+        var user = (created && created.user) || {};
+        toast('تم إنشاء حساب ' + (user.email || email));
+        emailEl.value = '';
+        nameEl.value = '';
+        passEl.value = '';
+        note.textContent = 'تم إنشاء ' + (user.email || email) + '. ادّيهوله مع كلمة المرور اللي كتبتها.';
+        await loadTab('users');
+      } catch (err) {
+        note.textContent = (err && err.message) ? err.message : 'مش قادر أنشئ الحساب.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
   $('user-search').addEventListener('input', function (event) {
     state.userSearch = event.target.value || '';
     renderUsers();

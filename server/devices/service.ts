@@ -109,6 +109,8 @@ interface Pending {
   resolve: (result: DeviceJobResult) => void;
   timer: NodeJS.Timeout;
   deviceId: string;
+  /** The device whose stream carries this job; a phone's is its computer. */
+  streamId: string;
 }
 
 function uid(prefix: string): string {
@@ -389,7 +391,9 @@ export class DeviceService {
         finish({ ok: false, output: `The device did not answer within ${Math.round(timeoutMs / 1000)}s.`, error: 'DEVICE_TIMEOUT' });
       }, timeoutMs);
       timer.unref?.();
-      this.pending.set(jobId, { resolve, timer, deviceId });
+      // The answer comes back from whoever holds the stream, which for a phone
+      // is the computer running its worker - not the phone row the job targets.
+      this.pending.set(jobId, { resolve, timer, deviceId, streamId });
       if (opts.signal) {
         const onAbort = () => {
           this.cancel(jobId);
@@ -424,7 +428,10 @@ export class DeviceService {
 
   async submitResult(deviceId: string, jobId: string, result: DeviceJobResult): Promise<boolean> {
     const entry = this.pending.get(jobId);
-    if (!entry || entry.deviceId !== deviceId) return false;
+    // A phone job travels on its computer's stream, so the result is posted by
+    // the computer. Accept the target row or the stream that carried the job;
+    // anything else is still refused.
+    if (!entry || (entry.deviceId !== deviceId && entry.streamId !== deviceId)) return false;
     clearTimeout(entry.timer);
     this.pending.delete(jobId);
     entry.resolve(result);

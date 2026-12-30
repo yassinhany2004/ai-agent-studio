@@ -350,22 +350,6 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.use(transportSecurity(config));
   app.use(express.json({ limit: '30mb' }));
 
-  // One line per request: method, path, status, how long it took, and which
-  // account made it. Nothing else - no body, no prompt, no query value, no
-  // header. The path is the route only; a query string never reaches the log.
-  // Static assets are skipped so a page load does not bury the API lines.
-  app.use((req, res, next) => {
-    const started = Date.now();
-    const pathOnly = req.originalUrl.split('?')[0].slice(0, 160);
-    if (/^\/(assets|icons)\//.test(pathOnly) || /\.[a-z0-9]{2,5}$/i.test(pathOnly)) return next();
-    res.on('finish', () => {
-      const account = req.auth?.userId || (req.auth?.user?.isOwner ? 'owner' : '-');
-      // eslint-disable-next-line no-console
-      console.log(`req ${req.method} ${pathOnly} ${res.statusCode} ${Date.now() - started}ms account=${account}`);
-    });
-    next();
-  });
-
   // ---- Admin surface ---------------------------------------------------------
   // Mounted above the studio's account wall: /api/admin has its own cookie and
   // its own gate, and /admin serves a separate page. A normal account session
@@ -1869,8 +1853,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
       const sessionId = await agentChat.ensureSession(owner, req.params.id);
       const running = runner.isRunning(sessionId);
-      await agents.settleRuns(req.params.id, sessionId, running);
       const messages = await db.getMessages(sessionId);
+      // The run ends when its last message lands, not when someone next opens
+      // the panel, so the agent's history carries the real finish time.
+      const lastAt = messages.length ? messages[messages.length - 1].createdAt : undefined;
+      await agents.settleRuns(req.params.id, sessionId, running, lastAt);
       res.json({
         sessionId,
         running,

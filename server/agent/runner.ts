@@ -916,6 +916,21 @@ export class AgentRunner {
         await this.emit(run, 'error', { code: errorInfo.code, message: errorInfo.message });
       }
     } finally {
+      // A failed run is part of the conversation: store the reason as an
+      // assistant message, so a reload shows what happened instead of a
+      // question that looks unanswered.
+      if (status === 'error' && errorInfo?.message) {
+        try {
+          await this.deps.db.addMessage({
+            sessionId,
+            role: 'assistant',
+            content: errorInfo.message,
+            meta: { error: true, code: errorInfo.code || 'ERROR' },
+          });
+        } catch {
+          /* the run already failed: never mask it with a storage error */
+        }
+      }
       // Fail-safe: never leave a pending approval dangling if the loop exited abruptly.
       for (const [, entry] of run.pending) entry.resolve({ approved: false });
       run.pending.clear();

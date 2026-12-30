@@ -327,6 +327,7 @@ export class StudioDB {
     await this.backfillProviderOwners();
     await this.ensureBigIntTimestamps();
     await this.ensureSubAgentColumns();
+    await this.ensureAgentColumns();
     const now = Date.now();
     const existing = await this.sql.prepare('SELECT id FROM projects WHERE id = ?').get(DEFAULT_PROJECT_ID);
     if (!existing) {
@@ -1380,6 +1381,22 @@ export class StudioDB {
       } catch {
         /* column already present */
       }
+    }
+  }
+
+  /**
+   * An agent's chat is a session it owns. Stores created before agents had a
+   * conversation get the column here.
+   */
+  private async ensureAgentColumns(): Promise<void> {
+    try {
+      if (this.dialect === 'postgres') {
+        await this.sql.exec('ALTER TABLE agents ADD COLUMN IF NOT EXISTS session_id TEXT');
+      } else {
+        await this.sql.exec('ALTER TABLE agents ADD COLUMN session_id TEXT');
+      }
+    } catch {
+      /* column already present */
     }
   }
 

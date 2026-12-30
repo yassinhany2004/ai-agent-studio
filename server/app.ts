@@ -16,6 +16,7 @@ import { PluginService } from './plugins/service';
 import { TerminalService } from './terminal/service';
 import { TerminalCredentials } from './terminal/credentials';
 import { AgentService } from './agents/service';
+import { AgentChatService } from './agents/chat';
 import { ScreenService } from './screen/service';
 import { CdpClient } from './screen/cdp';
 import { ScreenHub } from './screen/hub';
@@ -231,6 +232,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const terminal = new TerminalService(config.dataDir);
   const terminalCreds = new TerminalCredentials(db, vault);
   const agents = new AgentService(db, config.dataDir);
+  const agentChat = new AgentChatService(db, agents);
   const screen = new ScreenService();
   const screenClients = new Map<string, CdpClient>();
   // One adaptive capture per chat, shared by every viewer: the desktop panel and
@@ -1808,6 +1810,132 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       const owner = termOwner(req);
       if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
       res.json(await agents.steps(owner, req.params.id, req.params.runId));
+    }),
+  );
+
+  // ---- Agent chat ---------------------------------------------------------
+  // An agent's chat is its own durable session. The run starts on the server,
+  // so closing the tab does not stop it: every message and event is already in
+  // the database by the time the page comes back.
+
+  app.get(
+    '/api/agents/:id/chat',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const sessionId = await agentChat.ensureSession(owner, req.params.id);
+      const running = runner.isRunning(sessionId);
+      await agents.settleRuns(req.params.id, sessionId, running);
+      const messages = await db.getMessages(sessionId);
+      res.json({
+        sessionId,
+        running,
+        messages: messages.slice(-300),
+        approvals: await runner.getPendingApprovals(sessionId),
+        runs: await agents.runs(owner, req.params.id, 5),
+      });
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/chat',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const agent = await agents.get(owner, req.params.id);
+      const text = String(req.body?.text ?? '').replace(/\r\n/g, '\n').trim().slice(0, 20_000);
+      if (!text) throw badRequest('Write a message first.', 'EMPTY_MESSAGE', 'اكتب رسالة الأول.');
+      const sessionId = await agentChat.ensureSession(owner, agent.id);
+      if (runner.isRunning(sessionId)) {
+        throw conflict(
+          'The agent is still working on the previous message.',
+          'RUN_ACTIVE',
+          'الوكيل لسه شغال على الرسالة اللي قبلها.',
+        );
+      }
+      const session = await db.getSession(sessionId, owner);
+      if (!session) throw notFound('Agent chat not found.', 'AGENT_CHAT_NOT_FOUND');
+      let providerId = session.providerId;
+      let modelId = session.modelId;
+      let usable = false;
+      if (providerId && modelId) {
+        try {
+          await providers.resolveModelForRun(providerId, modelId, owner);
+          usable = true;
+        } catch {
+          usable = false;
+        }
+      }
+      if (!usable) {
+        const persona = session.personaId ? await db.getPersona(session.personaId) : null;
+        const def = await resolveDefaultModelForPersona(persona, owner);
+        if (!def) {
+          throw badRequest(
+            'No AI model is configured for this account. Add a provider in Settings first.',
+            'NO_MODEL',
+            'مفيش موديل متظبط على الحساب ده. ضيف مزوّد من الإعدادات الأول.',
+          );
+        }
+        await db.updateSessionRow(session.id, { providerId: def.providerId, modelId: def.modelId });
+        providerId = def.providerId;
+        modelId = def.modelId;
+      }
+      const message = await db.addMessage({
+        sessionId,
+        role: 'user',
+        content: text,
+        attachments: [],
+        tokensEst: estimateMessageTokens({ role: 'user', content: text, attachments: [] }),
+      });
+      await bus.emit(sessionId, 'user_message', {
+        messageId: message.id,
+        content: text,
+        attachments: [],
+        model: { providerId, modelId },
+      });
+      const { runId } = await runner.startRun(sessionId, {});
+      await agents.startRun(owner, agent.id, text.slice(0, 120), sessionId);
+      res.status(202).json({ ok: true, sessionId, runId, message });
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/chat/stop',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const sessionId = await agentChat.ensureSession(owner, req.params.id);
+      res.json({ stopped: runner.stop(sessionId) });
+    }),
+  );
+
+  app.get(
+    '/api/agents/:id/chat/approvals',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const sessionId = await agentChat.ensureSession(owner, req.params.id);
+      res.json(await runner.getPendingApprovals(sessionId));
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/chat/approvals/:approvalId',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const sessionId = await agentChat.ensureSession(owner, req.params.id);
+      const decision = req.body?.decision;
+      if (decision !== 'approve' && decision !== 'deny') {
+        throw badRequest('decision must be "approve" or "deny".', 'VALIDATION_ERROR');
+      }
+      const resolved = runner.resolveApproval(sessionId, req.params.approvalId, {
+        approved: decision === 'approve',
+        remember: !!req.body?.remember,
+      });
+      if (!resolved) throw notFound('Approval not found.', 'APPROVAL_NOT_FOUND');
+      await agents.addMemory(owner, req.params.id, 'audit', `Approval ${decision === 'approve' ? 'given' : 'refused'} for ${req.params.approvalId}`);
+      res.json({ ok: true });
     }),
   );
 

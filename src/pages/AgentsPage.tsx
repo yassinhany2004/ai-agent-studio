@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bot, Plus, RefreshCw, Trash2, Zap } from 'lucide-react';
 import { useApp } from '../store';
 import { AgentScreen } from '../components/AgentScreen';
+import { AgentChat } from '../components/AgentChat';
 
 /**
  * Agents.
@@ -19,6 +20,7 @@ interface AgentRow {
   personaId: string | null;
   harness: 'codex' | 'opencode';
   workspaceDir: string;
+  sessionId: string | null;
   unrestricted: boolean;
   createdAt: number;
   updatedAt: number;
@@ -359,6 +361,8 @@ export function AgentsPage() {
                 </section>
               </div>
             )}
+
+            {open === a.id && <AgentChat agentId={a.id} agentName={a.name} />}
           </div>
         ))}
       </div>

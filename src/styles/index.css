@@ -1114,6 +1114,12 @@ code {
   top: calc(100% + 2px);
 }
 
+/* Portalled out of the sidebar's scroll container so nothing clips it. */
+.menu-pop-fixed {
+  position: fixed;
+  inset-inline-end: auto;
+}
+
 .menu-item {
   display: flex;
   align-items: center;

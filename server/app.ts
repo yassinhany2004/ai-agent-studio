@@ -22,7 +22,7 @@ import { ScreenHub } from './screen/hub';
 import { PairService } from './pair/service';
 import { mountPairRoutes } from './pair/routes';
 import { BackupService } from './backup/service';
-import type { VoiceOptions } from './voice';
+import { mountVoiceRoutes, type VoiceOptions } from './voice';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -678,6 +678,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   }));
 
   mountAutonomyRoutes(app, autonomy);
+
+  // Voice mode's server half: speech in (Google STT) and speech out (Google TTS
+  // clips) for the composer's voice bar. Mounted here, behind the /api auth
+  // wall, because the client calls it with the account cookie.
+  mountVoiceRoutes(app, { dataDir: config.dataDir });
 
   app.get('/api/devices', ah(async (req, res) => {
     res.json({ devices: await devices.list(req.auth!.user!.id) });

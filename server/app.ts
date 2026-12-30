@@ -1990,121 +1990,6 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     }),
   );
 
-  // ---- Agent terminal -----------------------------------------------------
-  // The agent's shell runs in the agent's own workspace, keyed by the agent, and
-  // its transcript is written to that workspace as it arrives. Closing the tab
-  // loses nothing: the same shell comes back, with what it did while away.
-
-  async function agentTerminal(owner: string, agentId: string) {
-    const agent = await agents.get(owner, agentId);
-    const sessionId = await agentChat.ensureSession(owner, agent.id);
-    const session = await db.getSession(sessionId, owner);
-    const workdir = session?.workspaceDir || agent.workspace_dir;
-    terminal.attachLog(owner, sessionId, path.join(workdir, 'terminal.log'));
-    const info = terminal.open(owner, sessionId, undefined, workdir);
-    return { agent, sessionId, info };
-  }
-
-  app.get(
-    '/api/agents/:id/terminal',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const { agent, sessionId, info } = await agentTerminal(owner, req.params.id);
-      res.json({
-        sessionId,
-        harness: agent.harness,
-        key: info.key,
-        cwd: info.cwd,
-        alive: info.alive,
-        backlog: terminal.backlog(info.key),
-        sandbox: terminal.sandboxStatus(info.cwd),
-      });
-    }),
-  );
-
-  app.get(
-    '/api/agents/:id/terminal/stream',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) {
-        res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Sign in first.' } });
-        return;
-      }
-      const { agent, info } = await agentTerminal(owner, req.params.id);
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      const send = (event: string, data: unknown) => {
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      };
-      const backlog = terminal.backlog(info.key);
-      if (backlog) send('backlog', { data: backlog });
-      send('ready', { key: info.key, cwd: info.cwd, harness: agent.harness });
-      const unsubscribe = terminal.subscribe(
-        info.key,
-        (chunk) => send('chunk', chunk),
-        (code) => {
-          send('exit', { code });
-          res.end();
-        },
-      );
-      const keepAlive = setInterval(() => res.write(': ping\n\n'), 15_000);
-      req.on('close', () => {
-        clearInterval(keepAlive);
-        unsubscribe();
-      });
-    }),
-  );
-
-  app.post(
-    '/api/agents/:id/terminal/run',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const { agent, info } = await agentTerminal(owner, req.params.id);
-      const command = String(req.body?.command ?? '').slice(0, 4000);
-      if (!command.trim()) throw badRequest('Write a command first.', 'EMPTY_COMMAND', 'اكتب أمر الأول.');
-      // Unrestricted agents do not stop for approval; the workspace boundary and
-      // the scrubbed environment are unchanged, and every run is recorded.
-      const approved = !!req.body?.approved || !!agent.unrestricted;
-      const verdict = terminal.submit(info.key, command, approved);
-      if (!verdict.accepted) {
-        res.status(409).json({ ok: false, needsApproval: true, reason: verdict.reason, command });
-        return;
-      }
-      await agents.addMemory(owner, agent.id, 'terminal', `${verdict.needsApproval ? '[approved] ' : ''}${command.slice(0, 300)}`);
-      res.json({ ok: true, needsApproval: verdict.needsApproval, key: info.key });
-    }),
-  );
-
-  app.post(
-    '/api/agents/:id/terminal/input',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const { info } = await agentTerminal(owner, req.params.id);
-      const data = String(req.body?.data ?? '');
-      if (!data) throw badRequest('data is required.', 'VALIDATION_ERROR');
-      terminal.write(info.key, data.slice(0, 4000));
-      res.json({ ok: true });
-    }),
-  );
-
-  app.post(
-    '/api/agents/:id/terminal/close',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const { info } = await agentTerminal(owner, req.params.id);
-      terminal.close(info.key);
-      res.json({ ok: true });
-    }),
-  );
-
   // ---- Terminal sessions -------------------------------------------------
   const termOwner = (req: Request): string | null => req.auth?.userId ?? null;
 
@@ -3277,12 +3162,30 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Personas
   // ---------------------------------------------------------------------------
 
-  app.get('/api/personas', ah(async (_req, res) => {
-    res.json(await db.listPersonas());
+  // Personas belong to the account that made them. Only the owner's account
+  // sees the custom ones; every other account gets the built-ins and nothing
+  // else, so a stranger can never read - or export - someone else's prompt.
+  const personasVisibleTo = async (req: Request): Promise<PersonaPublic[]> => {
+    const all = await db.listPersonas();
+    if (req.auth?.user?.isOwner) return all;
+    return all.filter((p) => p.isBuiltin);
+  };
+
+  const assertPersonasOwner = (req: Request): void => {
+    if (!req.auth?.user?.isOwner) {
+      throw new HttpError(403, 'Personas belong to the owner of this site.', 'PERSONAS_OWNER_ONLY', 'الشخصيات بتاعة صاحب الموقع.');
+    }
+  };
+
+  app.get('/api/personas', ah(async (req, res) => {
+    res.json(await personasVisibleTo(req));
   }));
 
   app.get('/api/personas/export', ah(async (req, res) => {
-    const all = await db.listPersonas();
+    const all = await personasVisibleTo(req);
+    if (typeof req.query.id === 'string' && req.query.id && !all.some((p: PersonaPublic) => p.id === req.query.id)) {
+      throw notFound('Persona not found.', 'PERSONA_NOT_FOUND', 'الشخصية غير موجودة.');
+    }
     const only = typeof req.query.id === 'string' && req.query.id ? all.filter((p: PersonaPublic) => p.id === req.query.id) : all;
     const payload = { format: 'ai-agent-studio-personas', version: 1, exportedAt: Date.now(), personas: only };
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -3293,6 +3196,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.post(
     '/api/personas',
     ah(async (req, res) => {
+      assertPersonasOwner(req);
       const input = (await sanitizePersonaPayload(req.body, false)) as PersonaInput;
       const created = await db.createPersona(input);
       res.status(201).json(created);
@@ -3350,6 +3254,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.patch(
     '/api/personas/:id',
     ah(async (req, res) => {
+      assertPersonasOwner(req);
       const existing = await db.getPersona(req.params.id);
       if (!existing) throw notFound('Persona not found.', 'PERSONA_NOT_FOUND', 'الشخصية غير موجودة.');
       const patch = await sanitizePersonaPayload(req.body, true);
@@ -3365,6 +3270,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.delete(
     '/api/personas/:id',
     ah(async (req, res) => {
+      assertPersonasOwner(req);
       const existing = await db.getPersona(req.params.id);
       if (!existing) throw notFound('Persona not found.', 'PERSONA_NOT_FOUND', 'الشخصية غير موجودة.');
       if (existing.isBuiltin) {

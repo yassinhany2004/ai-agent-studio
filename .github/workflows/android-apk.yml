@@ -1,0 +1,91 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'scripts/build_apk.sh'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Build stamp
+        id: stamp
+        run: |
+          SHA="$(git rev-parse --short HEAD)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Building commit $SHA"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends android-framework-res unzip zip python3-pip
+          pip3 install --quiet pillow
+          if ! command -v aapt2 >/dev/null 2>&1; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" > /dev/null
+            echo "$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_PATH"
+          fi
+          test -f /usr/share/android-framework-res/framework-res.apk
+
+      - name: Cache signing key
+        uses: actions/cache@v4
+        with:
+          path: android/build/signing
+          key: aias-android-signing-v1
+
+      - name: Build signed APK
+        env:
+          AIAS_APP_URL: https://ai-agent-studio-fbws.onrender.com/
+        run: |
+          SHA="${{ steps.stamp.outputs.sha }}"
+          sed -i "s/^VERSION=\"[^\"]*\"/VERSION=\"1.2.0+$SHA\"/" scripts/build_apk.sh
+          command -v aapt2
+          bash scripts/build_apk.sh 2>&1 | tee /tmp/build.log
+          APK="$(ls android/build/output/*.apk | head -1)"
+          cp "$APK" /tmp/ai-agent-studio.apk
+          echo "APK=$APK"
+          aapt2 dump badging /tmp/ai-agent-studio.apk | grep -E "^(package|application-label:|launchable-activity:)"
+          echo "versionName must contain $SHA"
+          aapt2 dump badging /tmp/ai-agent-studio.apk | grep -q "$SHA"
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.stamp.outputs.sha }}
+        run: |
+          TAG="apk-latest"
+          NOTES="Android APK built from commit $SHA. Live URL: https://ai-agent-studio-fbws.onrender.com/"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" /tmp/ai-agent-studio.apk \
+            --title "Android APK (latest)" \
+            --notes "$NOTES" \
+            --latest
+          gh release view "$TAG" --json assets --jq '.assets[].name'
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: /tmp/build.log
+          if-no-files-found: ignore

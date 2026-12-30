@@ -32,6 +32,12 @@ export interface PhoneToolDeps {
   inputEnabled(deviceId: string): Promise<boolean>;
   /** 'computer' | 'phone' for a device row, so a computer row cannot be driven by phone tools. */
   kindOf(deviceId: string): Promise<string>;
+  /**
+   * The phone to drive: the one this chat targets when it is a phone, otherwise
+   * the account's own paired phone. A chat created after pairing must still find
+   * the phone - re-pairing for every conversation was the bug.
+   */
+  resolvePhone(ownerId: string | null | undefined, deviceId: string | null | undefined): Promise<string | null>;
 }
 
 function str(args: Record<string, any>, key: string): string {
@@ -45,12 +51,11 @@ function num(args: Record<string, any>, key: string): number {
 
 export function createPhoneTools(deps: PhoneToolDeps): AgentTool[] {
   const needPhone = async (ctx: ToolRuntime): Promise<string> => {
-    if (!ctx.deviceId) throw new Error('This chat does not target a device. Pick the phone in the chat header first.');
-    const kind = await deps.kindOf(ctx.deviceId);
-    if (kind !== 'phone') {
-      throw new Error('The device this chat targets is a computer, not a phone. Switch the chat target to the phone row in the header (or use the device_* tools for the computer).');
+    const id = await deps.resolvePhone(ctx.ownerId, ctx.deviceId);
+    if (!id) {
+      throw new Error('No paired phone on this account yet. Pair one from Settings → Devices, then ask again.');
     }
-    return ctx.deviceId;
+    return id;
   };
   const needInput = async (ctx: ToolRuntime): Promise<string> => {
     const id = await needPhone(ctx);

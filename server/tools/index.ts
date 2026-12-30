@@ -60,6 +60,19 @@ export function createToolRegistry(deps: {
           run: (id, kind, payload, opts) => deps.devices!.run(id, kind, payload, opts),
           inputEnabled: (id) => deps.devices!.inputEnabled(id),
           kindOf: async (id) => (await deps.devices!.get(id))?.kind || 'computer',
+          // The chat's own target wins when it is a phone; otherwise the newest
+          // phone on the account answers, so a chat made after pairing works
+          // without pairing again.
+          resolvePhone: async (ownerId, deviceId) => {
+            if (deviceId) {
+              const target = await deps.devices!.get(deviceId);
+              if (target && target.kind === 'phone') return deviceId;
+            }
+            if (!ownerId) return null;
+            const rows = await deps.devices!.list(ownerId);
+            const phones = rows.filter((d) => d.kind === 'phone');
+            return phones.length ? phones[0].id : null;
+          },
         })
       : []),
   ];

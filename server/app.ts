@@ -939,6 +939,38 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     });
   }));
 
+  // A new code, on purpose: the old one is dead the moment this is asked for.
+  app.post('/api/sessions/:id/pair/regenerate', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    const ownerId = req.auth?.userId || 'owner';
+    pair.revokeSession(session.id);
+    const grant = pair.create(session.id, ownerId, !!req.body?.control);
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https');
+    res.status(201).json({
+      code: grant.code,
+      url: `${proto}://${host}/p/${grant.code}`,
+      control: grant.control,
+      expiresAt: grant.expiresAt,
+    });
+  }));
+
+  // Unpair: the phone loses the grant and the session the code gave it, so the
+  // companion tab it still has open stops working on its next request.
+  app.delete('/api/sessions/:id/pair', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    const grants = pair.listForSession(session.id);
+    let sessionsKilled = 0;
+    for (const grant of grants) {
+      if (grant.deviceSessionHash) {
+        await db.deleteAuthSession(grant.deviceSessionHash);
+        sessionsKilled += 1;
+      }
+    }
+    pair.revokeSession(session.id);
+    res.json({ ok: true, revoked: grants.length, sessionsKilled });
+  }));
+
   app.post('/api/sessions/:id/screen/input', ah(async (req, res) => {
     const session = await getSessionOr404(req.params.id, req);
     const client = browser.client(session.id);
@@ -1986,121 +2018,6 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       });
       if (!resolved) throw notFound('Approval not found.', 'APPROVAL_NOT_FOUND');
       await agents.addMemory(owner, req.params.id, 'audit', `Approval ${decision === 'approve' ? 'given' : 'refused'} for ${req.params.approvalId}`);
-      res.json({ ok: true });
-    }),
-  );
-
-  // ---- Agent terminal -----------------------------------------------------
-  // The agent's shell runs in the agent's own workspace, keyed by the agent, and
-  // its transcript is written to that workspace as it arrives. Closing the tab
-  // loses nothing: the same shell comes back, with what it did while away.
-
-  async function agentTerminal(owner: string, agentId: string) {
-    const agent = await agents.get(owner, agentId);
-    const sessionId = await agentChat.ensureSession(owner, agent.id);
-    const session = await db.getSession(sessionId, owner);
-    const workdir = session?.workspaceDir || agent.workspace_dir;
-    terminal.attachLog(owner, sessionId, path.join(workdir, 'terminal.log'));
-    const info = terminal.open(owner, sessionId, undefined, workdir);
-    return { agent, sessionId, info };
-  }
-
-  app.get(
-    '/api/agents/:id/terminal',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const { agent, sessionId, info } = await agentTerminal(owner, req.params.id);
-      res.json({
-        sessionId,
-        harness: agent.harness,
-        key: info.key,
-        cwd: info.cwd,
-        alive: info.alive,
-        backlog: terminal.backlog(info.key),
-        sandbox: terminal.sandboxStatus(info.cwd),
-      });
-    }),
-  );
-
-  app.get(
-    '/api/agents/:id/terminal/stream',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) {
-        res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Sign in first.' } });
-        return;
-      }
-      const { agent, info } = await agentTerminal(owner, req.params.id);
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      const send = (event: string, data: unknown) => {
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      };
-      const backlog = terminal.backlog(info.key);
-      if (backlog) send('backlog', { data: backlog });
-      send('ready', { key: info.key, cwd: info.cwd, harness: agent.harness });
-      const unsubscribe = terminal.subscribe(
-        info.key,
-        (chunk) => send('chunk', chunk),
-        (code) => {
-          send('exit', { code });
-          res.end();
-        },
-      );
-      const keepAlive = setInterval(() => res.write(': ping\n\n'), 15_000);
-      req.on('close', () => {
-        clearInterval(keepAlive);
-        unsubscribe();
-      });
-    }),
-  );
-
-  app.post(
-    '/api/agents/:id/terminal/run',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const { agent, info } = await agentTerminal(owner, req.params.id);
-      const command = String(req.body?.command ?? '').slice(0, 4000);
-      if (!command.trim()) throw badRequest('Write a command first.', 'EMPTY_COMMAND', 'اكتب أمر الأول.');
-      // Unrestricted agents do not stop for approval; the workspace boundary and
-      // the scrubbed environment are unchanged, and every run is recorded.
-      const approved = !!req.body?.approved || !!agent.unrestricted;
-      const verdict = terminal.submit(info.key, command, approved);
-      if (!verdict.accepted) {
-        res.status(409).json({ ok: false, needsApproval: true, reason: verdict.reason, command });
-        return;
-      }
-      await agents.addMemory(owner, agent.id, 'terminal', `${verdict.needsApproval ? '[approved] ' : ''}${command.slice(0, 300)}`);
-      res.json({ ok: true, needsApproval: verdict.needsApproval, key: info.key });
-    }),
-  );
-
-  app.post(
-    '/api/agents/:id/terminal/input',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const { info } = await agentTerminal(owner, req.params.id);
-      const data = String(req.body?.data ?? '');
-      if (!data) throw badRequest('data is required.', 'VALIDATION_ERROR');
-      terminal.write(info.key, data.slice(0, 4000));
-      res.json({ ok: true });
-    }),
-  );
-
-  app.post(
-    '/api/agents/:id/terminal/close',
-    ah(async (req, res) => {
-      const owner = await assertTerminalAllowed(req);
-      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const { info } = await agentTerminal(owner, req.params.id);
-      terminal.close(info.key);
       res.json({ ok: true });
     }),
   );

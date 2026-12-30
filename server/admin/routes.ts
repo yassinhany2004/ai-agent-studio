@@ -8,6 +8,7 @@ import { hashPassword } from '../accounts';
 import type { TerminalService } from '../terminal/service';
 import type { AgentRunner } from '../agent/runner';
 import type { BackupService } from '../backup/service';
+import { UsageCapService } from '../usage/caps';
 
 /**
  * Admin routes.
@@ -29,6 +30,8 @@ export interface AdminDeps {
   appVersion: string;
   /** Present when the host wired backups; the panel offers them only then. */
   backup?: BackupService;
+  /** Reads the caps that actually apply to an account (own numbers, or the default). */
+  caps?: UsageCapService;
 }
 
 interface AdminRequest extends Request {
@@ -266,7 +269,42 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
   });
 
   router.get('/users', gate, async (_req: AdminRequest, res: Response) => {
-    res.json({ users: await admin.userStats() });
+    const users = await admin.userStats();
+    const usageCapDefaults = await admin.usageCapDefaults();
+    const caps = deps.caps;
+    const withCaps = [];
+    for (const user of users) {
+      if (!caps) {
+        withCaps.push({ ...user, cap: null, capUsed: null, capped: false });
+        continue;
+      }
+      const cap = await caps.limitsFor(user.id);
+      const capUsed = await caps.usedToday(user.id);
+      withCaps.push({
+        ...user,
+        cap,
+        capUsed,
+        capped:
+          (cap.tokensPerDay > 0 && capUsed.tokens >= cap.tokensPerDay) ||
+          (cap.costPerDayUsd > 0 && capUsed.cost >= cap.costPerDayUsd),
+      });
+    }
+    res.json({ users: withCaps, usageCapDefaults });
+  });
+
+  // ---- Usage caps: the deployment default ---------------------------------
+
+  router.get('/usage-caps', gate, async (_req: AdminRequest, res: Response) => {
+    res.json({ defaults: await admin.usageCapDefaults() });
+  });
+
+  router.put('/usage-caps', gate, async (req: AdminRequest, res: Response) => {
+    const body = req.body || {};
+    const defaults = await admin.setUsageCapDefaults(
+      { tokensPerDay: body.tokensPerDay, costPerDayUsd: body.costPerDayUsd },
+      req.adminUser!.id,
+    );
+    res.json({ defaults });
   });
 
   router.post('/users/:id/signout', gate, async (req: AdminRequest, res: Response) => {
@@ -381,7 +419,7 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     for (const user of users) {
       out.push({ id: user.id, email: user.email, name: user.name, isOwner: !!user.is_owner, limits: await admin.limitsFor(user.id) });
     }
-    res.json({ users: out });
+    res.json({ users: out, defaults: await admin.usageCapDefaults() });
   });
 
   router.put('/limits/:userId', gate, async (req: AdminRequest, res: Response) => {
@@ -398,8 +436,17 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     if (body.diskMb !== undefined) patch.diskMb = Number(body.diskMb);
     if (body.requestsPerDay !== undefined) patch.requestsPerDay = Number(body.requestsPerDay);
     if (body.terminalAllowed !== undefined) patch.terminalAllowed = !!body.terminalAllowed;
+    // A cap is a number, 0 for "no cap", or null for "follow the default".
+    if (body.tokensPerDay !== undefined) {
+      patch.tokensPerDay = body.tokensPerDay === null || body.tokensPerDay === '' ? null : Number(body.tokensPerDay);
+    }
+    if (body.costPerDayUsd !== undefined) {
+      patch.costPerDayUsd = body.costPerDayUsd === null || body.costPerDayUsd === '' ? null : Number(body.costPerDayUsd);
+    }
     const limits = await admin.setLimits(userId, patch, req.adminUser!.id);
-    res.json({ limits });
+    const cap = deps.caps ? await deps.caps.limitsFor(userId) : null;
+    const capUsed = deps.caps ? await deps.caps.usedToday(userId) : null;
+    res.json({ limits, cap, capUsed });
   });
 
   // ---- Logs ---------------------------------------------------------------

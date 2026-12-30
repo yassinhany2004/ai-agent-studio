@@ -27,6 +27,15 @@ export function adminSchema(dialect: SqlDialect): string {
     disk_mb INTEGER NOT NULL DEFAULT 0,
     requests_per_day INTEGER NOT NULL DEFAULT 0,
     terminal_allowed INTEGER NOT NULL DEFAULT 1,
+    tokens_per_day BIGINT,
+    cost_per_day_usd REAL,
+    updated_at BIGINT NOT NULL,
+    updated_by TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS admin_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
     updated_at BIGINT NOT NULL,
     updated_by TEXT
   );

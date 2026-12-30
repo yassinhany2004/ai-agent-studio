@@ -6,6 +6,7 @@ import type { StudioDB, UserRow } from '../db';
 import { verifyPassword } from '../accounts';
 import { redactForLog } from '../privacy';
 import { adminSchema } from './schema';
+import { DEFAULT_USAGE_CAP, USAGE_CAP_SETTINGS } from '../usage/caps';
 
 /**
  * The admin surface.
@@ -34,6 +35,10 @@ export interface AdminLimits {
   diskMb: number;
   requestsPerDay: number;
   terminalAllowed: boolean;
+  /** Daily token cap. null = follow the global default, 0 = no cap. */
+  tokensPerDay: number | null;
+  /** Daily cost cap in dollars. null = follow the global default, 0 = no cap. */
+  costPerDayUsd: number | null;
   updatedAt: number | null;
 }
 
@@ -44,6 +49,8 @@ export const DEFAULT_LIMITS: AdminLimits = {
   diskMb: 0,
   requestsPerDay: 0,
   terminalAllowed: true,
+  tokensPerDay: null,
+  costPerDayUsd: null,
   updatedAt: null,
 };
 
@@ -82,6 +89,8 @@ interface LimitsRow {
   disk_mb: number | bigint;
   requests_per_day: number | bigint;
   terminal_allowed: number | bigint;
+  tokens_per_day: number | bigint | null;
+  cost_per_day_usd: number | bigint | null;
   updated_at: number | bigint;
 }
 
@@ -126,6 +135,20 @@ export class AdminService {
 
   async migrate(): Promise<void> {
     await this.db.sql.exec(adminSchema(this.db.dialect));
+    // A deployment that had the panel before the usage caps keeps its table: add
+    // the two cap columns in place instead of asking for a migration step.
+    for (const statement of [
+      'ALTER TABLE user_limits ADD COLUMN tokens_per_day BIGINT',
+      'ALTER TABLE user_limits ADD COLUMN cost_per_day_usd REAL',
+    ]) {
+      try {
+        await this.db.sql.exec(
+          this.db.dialect === 'postgres' ? statement.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS') : statement,
+        );
+      } catch {
+        /* column already present */
+      }
+    }
     await this.db.sql
       .prepare('DELETE FROM admin_sessions WHERE expires_at <= ?')
       .run(Date.now())
@@ -236,6 +259,9 @@ export class AdminService {
           diskMb: num(row.disk_mb),
           requestsPerDay: num(row.requests_per_day),
           terminalAllowed: num(row.terminal_allowed) !== 0,
+          tokensPerDay: row.tokens_per_day === null || row.tokens_per_day === undefined ? null : Math.max(0, Math.round(num(row.tokens_per_day))),
+          costPerDayUsd:
+            row.cost_per_day_usd === null || row.cost_per_day_usd === undefined ? null : Math.max(0, num(row.cost_per_day_usd)),
           updatedAt: num(row.updated_at) || null,
         }
       : { ...DEFAULT_LIMITS };
@@ -245,12 +271,24 @@ export class AdminService {
 
   async setLimits(userId: string, patch: Partial<AdminLimits>, actorId: string): Promise<AdminLimits> {
     const current = await this.limitsFor(userId);
+    // A cap is either a number of tokens/dollars, null (follow the global
+    // default) or 0 (no cap). Anything else is not a cap.
+    const capNumber = (value: unknown, fallback: number | null, round: boolean): number | null => {
+      if (value === null) return null;
+      if (value === undefined) return fallback;
+      const n = Number(value);
+      if (!Number.isFinite(n)) return fallback;
+      const clamped = Math.max(0, n);
+      return round ? Math.round(clamped) : Math.round(clamped * 100) / 100;
+    };
     const next: AdminLimits = {
       cpuMsPerDay: Math.max(0, Math.round(num(patch.cpuMsPerDay ?? current.cpuMsPerDay))),
       memoryMb: Math.max(0, Math.round(num(patch.memoryMb ?? current.memoryMb))),
       diskMb: Math.max(0, Math.round(num(patch.diskMb ?? current.diskMb))),
       requestsPerDay: Math.max(0, Math.round(num(patch.requestsPerDay ?? current.requestsPerDay))),
       terminalAllowed: patch.terminalAllowed === undefined ? current.terminalAllowed : !!patch.terminalAllowed,
+      tokensPerDay: capNumber(patch.tokensPerDay, current.tokensPerDay, true),
+      costPerDayUsd: capNumber(patch.costPerDayUsd, current.costPerDayUsd, false),
       updatedAt: Date.now(),
     };
     const params = [
@@ -259,19 +297,21 @@ export class AdminService {
       next.diskMb,
       next.requestsPerDay,
       next.terminalAllowed ? 1 : 0,
+      next.tokensPerDay,
+      next.costPerDayUsd,
       next.updatedAt,
       actorId,
     ];
     const updated = await this.db.sql
       .prepare(
-        `UPDATE user_limits SET cpu_ms_per_day = ?, memory_mb = ?, disk_mb = ?, requests_per_day = ?, terminal_allowed = ?, updated_at = ?, updated_by = ? WHERE user_id = ?`,
+        `UPDATE user_limits SET cpu_ms_per_day = ?, memory_mb = ?, disk_mb = ?, requests_per_day = ?, terminal_allowed = ?, tokens_per_day = ?, cost_per_day_usd = ?, updated_at = ?, updated_by = ? WHERE user_id = ?`,
       )
       .run(...params, userId);
     if (!updated.changes) {
       await this.db.sql
         .prepare(
-          `INSERT INTO user_limits (cpu_ms_per_day, memory_mb, disk_mb, requests_per_day, terminal_allowed, updated_at, updated_by, user_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO user_limits (cpu_ms_per_day, memory_mb, disk_mb, requests_per_day, terminal_allowed, tokens_per_day, cost_per_day_usd, updated_at, updated_by, user_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(...params, userId);
     }
@@ -279,9 +319,60 @@ export class AdminService {
     this.log('limit', {
       userId,
       actorId,
-      detail: `limits set: cpu ${next.cpuMsPerDay}ms/day, memory ${next.memoryMb}MB, disk ${next.diskMb}MB, requests ${next.requestsPerDay}/day, terminal ${next.terminalAllowed ? 'on' : 'off'}`,
+      detail: `limits set: cpu ${next.cpuMsPerDay}ms/day, memory ${next.memoryMb}MB, disk ${next.diskMb}MB, requests ${next.requestsPerDay}/day, terminal ${next.terminalAllowed ? 'on' : 'off'}, tokens ${next.tokensPerDay === null ? 'default' : next.tokensPerDay}/day, cost ${next.costPerDayUsd === null ? 'default' : '$' + next.costPerDayUsd}/day`,
     });
     return next;
+  }
+
+  // -------------------------------------------------------------------------
+  // Usage caps: the deployment-wide default every account follows
+  // -------------------------------------------------------------------------
+
+  async usageCapDefaults(): Promise<{ tokensPerDay: number; costPerDayUsd: number; updatedAt: number | null }> {
+    const rows = (await this.db.sql
+      .prepare('SELECT key, value, updated_at FROM admin_settings WHERE key IN (?, ?)')
+      .all(USAGE_CAP_SETTINGS.tokens, USAGE_CAP_SETTINGS.cost)) as any[];
+    const map = new Map<string, { value: string; updatedAt: number }>();
+    for (const row of rows || []) map.set(String(row.key), { value: String(row.value), updatedAt: num(row.updated_at) });
+    const tokens = map.get(USAGE_CAP_SETTINGS.tokens);
+    const cost = map.get(USAGE_CAP_SETTINGS.cost);
+    return {
+      tokensPerDay: tokens ? Math.max(0, Math.round(num(tokens.value))) : DEFAULT_USAGE_CAP.tokensPerDay,
+      costPerDayUsd: cost ? Math.max(0, num(cost.value)) : DEFAULT_USAGE_CAP.costPerDayUsd,
+      updatedAt: Math.max(tokens?.updatedAt || 0, cost?.updatedAt || 0) || null,
+    };
+  }
+
+  async setUsageCapDefaults(
+    patch: { tokensPerDay?: unknown; costPerDayUsd?: unknown },
+    actorId: string,
+  ): Promise<{ tokensPerDay: number; costPerDayUsd: number; updatedAt: number | null }> {
+    const current = await this.usageCapDefaults();
+    const next = {
+      tokensPerDay:
+        patch.tokensPerDay === undefined ? current.tokensPerDay : Math.max(0, Math.round(num(patch.tokensPerDay))),
+      costPerDayUsd:
+        patch.costPerDayUsd === undefined ? current.costPerDayUsd : Math.max(0, Math.round(num(patch.costPerDayUsd) * 100) / 100),
+    };
+    const now = Date.now();
+    for (const [key, value] of [
+      [USAGE_CAP_SETTINGS.tokens, next.tokensPerDay],
+      [USAGE_CAP_SETTINGS.cost, next.costPerDayUsd],
+    ] as const) {
+      const updated = await this.db.sql
+        .prepare('UPDATE admin_settings SET value = ?, updated_at = ?, updated_by = ? WHERE key = ?')
+        .run(String(value), now, actorId, key);
+      if (!updated.changes) {
+        await this.db.sql
+          .prepare('INSERT INTO admin_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)')
+          .run(key, String(value), now, actorId);
+      }
+    }
+    this.log('limit', {
+      actorId,
+      detail: `usage cap default set: ${next.tokensPerDay} tokens/day, $${next.costPerDayUsd}/day`,
+    });
+    return { ...next, updatedAt: now };
   }
 
   // -------------------------------------------------------------------------
@@ -536,7 +627,9 @@ export class AdminService {
 
   async userStats(): Promise<UserStat[]> {
     const users = await this.db.listUsers();
-    const todayStart = Date.now() - DAY_MS;
+    // "Today" is the UTC day, the same day the usage caps count and the same day
+    // the usage chart buckets, so the panel and the cap never disagree.
+    const todayStart = Math.floor(Date.now() / DAY_MS) * DAY_MS;
 
     const chatsByUser = new Map<string, number>();
     for (const row of (await this.db.sql

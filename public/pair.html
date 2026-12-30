@@ -72,6 +72,23 @@
   .badge.on .dot { background: var(--accent); animation: pulse 1.6s infinite; }
   .badge.warn { color: var(--warn); border-color: rgba(217,164,65,.35); }
   .badge.err { color: var(--err); border-color: rgba(224,98,93,.35); }
+  .badge.off { color: var(--muted); }
+  /* A phone that just paired: say it on the screen, not only in a log. */
+  .pair-ok {
+    margin: 0 12px 8px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 13px;
+    border-radius: 12px;
+    border: 1px solid rgba(127,214,180,.4);
+    background: rgba(127,214,180,.1);
+    color: var(--accent);
+    font-size: 13px;
+  }
+  .pair-ok.hidden { display: none; }
+  .pair-ok b { font-size: 13.5px; }
+  .pair-ok small { color: var(--muted); font-size: 11.5px; margin-inline-start: auto; }
   @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
 
   .tabs { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
@@ -219,8 +236,15 @@
   <header class="top">
     <span class="badge" id="agent-badge"><span class="dot"></span><span id="agent-state">…</span></span>
     <span class="title" id="session-title">…</span>
+    <span class="badge" id="link-badge" title="حالة الربط بالكمبيوتر"><span class="dot"></span><span id="link-state">…</span></span>
     <span class="badge" id="viewers-badge" title="عدد المتابعين"><span class="dot"></span><span id="viewers">0</span></span>
   </header>
+
+  <div id="pair-ok" class="pair-ok hidden" role="status" aria-live="polite">
+    <span aria-hidden="true">✓</span>
+    <b>تم الربط بنجاح</b>
+    <small id="pair-ok-detail"></small>
+  </div>
 
   <nav class="tabs" role="tablist">
     <button class="tab" id="tab-btn-chat" role="tab" aria-selected="true" data-tab="chat" type="button">المحادثة<span class="n" id="chat-count"></span></button>
@@ -859,6 +883,24 @@
     };
   }
 
+  /* The link state lives in the header: green while the phone reaches the
+     computer, muted the moment it stops answering. */
+  var linkedOnce = false;
+  function markLinked(ok, detail) {
+    var badge = $('link-badge');
+    var label = $('link-state');
+    if (badge) badge.className = 'badge ' + (ok ? 'on' : 'off');
+    if (label) label.textContent = ok ? 'متصل' : 'غير متصل';
+    if (!ok || linkedOnce) return;
+    linkedOnce = true;
+    var banner = $('pair-ok');
+    var extra = $('pair-ok-detail');
+    if (extra) extra.textContent = detail ? String(detail) : '';
+    if (!banner) return;
+    banner.classList.remove('hidden');
+    setTimeout(function () { banner.classList.add('hidden'); }, 7000);
+  }
+
   function pollState() {
     fetch(base + '/state', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
@@ -887,9 +929,11 @@
         }
         if (!live) connectLive();
         renderPhases();
+        markLinked(true, (d.session && d.session.title) || '');
       })
       .catch(function (err) {
         var msg = String(err && err.message || '');
+        if (msg !== '404' && msg !== '429') markLinked(false);
         if (msg === '404' || msg === '429') {
           $('app').classList.add('hidden');
           $('dead').classList.remove('hidden');

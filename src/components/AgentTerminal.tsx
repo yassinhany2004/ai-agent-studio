@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { Play, ShieldAlert, Square, Terminal as TerminalIcon } from 'lucide-react';
+import { Play, RefreshCw, ShieldAlert, Square, Terminal as TerminalIcon } from 'lucide-react';
 import { useApp } from '../store';
 
 /**
@@ -24,6 +24,14 @@ interface TerminalState {
 
 const dim: CSSProperties = { color: 'var(--text-dim)' };
 
+/** Terminal output arrives with colour and mode escapes; the panel is text. */
+function plain(text: string): string {
+  return String(text)
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001b\][^\u0007]*\u0007/g, '')
+    .replace(/\r/g, '');
+}
+
 export function AgentTerminal({ agentId, agentName }: { agentId: string; agentName: string }) {
   const lang = useApp((s) => s.lang);
   const ar = lang === 'ar';
@@ -44,7 +52,7 @@ export function AgentTerminal({ agentId, agentName }: { agentId: string; agentNa
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const next = (await res.json()) as TerminalState;
       setState(next);
-      setOut(next.backlog || '');
+      setOut(plain(next.backlog || ''));
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -64,7 +72,10 @@ export function AgentTerminal({ agentId, agentName }: { agentId: string; agentNa
     es.addEventListener('backlog', (ev) => {
       try {
         const data = JSON.parse((ev as MessageEvent).data) as { data?: string };
-        setOut((prev) => (data.data && data.data.length > prev.length ? String(data.data) : prev));
+        setOut((prev) => {
+        const next = plain(data.data || '');
+        return next.length > prev.length ? next : prev;
+      });
       } catch {
         /* ignore a malformed frame */
       }
@@ -72,12 +83,17 @@ export function AgentTerminal({ agentId, agentName }: { agentId: string; agentNa
     es.addEventListener('chunk', (ev) => {
       try {
         const chunk = JSON.parse((ev as MessageEvent).data) as { data?: string };
-        if (chunk.data) setOut((prev) => (prev + chunk.data).slice(-200_000));
+        if (chunk.data) setOut((prev) => (prev + plain(chunk.data)).slice(-200_000));
       } catch {
         /* ignore */
       }
     });
-    es.addEventListener('ready', () => setError(null));
+    es.addEventListener('ready', () => {
+      setError(null);
+      // The stream only carries what happens from now on; the stored buffer is
+      // the truth about what happened while the panel was closed.
+      void load();
+    });
     es.onerror = () => {
       /* the browser retries on its own */
     };
@@ -236,6 +252,9 @@ export function AgentTerminal({ agentId, agentName }: { agentId: string; agentNa
         />
         <button className="btn btn-primary btn-sm" onClick={() => void run(command)} disabled={busy || !command.trim()}>
           <Play size={13} /> {L('Run', 'شغّل')}
+        </button>
+        <button className="btn btn-outline btn-sm" onClick={() => void load()} title={L('Refresh', 'تحديث')}>
+          <RefreshCw size={12} /> {L('Refresh', 'تحديث')}
         </button>
         <button className="btn btn-outline btn-sm" onClick={() => void closeShell()}>
           <Square size={12} /> {L('Close shell', 'اقفل الشل')}

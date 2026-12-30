@@ -80,6 +80,8 @@ export interface ProviderPublic {
   hasKey: boolean;
   modelsFetchedAt: number | null;
   modelsError: string | null;
+  /** A provider every account may use. It carries no key and only an admin edits it. */
+  shared?: boolean;
   createdAt: number;
   updatedAt: number;
 }

@@ -58,15 +58,19 @@ jobs:
           AIAS_APP_URL: https://ai-agent-studio-fbws.onrender.com/
         run: |
           SHA="${{ steps.stamp.outputs.sha }}"
-          sed -i "s/^VERSION=\"[^\"]*\"/VERSION=\"1.2.0+$SHA\"/" scripts/build_apk.sh
           command -v aapt2
           bash scripts/build_apk.sh 2>&1 | tee /tmp/build.log
           APK="$(ls android/build/output/*.apk | head -1)"
           cp "$APK" /tmp/ai-agent-studio.apk
-          echo "APK=$APK"
           aapt2 dump badging /tmp/ai-agent-studio.apk | grep -E "^(package|application-label:|launchable-activity:)"
-          echo "versionName must contain $SHA"
-          aapt2 dump badging /tmp/ai-agent-studio.apk | grep -q "$SHA"
+          rm -rf /tmp/apkx && mkdir -p /tmp/apkx && unzip -o -q /tmp/ai-agent-studio.apk classes.dex -d /tmp/apkx
+          strings /tmp/apkx/classes.dex > /tmp/dex.txt
+          echo "building commit $SHA"
+          for marker in live_view_on releases/latest/download; do
+            if ! grep -q "$marker" /tmp/dex.txt; then echo "missing build marker: $marker"; exit 1; fi
+            echo "marker ok: $marker"
+          done
+          sha256sum /tmp/ai-agent-studio.apk
 
       - name: Publish release asset
         env:

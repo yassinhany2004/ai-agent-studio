@@ -25,6 +25,7 @@ import type {
   SettingsPublic,
   SkillPublic,
   StoredMessage,
+  UsageCapStatus,
   UsageDashboard,
 } from '../shared/types';
 import { DEFAULT_PROJECT_ID } from '../shared/constants';
@@ -226,6 +227,9 @@ export interface AppState {
   selectModelForCurrent: (providerId: string, modelId: string) => Promise<void>;
   /** Shown when the free tier had to trim the request. */
   freeNotice: string | null;
+  /** The account's daily allowance: shown when it is reached, cleared when it comes back. */
+  usageCap: UsageCapStatus | null;
+  loadUsageCap: () => Promise<void>;
   sendMessage: (text: string, attachments: Attachment[]) => Promise<boolean>;
   stopRun: () => Promise<void>;
   resolveApproval: (approvalId: string, decision: 'approve' | 'deny', remember?: boolean) => Promise<void>;
@@ -390,6 +394,7 @@ export const useApp = create<AppState>()((set, get) => {
     draftAttachments: [],
     draftModel: null,
     freeNotice: null as string | null,
+    usageCap: null as UsageCapStatus | null,
     draftPersonaId: null,
     newChatMode: 'build',
     sending: false,
@@ -740,6 +745,15 @@ export const useApp = create<AppState>()((set, get) => {
       }
     },
 
+    loadUsageCap: async () => {
+      try {
+        const cap = await api.getUsageCap();
+        set({ usageCap: cap.capped ? cap : null });
+      } catch {
+        /* the state is also pushed by the run's own events */
+      }
+    },
+
     loadUsage: async () => {
       set({ usageLoading: true });
       try {
@@ -795,7 +809,19 @@ export const useApp = create<AppState>()((set, get) => {
         if (session.usage) live.usage = session.usage;
         if (!session.active && live.status.state !== 'idle') {
           const st = live.lastRunStatus || (live.error ? 'error' : 'idle');
-          live.status = { state: live.error ? 'error' : st === 'stopped' ? 'stopped' : st === 'budget' ? 'budget' : live.lastRunStatus ? 'done' : 'idle' };
+          live.status = {
+            state: live.error
+              ? 'error'
+              : st === 'stopped'
+                ? 'stopped'
+                : st === 'budget'
+                  ? 'budget'
+                  : st === 'capped'
+                    ? 'capped'
+                    : live.lastRunStatus
+                      ? 'done'
+                      : 'idle',
+          };
         }
         set((s) => ({
           messages,
@@ -808,6 +834,7 @@ export const useApp = create<AppState>()((set, get) => {
         }));
         const afterSeq = events.reduce((m, e) => (e.seq > m ? e.seq : m), 0);
         connectSSE(id, afterSeq > 0 ? afterSeq : (evRes.lastSeq ?? 0));
+        void get().loadUsageCap();
       } catch (err) {
         if (sessionSwitchToken !== token) return;
         set({ messagesLoading: false });
@@ -968,6 +995,7 @@ export const useApp = create<AppState>()((set, get) => {
         if (get().activeSessionId === id) get().closeActiveSession();
         get().pushToast('success', get().t('toast.sessionDeleted'));
         if (get().view === 'usage') void get().loadUsage();
+        void get().loadUsageCap();
       } catch (err) {
         get().pushToast('error', apiErrorText(err, get().lang));
       }
@@ -1188,13 +1216,33 @@ export const useApp = create<AppState>()((set, get) => {
         }
         case 'error': {
           // Errors are shown inline in the chat and in the Live panel; also toast once.
-          const message = String(ev.data?.message || state.t('common.unknownError'));
+          const message = String(
+            (state.lang === 'ar' && ev.data?.messageAr) || ev.data?.message || state.t('common.unknownError'),
+          );
           patch.toasts = [...state.toasts, { id: ++toastSeq, kind: 'error' as const, message }].slice(-5);
           break;
         }
         case 'notice': {
           const lang = state.lang;
           const text = String((lang === 'ar' ? ev.data?.messageAr : ev.data?.messageEn) || ev.data?.messageAr || ev.data?.messageEn || '');
+          if (ev.data?.code === 'USAGE_CAP') {
+            // The daily allowance is a state of its own: the chat shows it until
+            // the allowance comes back, not a one-off note that scrolls away.
+            patch.usageCap = {
+              capped: true,
+              reason: (ev.data?.reason as 'tokens' | 'cost' | null) ?? null,
+              tokensUsed: Number(ev.data?.tokensUsed) || 0,
+              tokensLimit: Number(ev.data?.tokensLimit) || 0,
+              costUsed: Number(ev.data?.costUsed) || 0,
+              costLimit: Number(ev.data?.costLimit) || 0,
+              day: String(ev.data?.day || ''),
+              resetAt: Number(ev.data?.resetAt) || 0,
+              source: 'account',
+              messageAr: String(ev.data?.messageAr || ''),
+              messageEn: String(ev.data?.messageEn || ''),
+            };
+            break;
+          }
           if (text) {
             patch.freeNotice = text;
             patch.toasts = [...state.toasts, { id: ++toastSeq, kind: 'warning' as const, message: text }].slice(-5);
@@ -1253,6 +1301,7 @@ export const useApp = create<AppState>()((set, get) => {
           }
         })();
         if (get().view === 'usage') void get().loadUsage();
+        void get().loadUsageCap();
       }
     },
 
@@ -1367,6 +1416,9 @@ export const useApp = create<AppState>()((set, get) => {
       } catch (err) {
         const lang = get().lang;
         get().pushToast('error', apiErrorText(err, lang));
+        // A refused send because of the daily cap: show the allowance state, not
+        // just a toast, so the reason and the reset time stay on screen.
+        if (err instanceof ApiError && err.code === 'USAGE_CAP') void get().loadUsageCap();
         return false;
       } finally {
         set({ sending: false });

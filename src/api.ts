@@ -30,6 +30,7 @@ import type {
   StoredMessage,
   TestConnectionResult,
   UsageDashboard,
+  UsageCapStatus,
   LiveEvent,
   PendingApproval,
   ReScanResponse,
@@ -455,6 +456,7 @@ export const api = {
 
   // ---- Usage --------------------------------------------------------------
   getUsageDashboard: () => request<UsageDashboard>(`/api/usage/dashboard?tzOffset=${new Date().getTimezoneOffset()}`),
+  getUsageCap: () => request<UsageCapStatus>('/api/usage/cap'),
 
   // ---- Reverse engineering ------------------------------------------------
   getReTools: () => request<{ tools: ReToolStatus[] }>('/api/re/tools'),

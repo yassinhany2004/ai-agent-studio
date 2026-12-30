@@ -425,16 +425,36 @@ export const useApp = create<AppState>()((set, get) => {
           return;
         }
         void get().loadPrivacy();
-        const [settings, providers, models, personas, skills, plugins, projects, sessions] = await Promise.all([
-          api.getSettings(),
-          api.listProviders(),
-          api.listModels(),
-          api.listPersonas(),
-          api.listSkills(),
-          api.listPlugins().catch(() => [] as PluginPublic[]),
-          api.listProjects(),
-          api.listSessions(),
-        ]);
+        // One call for the whole shell; the per-resource calls stay as the
+        // fallback for an older server or a boot payload that fails.
+        let settings: SettingsPublic;
+        let providers: ProviderPublic[];
+        let models: ModelPublic[];
+        let personas: PersonaPublic[];
+        let skills: SkillPublic[];
+        let plugins: PluginPublic[];
+        let projects: ProjectPublic[];
+        let sessions: SessionPublic[];
+        let bootPayload: Awaited<ReturnType<typeof api.boot>> | null = null;
+        try {
+          bootPayload = await api.boot();
+        } catch {
+          bootPayload = null;
+        }
+        if (bootPayload) {
+          ({ settings, providers, models, personas, skills, plugins, projects, sessions } = bootPayload);
+        } else {
+          [settings, providers, models, personas, skills, plugins, projects, sessions] = await Promise.all([
+            api.getSettings(),
+            api.listProviders(),
+            api.listModels(),
+            api.listPersonas(),
+            api.listSkills(),
+            api.listPlugins().catch(() => [] as PluginPublic[]),
+            api.listProjects(),
+            api.listSessions(),
+          ]);
+        }
         const lang: Lang = settings.language === 'ar' ? 'ar' : 'en';
         applyLangToDocument(lang);
         // The account's primary provider wins over this device's last pick, so

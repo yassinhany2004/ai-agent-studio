@@ -39,6 +39,18 @@ import type {
 } from '../shared/types';
 import type { AutonomyRunView, AutonomySettings, AutonomyState } from '../shared/autonomy';
 
+// Everything the shell needs before it can paint a chat, in one round trip.
+export interface BootPayload {
+  settings: SettingsPublic;
+  providers: ProviderPublic[];
+  models: ModelPublic[];
+  personas: PersonaPublic[];
+  skills: SkillPublic[];
+  plugins: PluginPublic[];
+  projects: ProjectPublic[];
+  sessions: (SessionPublic & { active?: boolean; pendingApprovals?: PendingApproval[] })[];
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -274,6 +286,7 @@ export const api = {
 
   // ---- Settings -----------------------------------------------------------
   getSettings: () => request<SettingsPublic>('/api/settings'),
+  boot: () => request<BootPayload>('/api/boot'),
   getAppearance: () => request<any>('/api/appearance'),
   saveAppearance: (body: any) => request<any>('/api/appearance', { method: 'PUT', body: JSON.stringify(body) }),
   patchSettings: (body: Partial<{

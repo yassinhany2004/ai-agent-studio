@@ -37,8 +37,9 @@ import type {
 } from '../../shared/types';
 import { DEFAULT_TOOL_PERMISSIONS } from '../../shared/types';
 import { computeUsage, estimatePromptTokens, estimateTokens, mergeUsage } from '../../shared/tokens';
+import { usageCapMessage, type UsageCapService, type UsageCapStatus } from '../usage/caps';
 
-export type RunStatus = 'done' | 'stopped' | 'error' | 'budget';
+export type RunStatus = 'done' | 'stopped' | 'error' | 'budget' | 'capped';
 
 export interface ApprovalDecision {
   approved: boolean;
@@ -88,7 +89,7 @@ interface ActiveRun {
   runId: string;
   sessionId: string;
   controller: AbortController;
-  stopReason: 'user' | 'budget' | null;
+  stopReason: 'user' | 'budget' | 'cap' | null;
   pending: Map<string, PendingEntry>;
   startedAt: number;
   options: RunOptions;
@@ -109,6 +110,8 @@ export interface AgentRunnerDeps {
   plugins?: PluginService;
   browser?: unknown;
   schedules?: unknown;
+  /** Per-account daily caps; when present, a run cannot start or continue past them. */
+  caps?: UsageCapService;
 }
 
 /**
@@ -508,6 +511,20 @@ export class AgentRunner {
     try {
       await this.emit(run, 'run_started', { mode: (await db.getSession(sessionId))?.mode || 'chat', startedAt: run.startedAt });
 
+      // Per-account daily caps, first check: before any model call. A capped
+      // account does not spend another token, and the run still ends properly
+      // (status, stored reason, run_finished) instead of failing halfway.
+      const openingSession = await db.getSession(sessionId);
+      if (this.deps.caps) {
+        const cap = await this.deps.caps.check(openingSession?.ownerId ?? null);
+        if (cap.capped) {
+          errorInfo = { message: usageCapMessage(cap, 'en'), code: 'USAGE_CAP' };
+          await this.finishCapped(run, cap);
+          status = 'capped';
+          return;
+        }
+      }
+
       outer: for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
         if (run.controller.signal.aborted) {
           status = run.stopReason === 'budget' ? 'budget' : 'stopped';
@@ -844,6 +861,32 @@ export class AgentRunner {
           }
         }
 
+        // ---- Per-account daily caps: re-checked as the run proceeds ----------
+        // The account's own spend is re-read after every model call, so a run
+        // stops at the cap instead of running on with tools and more rounds.
+        let capHit: UsageCapStatus | null = null;
+        if (this.deps.caps) {
+          const cap = await this.deps.caps.check(session.ownerId ?? null);
+          if (cap.capped) capHit = cap;
+        }
+        if (capHit) {
+          // Same graceful stop the rest of the app uses: abort the run, then end
+          // it with its own status and the reason written into the chat.
+          run.stopReason = 'cap';
+          run.controller.abort();
+          for (const call of result.toolCalls) {
+            await this.recordUnprocessedToolCall(
+              run,
+              call,
+              'Daily usage limit reached: this tool call was not executed. The limit resets at 00:00 UTC, or the admin can raise it.',
+            );
+          }
+          errorInfo = { message: usageCapMessage(capHit, 'en'), code: 'USAGE_CAP' };
+          await this.finishCapped(run, capHit);
+          status = 'capped';
+          break;
+        }
+
         // ---- No tools requested → finished -----------------------------------
         if (result.toolCalls.length === 0) {
           status = budgetExceeded ? 'budget' : 'done';
@@ -906,7 +949,7 @@ export class AgentRunner {
         }
       }
 
-      if (status !== 'error' && status !== 'stopped') {
+      if (status !== 'error' && status !== 'stopped' && status !== 'capped') {
         await this.maybeGenerateTitle(run);
       }
     } catch (err) {
@@ -944,6 +987,41 @@ export class AgentRunner {
         durationMs: Date.now() - run.startedAt,
       });
     }
+  }
+
+  /**
+   * End a run on the account's daily cap: announce it, write the reason into the
+   * chat as the run's stored error, and let the normal closeout report it.
+   */
+  private async finishCapped(run: ActiveRun, cap: UsageCapStatus): Promise<void> {
+    const messageAr = usageCapMessage(cap, 'ar');
+    const messageEn = usageCapMessage(cap, 'en');
+    await this.emit(run, 'notice', {
+      code: 'USAGE_CAP',
+      capped: true,
+      reason: cap.reason,
+      tokensUsed: cap.tokensUsed,
+      tokensLimit: cap.tokensLimit,
+      costUsed: cap.costUsed,
+      costLimit: cap.costLimit,
+      resetAt: cap.resetAt,
+      day: cap.day,
+      messageAr,
+      messageEn,
+    });
+    try {
+      // The stored error message says the cap was reached: a reload shows why the
+      // run ended, in the same place a failed run explains itself.
+      await this.deps.db.addMessage({
+        sessionId: run.sessionId,
+        role: 'assistant',
+        content: messageAr,
+        meta: { error: true, code: 'USAGE_CAP', usageCap: cap },
+      });
+    } catch {
+      /* the chat may be gone; the event still carries the reason */
+    }
+    await this.emit(run, 'error', { code: 'USAGE_CAP', message: messageEn, messageAr });
   }
 
   private normalizeUsage(raw: ChatResult, model: ModelRow, meta: { system: string; messages: ChatMessage[]; tools?: ToolDefinition[] }): ChatResult {

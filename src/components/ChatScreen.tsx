@@ -258,8 +258,8 @@ export function ChatScreen() {
   };
 
   useEffect(() => {
-    if (!pair || !sessionId) {
-      setPairLink(null);
+    if (!sessionId || (!pair && !pairLink?.paired)) {
+      if (!pair) setPairLink(null);
       return;
     }
     let stopped = false;
@@ -285,6 +285,14 @@ export function ChatScreen() {
       clearInterval(timer);
     };
   }, [pair, sessionId]);
+
+  // The dialog is a step, not a destination: once the phone is in, it closes
+  // itself and the chat shows the connected state in its toolbar.
+  useEffect(() => {
+    if (!pair || !pairLink?.paired || !pairLink.connected) return;
+    const timer = window.setTimeout(() => setPair(null), 1600);
+    return () => window.clearTimeout(timer);
+  }, [pair, pairLink]);
 
   const openPairing = async (withControl: boolean) => {
     if (!sessionId) return;
@@ -393,6 +401,12 @@ export function ChatScreen() {
       </div>
 
       <div className="chat-screen-foot">
+        {pairLink?.paired && (
+          <span className={`chat-screen-link ${pairLink.connected ? 'on' : 'off'}`} title={pairLink.device || ''}>
+            <Smartphone size={12} /> {pairLink.connected ? t('screen.pairLive') : t('screen.pairOffline')}
+            {pairLink.device ? ` · ${pairLink.device}` : ''}
+          </span>
+        )}
         <button type="button" className="chip-btn" onClick={cycleQuality} title={t('screen.qualityHint')}>
           {autoQuality ? t('screen.qualityAuto') : t('screen.qualityFixed', { profile })}
         </button>

@@ -1070,6 +1070,8 @@ export function ChatPage() {
         </div>
       ))}
 
+      <UsageCapNotice />
+
       <FreeTierNotice />
 
       {!activeSessionId || activeSession ? (
@@ -1097,6 +1099,39 @@ export function ChatPage() {
           {persona ? ` — ${persona.name}` : ''}
         </span>
       )}
+    </div>
+  );
+}
+
+/**
+ * The account's daily allowance, when it is reached: what was used, what the cap
+ * is, and when it comes back. It stays on screen while the account is stopped,
+ * so a refused send is explained instead of looking like a silent failure.
+ */
+function UsageCapNotice() {
+  const cap = useApp((s) => s.usageCap);
+  const lang = useApp((s) => s.lang);
+  const t = useApp((s) => s.t);
+  if (!cap) return null;
+  const fmt = (n: number) => n.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US');
+  const money = (n: number) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+  const when = cap.resetAt
+    ? new Date(cap.resetAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '';
+  const parts: string[] = [];
+  if (cap.tokensLimit > 0) parts.push(t('cap.tokens', { used: fmt(cap.tokensUsed), limit: fmt(cap.tokensLimit) }));
+  if (cap.costLimit > 0) parts.push(t('cap.cost', { used: money(cap.costUsed), limit: money(cap.costLimit) }));
+  return (
+    <div className="local-status is-cap" role="status" aria-live="polite">
+      <span className="local-status-label">{t('cap.title')}</span>
+      <span>{parts.join(lang === 'ar' ? ' · ' : ' · ')}</span>
+      {when && <span className="local-status-note">{t('cap.resets', { when })}</span>}
+      <span className="local-status-note">{t('cap.blocked')} {t('cap.askAdmin')}</span>
     </div>
   );
 }

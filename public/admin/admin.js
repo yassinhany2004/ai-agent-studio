@@ -361,7 +361,12 @@
           '<td>' +
           terminal +
           '</td>' +
-          '<td><button class="btn small danger" data-action="signout" data-id="' +
+          '<td style="white-space:nowrap"><button class="btn small" data-action="reset-password" data-id="' +
+          esc(u.id) +
+          '" data-email="' +
+          esc(u.email) +
+          '">كلمة مرور جديدة</button> ' +
+          '<button class="btn small danger" data-action="signout" data-id="' +
           esc(u.id) +
           '" data-email="' +
           esc(u.email) +
@@ -771,6 +776,24 @@
         await api('/api/admin/sessions/run/stop', { method: 'POST', body: { sessionId: button.getAttribute('data-session') } });
         toast('تم إيقاف التشغيل.');
         await loadTab('sessions');
+      } else if (action === 'reset-password') {
+        var target = button.getAttribute('data-email');
+        var fresh = window.prompt('كلمة المرور الجديدة لـ ' + target + ' (٨ أحرف على الأقل):');
+        if (fresh === null) {
+          button.disabled = false;
+          return;
+        }
+        if (String(fresh).length < 8) {
+          toast('كلمة المرور لازم ٨ أحرف على الأقل.');
+          button.disabled = false;
+          return;
+        }
+        var reset = await api('/api/admin/users/' + encodeURIComponent(button.getAttribute('data-id')) + '/password', {
+          method: 'POST',
+          body: { password: String(fresh) },
+        });
+        toast('اتغيّرت كلمة مرور ' + (reset && reset.user ? reset.user.email : target) + '، وكل جلساتها القديمة اتقفلت.');
+        await loadTab('users');
       } else if (action === 'signout') {
         var email = button.getAttribute('data-email');
         if (!window.confirm('أنهي كل جلسات ' + email + '؟')) {

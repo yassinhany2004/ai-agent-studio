@@ -1918,7 +1918,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // The agents chat and terminal routes live in server/routes/agents.ts. The
   // mount sits here because it needs termOwner, which the terminal section
   // above declares.
-  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
+  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, screen, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
 
   app.post(
     '/api/terminal/open',

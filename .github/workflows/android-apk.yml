@@ -50,6 +50,7 @@ jobs:
       - name: Restore signing key
         env:
           KS: ${{ secrets.AIAS_KEYSTORE_B64 }}
+          EXPECTED_CERT_SHA256: "99:87:7B:E9:85:FB:30:C2:D2:AC:F4:BB:10:51:D5:BA:12:12:39:95:5C:8F:63:EE:EE:05:4D:DB:AF:1F:72:28"
         run: |
           if [ -z "$KS" ]; then
             echo "::error::AIAS_KEYSTORE_B64 is not set. Refusing to build: a build signed with a new key cannot install over the copy already on the phone."
@@ -57,8 +58,12 @@ jobs:
           fi
           mkdir -p android/build/signing
           printf '%s' "$KS" | base64 -d > android/build/signing/aias-dev.p12
-          echo "signing cert in use:"
-          keytool -list -v -keystore android/build/signing/aias-dev.p12 -storepass aias-dev | grep -i "SHA256:" | head -1
+          FOUND="$(keytool -list -v -keystore android/build/signing/aias-dev.p12 -storepass aias-dev | grep -i 'SHA256:' | head -1 | sed 's/.*SHA256: *//' | tr -d ' \r')"
+          echo "signing cert in use: $FOUND"
+          if [ "$FOUND" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Signing key does not match the pinned certificate. An APK signed with another key cannot install over the one on the phone. Restore the right key, or change EXPECTED_CERT_SHA256 on purpose."
+            exit 1
+          fi
 
       - name: Build signed APK
         env:

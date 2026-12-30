@@ -1910,15 +1910,15 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       throw new HttpError(403, 'TERMINAL_DISABLED', 'The terminal is turned off for this account.', 'الطرفية مقفولة على الحساب ده من الإدارة.');
     }
 
-  // The agents chat and terminal routes live in server/routes/agents.ts. The
-  // mount sits here because it needs termOwner, which the terminal section
-  // above declares.
-  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
     if (limits.diskMb > 0 && (await admin.workspaceBytes(owner)) > limits.diskMb * 1024 * 1024) {
       throw new HttpError(413, 'DISK_LIMIT', `This workspace is over its ${limits.diskMb} MB quota.`, `مساحة الشغل عدّت الحد (${limits.diskMb} ميجا).`);
     }
     return owner;
   }
+  // The agents chat and terminal routes live in server/routes/agents.ts. The
+  // mount sits here because it needs termOwner, which the terminal section
+  // above declares.
+  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
 
   app.post(
     '/api/terminal/open',

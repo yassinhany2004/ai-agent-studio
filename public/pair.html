@@ -89,6 +89,26 @@
   .pair-ok.hidden { display: none; }
   .pair-ok b { font-size: 13.5px; }
   .pair-ok small { color: var(--muted); font-size: 11.5px; margin-inline-start: auto; }
+  .pair-ok.off { border-color: rgba(217,164,65,.4); background: rgba(217,164,65,.09); color: var(--warn); }
+  /* The home screen says where the link stands before anything else. */
+  .home-state {
+    margin: 0 0 18px;
+    padding: 13px 14px;
+    border-radius: 14px;
+    border: 1px solid rgba(127,214,180,.4);
+    background: rgba(127,214,180,.1);
+    color: var(--accent);
+    text-align: start;
+  }
+  .home-state.hidden { display: none; }
+  .home-state.off { border-color: rgba(217,164,65,.4); background: rgba(217,164,65,.09); color: var(--warn); }
+  .home-state-head { display: flex; align-items: center; gap: 8px; }
+  .home-state-head b { font-size: 15px; }
+  .home-state-head .badge { margin-inline-start: auto; }
+  .home-state-sub { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .home-state .go { margin-top: 12px; display: block; text-align: center; text-decoration: none; }
+  .home-state-hint { font-size: 11.5px; color: var(--muted); margin-top: 8px; line-height: 1.7; }
+  .home-state-hint:empty { display: none; }
   @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
 
   .tabs { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
@@ -213,6 +233,15 @@
 <body>
 
 <div id="entry" class="entry hidden">
+  <div id="home-state" class="home-state hidden" role="status" aria-live="polite">
+    <div class="home-state-head">
+      <b id="home-state-title">تم الربط بنجاح</b>
+      <span class="badge on" id="home-state-badge"><span class="dot"></span><span id="home-state-chip">متصل</span></span>
+    </div>
+    <div class="home-state-sub" id="home-state-session"></div>
+    <a id="home-state-open" class="go" href="#">افتح المساعد</a>
+    <div class="home-state-hint" id="home-state-hint"></div>
+  </div>
   <div class="mark" aria-hidden="true">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7fd6b4" stroke-width="1.7" stroke-linecap="round">
       <rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.5 5.5h3"/>
@@ -242,7 +271,7 @@
 
   <div id="pair-ok" class="pair-ok hidden" role="status" aria-live="polite">
     <span aria-hidden="true">✓</span>
-    <b>تم الربط بنجاح</b>
+    <b id="pair-ok-title">تم الربط بنجاح</b>
     <small id="pair-ok-detail"></small>
   </div>
 
@@ -335,10 +364,56 @@
   var code = parts.length >= 2 ? String(parts[1] || '').toUpperCase() : '';
   var $ = function (id) { return document.getElementById(id); };
   var base = code ? '/p/' + encodeURIComponent(code) : '';
+  if (code) { try { localStorage.setItem('aias-companion-code', code); } catch (e) {} }
 
   /* ---- entry: no code in the URL ---------------------------------------- */
+  var STORE_CODE = 'aias-companion-code';
+  function rememberedCode() {
+    try { return String(localStorage.getItem(STORE_CODE) || '').toUpperCase(); } catch (e) { return ''; }
+  }
+  function rememberCode(value) {
+    try { localStorage.setItem(STORE_CODE, String(value || '').toUpperCase()); } catch (e) {}
+  }
+  function forgetCode() {
+    try { localStorage.removeItem(STORE_CODE); } catch (e) {}
+  }
+
   if (!code) {
     $('entry').classList.remove('hidden');
+    /* The first screen: where the link stands, before the code form. */
+    var saved = rememberedCode();
+    if (saved) {
+      var box = $('home-state');
+      var renderHome = function (ok, title) {
+        box.classList.remove('hidden');
+        box.className = 'home-state' + (ok ? '' : ' off');
+        $('home-state-title').textContent = ok ? 'تم الربط بنجاح' : 'غير متصل';
+        $('home-state-chip').textContent = ok ? 'متصل' : 'غير متصل';
+        $('home-state-badge').className = 'badge ' + (ok ? 'on' : 'off');
+        $('home-state-session').textContent = title ? 'الجلسة: ' + title : '';
+        var open = $('home-state-open');
+        open.href = '/p/' + encodeURIComponent(saved);
+        open.textContent = ok ? 'افتح المساعد' : 'حاول تاني';
+        $('home-state-hint').textContent = ok ? '' : 'الموبايل مش واصل للكمبيوتر. افتح المساعد تاني، أو اكتب كود جديد تحت.';
+      };
+      var checkHome = function () {
+        fetch('/p/' + encodeURIComponent(saved) + '/state', { cache: 'no-store' })
+          .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+          .then(function (d) { renderHome(true, (d.session && d.session.title) || ''); })
+          .catch(function (err) {
+            var m = String((err && err.message) || '');
+            if (m === '404' || m === '429') {
+              // The code is gone: this phone is not paired any more.
+              forgetCode();
+              box.classList.add('hidden');
+              return;
+            }
+            renderHome(false, '');
+          });
+      };
+      checkHome();
+      setInterval(checkHome, 6000);
+    }
     var input = $('code');
     input.focus();
     var go = function () {
@@ -891,14 +966,16 @@
     var label = $('link-state');
     if (badge) badge.className = 'badge ' + (ok ? 'on' : 'off');
     if (label) label.textContent = ok ? 'متصل' : 'غير متصل';
-    if (!ok || linkedOnce) return;
-    linkedOnce = true;
     var banner = $('pair-ok');
-    var extra = $('pair-ok-detail');
-    if (extra) extra.textContent = detail ? String(detail) : '';
     if (!banner) return;
+    // Stays on screen: the pairing state is not a toast that disappears.
     banner.classList.remove('hidden');
-    setTimeout(function () { banner.classList.add('hidden'); }, 7000);
+    banner.className = 'pair-ok' + (ok ? '' : ' off');
+    var title = $('pair-ok-title');
+    var extra = $('pair-ok-detail');
+    if (title) title.textContent = ok ? 'تم الربط بنجاح' : 'غير متصل';
+    if (extra) extra.textContent = ok ? (detail ? String(detail) : '') : 'الموبايل مش واصل للكمبيوتر';
+    if (ok) linkedOnce = true;
   }
 
   function pollState() {

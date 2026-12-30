@@ -126,7 +126,10 @@ export function applyLiveEvent(prev: LiveSnapshot, ev: LiveEvent): LiveSnapshot 
       const st = String(d.status || 'done');
       next.lastRunStatus = st;
       next.pendingApprovals = [];
-      next.status = { state: st === 'done' ? 'done' : st === 'budget' ? 'budget' : st === 'stopped' ? 'stopped' : 'error' };
+      next.status = {
+        state:
+          st === 'done' ? 'done' : st === 'budget' ? 'budget' : st === 'capped' ? 'capped' : st === 'stopped' ? 'stopped' : 'error',
+      };
       if (typeof d.error === 'string' && d.error && !next.error) {
         next.error = { message: d.error, code: d.code, ts: ev.ts };
       }

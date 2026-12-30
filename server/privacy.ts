@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AppConfig } from './config';
 
@@ -85,6 +86,30 @@ const CSP = [
   "connect-src 'self' https: wss: blob: data:",
   'upgrade-insecure-requests',
 ].join('; ');
+
+/**
+ * SHA-256 hashes of the inline <script> blocks in a document, in the form a
+ * Content-Security-Policy wants them. A page that carries its own script (the
+ * phone companion does) is allowed to run exactly that text and nothing else.
+ */
+export function inlineScriptHashes(html: string): string[] {
+  const hashes: string[] = [];
+  const pattern = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(html)) !== null) {
+    const body = match[1];
+    if (!body.trim()) continue;
+    hashes.push(`sha256-${crypto.createHash('sha256').update(body, 'utf8').digest('base64')}`);
+  }
+  return hashes;
+}
+
+/** The same policy, widened by those hashes and by nothing else. */
+export function cspWithInlineScripts(hashes: string[]): string {
+  if (!hashes.length) return CSP;
+  const allowed = hashes.map((hash) => `'${hash}'`).join(' ');
+  return CSP.replace("script-src 'self' 'wasm-unsafe-eval' blob:", `script-src 'self' 'wasm-unsafe-eval' blob: ${allowed}`);
+}
 
 export function isSecureRequest(req: Request): boolean {
   const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();

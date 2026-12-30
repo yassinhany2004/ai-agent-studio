@@ -820,6 +820,29 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     });
   }));
 
+  // Did a phone actually open that code? The page that shows the code asks this
+  // so the success state is the server's answer, not a guess by the browser.
+  app.get('/api/sessions/:id/pair', ah(async (req, res) => {
+    const session = await getSessionOr404(req.params.id, req);
+    const grant = pair.forSession(session.id);
+    if (!grant) {
+      res.json({ code: null, paired: false, connected: false, control: false, device: '', lastSeenAt: null, expiresAt: null });
+      return;
+    }
+    // The phone checks in every few seconds; silence for longer than that means
+    // the link dropped, so the page goes back to غير متصل instead of staying green.
+    const connected = !!grant.phoneSeenAt && Date.now() - grant.lastSeenAt < 25_000;
+    res.json({
+      code: grant.code,
+      paired: !!grant.phoneSeenAt,
+      connected,
+      control: grant.control,
+      device: grant.device || '',
+      lastSeenAt: grant.lastSeenAt,
+      expiresAt: grant.expiresAt,
+    });
+  }));
+
   app.post('/api/sessions/:id/screen/input', ah(async (req, res) => {
     const session = await getSessionOr404(req.params.id, req);
     const client = browser.client(session.id);

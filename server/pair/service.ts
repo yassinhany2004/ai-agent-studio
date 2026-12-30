@@ -43,9 +43,17 @@ export class PairService {
 
   create(sessionId: string, ownerId: string, control: boolean): PairGrant {
     this.sweep();
-    // One live code per chat: a new pairing replaces the old one.
-    for (const [code, grant] of this.grants) if (grant.sessionId === sessionId) this.grants.delete(code);
     const now = Date.now();
+    // One live code per chat. Asking again while the code is still live keeps
+    // that same code and only updates its scope: the pair dialog asks again
+    // whenever the control box is ticked, and that must never invalidate a
+    // code that is already on a phone.
+    for (const grant of this.grants.values()) {
+      if (grant.sessionId !== sessionId) continue;
+      grant.control = control;
+      grant.lastSeenAt = now;
+      return grant;
+    }
     const grant: PairGrant = {
       code: makeCode(),
       sessionId,

@@ -49,6 +49,8 @@ function uid(prefix: string): string {
 
 export interface ProviderRow {
   id: string;
+  /** The account whose key this row holds. NULL only on rows from before providers had owners. */
+  owner_id?: string | null;
   name: string;
   base_url: string;
   protocol: Protocol;
@@ -340,10 +342,15 @@ export class StudioDB {
       .prepare('SELECT id FROM users WHERE is_owner = 1 ORDER BY created_at ASC LIMIT 1')
       .get()) as { id?: string } | null;
     if (!owner?.id) return;
-    try {
-      await this.sql.prepare('UPDATE providers SET owner_id = ? WHERE owner_id IS NULL').run(owner.id);
-    } catch {
-      /* an old build without owner_id: ensureOwnershipColumns will add it next boot */
+    // Sessions and projects carry the same history: everything created before
+    // rows had an owner belongs to the account that owns the workspace, so a
+    // second account never inherits the first one's conversations.
+    for (const table of ['providers', 'sessions', 'projects']) {
+      try {
+        await this.sql.prepare(`UPDATE ${table} SET owner_id = ? WHERE owner_id IS NULL`).run(owner.id);
+      } catch {
+        /* an old build without owner_id: ensureOwnershipColumns will add it next boot */
+      }
     }
   }
 
@@ -596,7 +603,7 @@ export class StudioDB {
 
   async getProject(id: string, ownerId?: string | null): Promise<ProjectPublic | null> {
     const r = (ownerId
-      ? await this.sql.prepare('SELECT * FROM projects WHERE id = ? AND (owner_id = ? OR owner_id IS NULL)').get(id, ownerId)
+      ? await this.sql.prepare('SELECT * FROM projects WHERE id = ? AND owner_id = ?').get(id, ownerId)
       : await this.sql.prepare('SELECT * FROM projects WHERE id = ?').get(id)) as any;
     if (!r) return null;
     return { id: r.id, name: r.name, isDefault: !!r.is_default, createdAt: r.created_at, updatedAt: r.updated_at };
@@ -723,7 +730,7 @@ export class StudioDB {
       return privateRow as unknown as SessionRow;
     }
     const row = (ownerId
-      ? await this.sql.prepare('SELECT * FROM sessions WHERE id = ? AND (owner_id = ? OR owner_id IS NULL)').get(id, ownerId)
+      ? await this.sql.prepare('SELECT * FROM sessions WHERE id = ? AND owner_id = ?').get(id, ownerId)
       : await this.sql.prepare('SELECT * FROM sessions WHERE id = ?').get(id)) as unknown as SessionRow;
     // The workspace lives on an ephemeral disk: every redeploy wipes it, while the
     // session row survives in Postgres. Recreate it on read so a restart can never
@@ -762,7 +769,7 @@ export class StudioDB {
         .prepare(
           `SELECT DISTINCT s.* FROM sessions s
            LEFT JOIN messages m ON m.session_id = s.id
-           WHERE (s.title LIKE ? OR m.content LIKE ?) AND (?::text IS NULL OR s.owner_id = ? OR s.owner_id IS NULL)
+           WHERE (s.title LIKE ? OR m.content LIKE ?) AND (?::text IS NULL OR s.owner_id = ?)
              AND COALESCE(s.sub_agent, 0) = 0
            ORDER BY s.updated_at DESC LIMIT 300`,
         )
@@ -770,7 +777,7 @@ export class StudioDB {
     } else {
       rows = (ownerId
         ? await this.sql
-            .prepare('SELECT * FROM sessions WHERE (owner_id = ? OR owner_id IS NULL) AND COALESCE(sub_agent, 0) = 0 ORDER BY updated_at DESC LIMIT 300')
+            .prepare('SELECT * FROM sessions WHERE owner_id = ? AND COALESCE(sub_agent, 0) = 0 ORDER BY updated_at DESC LIMIT 300')
             .all(ownerId)
         : await this.sql.prepare('SELECT * FROM sessions WHERE COALESCE(sub_agent, 0) = 0 ORDER BY updated_at DESC LIMIT 300').all()) as unknown as SessionRow[];
     }

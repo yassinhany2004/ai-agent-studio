@@ -405,7 +405,10 @@ export class VoiceLoop {
     this.stopCommitTimer();
     const speechEndedAt = this.lastAudioAt || Date.now();
     const committedAt = Date.now();
-    this.patchMetrics({ speechEndedAt, committedAt });
+    // A new instruction starts a new measurement. Without clearing the last
+    // turn's action time the bar keeps the old one and reports a negative
+    // "speech end to action" number on every utterance after the first.
+    this.patchMetrics({ speechEndedAt, committedAt, actionAt: null, speechToActionMs: null });
     this.pending = '';
     const engine: 'browser' | 'server' = this.recognition ? 'browser' : 'server';
     if (!this.handsFree) {
@@ -427,6 +430,11 @@ export class VoiceLoop {
   simulateSpeech(text: string): void {
     const spoken = String(text || '').trim();
     if (!spoken) return;
+    if (!this.speaking) {
+      // A fresh utterance: drop the previous turn's timings, exactly as
+      // startListening() does for a real recogniser session.
+      this.patchMetrics({ speechEndedAt: null, committedAt: null, actionAt: null, sttMs: null, speechToActionMs: null });
+    }
     this.pending = spoken;
     this.lastAudioAt = Date.now();
     this.handlers.onPartial(spoken);

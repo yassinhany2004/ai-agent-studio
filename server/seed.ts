@@ -640,10 +640,16 @@ function normalizeBase(url: string): string {
 }
 
 export async function retireSeededProviders(db: StudioDB): Promise<void> {
+  // One pass only: the cleanup removes what was seeded, and never touches a
+  // provider somebody installs later - including one pointed at the same host.
+  if (await db.getSetting('retired_seeded_providers_v1')) return;
   const targets = new Set(RETIRED_PROVIDER_URLS.map(normalizeBase));
   const rows = await db.listProviderRows(null);
   for (const row of rows) {
     if (!targets.has(normalizeBase(row.base_url))) continue;
+    // Only the seeded shape: a shared row with no key. A real provider on that
+    // host belongs to whoever installed it.
+    if (!row.shared || row.api_key_enc) continue;
     try {
       // Models are removed first so the cleanup works whether or not the
       // database enforces the provider cascade.
@@ -652,5 +658,10 @@ export async function retireSeededProviders(db: StudioDB): Promise<void> {
     } catch {
       /* leave the row for the next boot rather than fail the start-up */
     }
+  }
+  try {
+    await db.setSetting('retired_seeded_providers_v1', 'done');
+  } catch {
+    /* the pass runs again next boot; the shape check keeps it harmless */
   }
 }

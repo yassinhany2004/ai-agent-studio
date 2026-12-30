@@ -754,26 +754,25 @@ export class StudioDB {
 
   async listSessions(query?: string, ownerId?: string | null): Promise<SessionPublic[]> {
     const q = (query || '').trim();
-    if (q) {
-      const hits = this.privateSessions
-        .listRows(ownerId)
-        .filter((r) => (r.title || '').includes(q));
-      const list = await this.listSessions(undefined, ownerId);
-      const matched = list.filter((s) => s.title.includes(q) || this.privateSessions.has(s.id));
-      return [...hits.map((r) => this.privateSessions.toPublic(r)), ...matched.filter((s) => !this.privateSessions.has(s.id))];
-    }
+    // Private chats live in memory; only the ones whose title matches survive a search.
+    const privateRows = this.privateSessions
+      .listRows(ownerId)
+      .filter((r) => (q ? (r.title || '').includes(q) : true))
+      .map((r) => this.privateSessions.toPublic(r));
     let rows: SessionRow[];
     if (q) {
+      // Search the whole conversation, not just the title: the message text is
+      // what a person remembers. Two statements instead of one cast placeholder,
+      // so the same SQL runs unchanged on SQLite and Postgres.
       const like = `%${q.replace(/[%_]/g, '')}%`;
-      rows = await this.sql
-        .prepare(
-          `SELECT DISTINCT s.* FROM sessions s
+      const sql = `SELECT DISTINCT s.* FROM sessions s
            LEFT JOIN messages m ON m.session_id = s.id
-           WHERE (s.title LIKE ? OR m.content LIKE ?) AND (?::text IS NULL OR s.owner_id = ?)
+           WHERE (s.title LIKE ? OR m.content LIKE ?)${ownerId ? ' AND s.owner_id = ?' : ''}
              AND COALESCE(s.sub_agent, 0) = 0
-           ORDER BY s.updated_at DESC LIMIT 300`,
-        )
-        .all(like, like, ownerId || null, ownerId || null) as unknown as SessionRow[];
+           ORDER BY s.updated_at DESC LIMIT 300`;
+      rows = (ownerId
+        ? await this.sql.prepare(sql).all(like, like, ownerId)
+        : await this.sql.prepare(sql).all(like, like)) as unknown as SessionRow[];
     } else {
       rows = (ownerId
         ? await this.sql
@@ -782,7 +781,6 @@ export class StudioDB {
         : await this.sql.prepare('SELECT * FROM sessions WHERE COALESCE(sub_agent, 0) = 0 ORDER BY updated_at DESC LIMIT 300').all()) as unknown as SessionRow[];
     }
     const publicRows = await Promise.all(rows.map((r) => this.buildSessionPublic(r)));
-    const privateRows = this.privateSessions.listRows(ownerId).map((r) => this.privateSessions.toPublic(r));
     return [...privateRows, ...publicRows].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 300);
   }
 

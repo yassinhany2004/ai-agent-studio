@@ -258,6 +258,22 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
    * which is the way back in when a password is lost. Every session of that
    * account is dropped: a reset that left old sessions alive is not a reset.
    */
+  /** Remove an account and everything it owns. An admin account is never removed here. */
+  router.delete('/users/:id', gate, async (req: AdminRequest, res: Response) => {
+    const userId = String(req.params.id || '');
+    const target = await deps.db.getUserById(userId);
+    if (!target) {
+      res.status(404).json({ error: { code: 'USER_NOT_FOUND', message: 'No such account.', messageAr: 'الحساب غير موجود.' } });
+      return;
+    }
+    if (target.is_owner) {
+      res.status(400).json({ error: { code: 'OWNER_PROTECTED', message: 'The owner account cannot be deleted.', messageAr: 'حساب المالك لا يُحذف.' } });
+      return;
+    }
+    const removed = await deps.db.deleteUser(userId);
+    res.json({ ok: removed });
+  });
+
   router.post('/users/:id/password', gate, async (req: AdminRequest, res: Response) => {
     const userId = String(req.params.id || '');
     const user = await deps.db.getUserById(userId);
@@ -362,6 +378,19 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
   });
 
   // ---- Usage caps: the deployment default ---------------------------------
+
+  // Registration: whether a stranger may create an account on the public page.
+  // Owner-only like every other admin route; the value lives in the database.
+  router.get('/registration', gate, async (_req: AdminRequest, res: Response) => {
+    const mode = (await db.getSetting('registration_mode')) === 'closed' ? 'closed' : 'open';
+    res.json({ mode });
+  });
+
+  router.put('/registration', gate, async (req: AdminRequest, res: Response) => {
+    const mode = req.body?.mode === 'closed' ? 'closed' : 'open';
+    await db.setSetting('registration_mode', mode);
+    res.json({ mode });
+  });
 
   router.get('/usage-caps', gate, async (_req: AdminRequest, res: Response) => {
     res.json({ defaults: await admin.usageCapDefaults() });

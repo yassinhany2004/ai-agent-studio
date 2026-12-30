@@ -5,7 +5,7 @@
  *  - Hashed static assets under /assets/: cache-first.
  *  - Other same-origin GET static files: stale-while-revalidate.
  */
-const VERSION = 'aias-v6';
+const VERSION = 'aias-v7';
 // Everything is resolved against the registration scope so the app works from a
 // sub-path (GitHub Pages project sites) as well as from the domain root.
 const APP_SHELL = new URL('./', self.registration.scope).href;
@@ -73,19 +73,33 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // A hashed asset is only worth keeping when it really is the asset: a 200 with
+  // text/html is the app shell or an error page, and serving that as a script is
+  // what turns a stale tab into a white screen that never recovers.
+  const isScript = (res) => {
+    if (!res || !res.ok) return false;
+    const type = String(res.headers.get('content-type') || '').toLowerCase();
+    return type.includes('javascript') || type.includes('ecmascript');
+  };
+
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      caches.match(req).then(
-        (cached) =>
-          cached ||
-          fetch(req).then((res) => {
-            if (res.ok) {
-              const copy = res.clone();
-              caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined);
-            }
-            return res;
-          }),
-      ),
+      (async () => {
+        const cached = await caches.match(req);
+        if (cached) {
+          if (isScript(cached)) return cached;
+          // A poisoned entry: drop it and go to the network, so a browser that
+          // cached HTML under a script URL heals itself on the next load.
+          const cache = await caches.open(ASSET_CACHE);
+          await cache.delete(req).catch(() => undefined);
+        }
+        const res = await fetch(req).catch(() => null);
+        if (isScript(res)) {
+          const copy = res.clone();
+          caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined);
+        }
+        return res || new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+      })(),
     );
     return;
   }
@@ -94,7 +108,7 @@ self.addEventListener('fetch', (event) => {
     caches.match(req).then((cached) => {
       const network = fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && res.type !== 'opaque') {
             const copy = res.clone();
             caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined);
           }

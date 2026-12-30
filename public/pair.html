@@ -255,6 +255,16 @@
   <p class="hint">الكود من الكمبيوتر: افتح الجلسة ← تاب <b>الشاشة</b> ← <b>ربط الموبايل</b>. الكود بيقفل لوحده، وكل كود جديد بيلغي اللي قبله.</p>
 </div>
 
+<div id="bridge" class="entry hidden">
+  <div class="mark" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7fd6b4" stroke-width="1.7" stroke-linecap="round">
+      <rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.5 5.5h3"/>
+    </svg>
+  </div>
+  <h1>تم الربط بنجاح</h1>
+  <p id="bridge-detail">جاري فتح التطبيق على حسابك...</p>
+</div>
+
 <div id="dead" class="dead hidden">
   <h1>الكود ده انتهى أو غلط</h1>
   <p>افتح الجلسة على الكمبيوتر واطلب كود ربط جديد من تاب «الشاشة».</p>
@@ -430,6 +440,40 @@
     };
     $('open-code').addEventListener('click', go);
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    return;
+  }
+
+  /* ---- the bridge -------------------------------------------------------
+     A code is a sign-in, not a chat window: it is traded for an ordinary
+     session on that account, and then this phone goes to the app itself. */
+  if (code) {
+    var showBridge = function (title, detail) {
+      var box = $('bridge');
+      if (!box) return;
+      box.classList.remove('hidden');
+      var h = box.querySelector('h1');
+      if (h && title) h.textContent = title;
+      var d = $('bridge-detail');
+      if (d) d.textContent = detail || '';
+    };
+    showBridge('تم الربط بنجاح', 'جاري فتح التطبيق على حسابك...');
+    fetch(base + '/session', { method: 'POST', credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, body: d || {} }; }).catch(function () { return { status: r.status, body: {} }; }); })
+      .then(function (out) {
+        if (out.status === 200 && out.body && out.body.ok) {
+          try { localStorage.removeItem('aias-companion-code'); } catch (e) {}
+          setTimeout(function () { location.replace('/'); }, 900);
+          return;
+        }
+        if (out.status === 409) {
+          showBridge('الكود اتستخدم خلاص', 'كل كود بيدخّل جهاز واحد. اطلب كود جديد من الكمبيوتر.');
+          return;
+        }
+        showBridge('الكود انتهى أو غلط', 'افتح الجلسة على الكمبيوتر واطلب كود ربط جديد من تاب «الشاشة».');
+      })
+      .catch(function () {
+        showBridge('مش قادر أوصل للكمبيوتر', 'اتأكد من النت وجرب تفتح اللينك تاني.');
+      });
     return;
   }
 

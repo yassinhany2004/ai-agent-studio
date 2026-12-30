@@ -356,6 +356,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     appVersion: config.appVersion,
     backup,
     caps,
+    providers,
   });
 
   // ---- Pairing a browser to one chat: the web companion ----------------------

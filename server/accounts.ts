@@ -106,8 +106,13 @@ function newInviteCode(): string {
   return [chars.slice(0, 4), chars.slice(4, 8), chars.slice(8, 12), chars.slice(12, 16)].map((g) => g.join('')).join('-');
 }
 
-function publicUser(row: UserRow): AuthUser {
-  return { id: row.id, email: row.email, name: row.name, isOwner: !!row.is_owner };
+/**
+ * `isOwner` is what every admin surface in the studio renders from, so it is
+ * answered by the admin identity rather than the raw column: an account that is
+ * not on the admin allowlist is a plain user everywhere in the UI.
+ */
+function publicUser(row: UserRow, isOwner: boolean = !!row.is_owner): AuthUser {
+  return { id: row.id, email: row.email, name: row.name, isOwner };
 }
 
 export interface RequestAuth {
@@ -130,6 +135,8 @@ export interface AuthOptions {
   /** Operator proof for owner recovery: the deployment master key, never a user secret. */
   operatorKey?: string;
   secureCookies?: boolean;
+  /** The admin allowlist. Absent means the legacy "first account owns it". */
+  isAdmin?: (user: UserRow) => Promise<boolean>;
   /** Audit sink: the admin panel records sign-ins, failed attempts and recoveries. */
   audit?: (kind: 'signin' | 'signin_failed' | 'owner_recovery', entry: { userId?: string | null; detail: string; meta?: Record<string, unknown> }) => void;
 }
@@ -140,6 +147,7 @@ export class AuthService {
   private readonly operatorKey: string;
   private readonly secureCookies: boolean;
   private readonly audit?: AuthOptions['audit'];
+  private readonly isAdmin?: AuthOptions['isAdmin'];
   private readonly failures = new Map<string, { count: number; resetAt: number }>();
   private readonly creations = new Map<string, number[]>();
 
@@ -148,7 +156,18 @@ export class AuthService {
     this.accessCode = String(options.accessCode || '').trim();
     this.operatorKey = String(options.operatorKey || '').trim();
     this.secureCookies = !!options.secureCookies;
+    this.isAdmin = options.isAdmin;
     this.audit = options.audit;
+  }
+
+  /** Resolves the admin flag for a row through the allowlist. */
+  private async adminFlag(row: UserRow): Promise<boolean> {
+    if (!this.isAdmin) return !!row.is_owner;
+    try {
+      return await this.isAdmin(row);
+    } catch {
+      return false;
+    }
   }
 
   get accessCodeEnabled(): boolean {
@@ -175,7 +194,7 @@ export class AuthService {
         const user = await this.db.getUserById(row.user_id);
         if (user) {
           void this.db.touchAuthSession(row.token_hash).catch(() => undefined);
-          return { user: publicUser(user), userId: user.id, via: 'account', sessionHash: row.token_hash };
+          return { user: publicUser(user, await this.adminFlag(user)), userId: user.id, via: 'account', sessionHash: row.token_hash };
         }
       }
     }
@@ -221,7 +240,7 @@ export class AuthService {
       hasUsers: userCount > 0,
       canSignUp: false,
       accessCodeEnabled: this.accessCodeEnabled,
-      user: publicUser(user),
+      user: publicUser(user, await this.adminFlag(user)),
     };
   }
 
@@ -416,7 +435,7 @@ export class AuthService {
       detail: `account created: ${email}`,
       meta: { firstAccount: firstUser, ip: this.clientKey(req) },
     });
-    res.status(201).json({ ok: true, status: await this.statusFor(user), user: publicUser(user) });
+    res.status(201).json({ ok: true, status: await this.statusFor(user), user: publicUser(user, await this.adminFlag(user)) });
   }
 
   async login(req: Request, res: Response): Promise<void> {
@@ -456,7 +475,7 @@ export class AuthService {
     this.failures.delete(key);
     await this.startSession(user, req, res);
     this.audit?.('signin', { userId: user.id, detail: `sign-in: ${email}`, meta: { ip: key } });
-    res.json({ ok: true, status: await this.statusFor(user), user: publicUser(user) });
+    res.json({ ok: true, status: await this.statusFor(user), user: publicUser(user, await this.adminFlag(user)) });
   }
 
   /**
@@ -584,7 +603,9 @@ export class AuthService {
       return;
     }
     const users = await this.db.listUsers();
-    res.json({ users: users.map((u) => ({ ...publicUser(u), createdAt: u.created_at })) });
+    const rows = [];
+    for (const u of users) rows.push({ ...publicUser(u, await this.adminFlag(u)), createdAt: u.created_at });
+    res.json({ users: rows });
   }
 
   async removeUser(req: Request, res: Response): Promise<void> {

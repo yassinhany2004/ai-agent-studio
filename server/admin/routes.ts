@@ -65,7 +65,7 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
         // create or remember. Ownership is read from the account row on every
         // request, so losing it loses the panel too.
         const owner = await admin.appAccount(req);
-        if (owner && owner.is_owner) {
+        if (owner && await admin.isAdminUser(owner)) {
           req.adminUser = owner;
           next();
           return;
@@ -392,6 +392,30 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     res.json({ ok: true, revoked });
   });
 
+  /** Remove an account and everything it owns. An admin account is never removed here. */
+  router.delete('/users/:id', gate, async (req: AdminRequest, res: Response) => {
+    const userId = String(req.params.id || '');
+    const target = await db.getUserById(userId);
+    if (!target) {
+      res.status(404).json({ error: { code: 'USER_NOT_FOUND', message: 'No such account.', messageAr: 'الحساب غير موجود.' } });
+      return;
+    }
+    // The allowlist decides who is an admin, not the column: an account that can
+    // open this panel can never be deleted from inside it.
+    if (await admin.isAdminUser(target)) {
+      res.status(400).json({ error: { code: 'OWNER_PROTECTED', message: 'An admin account cannot be deleted.', messageAr: 'حساب الإدارة مايتحذفش.' } });
+      return;
+    }
+    const removed = await db.deleteUser(userId);
+    admin.log('admin', {
+      userId,
+      actorId: req.adminUser!.id,
+      detail: `account deleted: ${target.email}`,
+      meta: { removed },
+    });
+    res.json({ ok: removed });
+  });
+
   // ---- Usage and cost -----------------------------------------------------
 
   router.get('/usage', gate, async (req: AdminRequest, res: Response) => {
@@ -486,7 +510,13 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     const users = await db.listUsers();
     const out = [];
     for (const user of users) {
-      out.push({ id: user.id, email: user.email, name: user.name, isOwner: !!user.is_owner, limits: await admin.limitsFor(user.id) });
+      out.push({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        isOwner: await admin.isAdminUser(user),
+        limits: await admin.limitsFor(user.id),
+      });
     }
     res.json({ users: out, defaults: await admin.usageCapDefaults() });
   });
@@ -552,7 +582,7 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     }
     // The owner's app session opens the panel too, the same way it opens the API.
     const account = await admin.appAccount(req);
-    if (account && account.is_owner) {
+    if (account && await admin.isAdminUser(account)) {
       sendPage(res, 'app.html');
       return;
     }

@@ -438,7 +438,15 @@
           esc(u.id) +
           '" data-email="' +
           esc(u.email) +
-          '">أضف مزود</button></td>' +
+          '">أضف مزود</button> ' +
+          (u.isOwner
+            ? ''
+            : '<button class="btn small danger" data-action="delete-user" data-id="' +
+              esc(u.id) +
+              '" data-email="' +
+              esc(u.email) +
+              '">حذف الحساب</button>') +
+          '</td>' +
           '</tr>'
         );
       })
@@ -968,6 +976,15 @@
         await loadTab('users');
       } else if (action === 'add-provider') {
         openProviderForm(button.getAttribute('data-id'), button.getAttribute('data-email'));
+      } else if (action === 'delete-user') {
+        var doomed = button.getAttribute('data-email');
+        if (!window.confirm('أحذف حساب ' + doomed + ' وكل اللي بيملكه؟ الإجراء مايترجعش.')) {
+          button.disabled = false;
+          return;
+        }
+        await api('/api/admin/users/' + encodeURIComponent(button.getAttribute('data-id')), { method: 'DELETE', body: {} });
+        toast('الحساب اتحذف.');
+        await loadTab('users');
       } else if (action === 'signout') {
         var email = button.getAttribute('data-email');
         if (!window.confirm('أنهي كل جلسات ' + email + '؟')) {

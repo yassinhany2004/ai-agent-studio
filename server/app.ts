@@ -300,11 +300,15 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // The admin surface owns its own sign-in, its own routes and its own tables.
   // It is created before the account service so every sign-in can be recorded
   // in the admin log from the first request.
-  const admin = new AdminService(db, config.dataDir);
+  const admin = new AdminService(db, config.dataDir, config.adminEmails);
   await admin.migrate();
   const auth = new AuthService(db, {
     accessCode: config.accessCode,
     secureCookies: config.nodeEnv === 'production',
+    // One admin identity for the whole process: the panel API and the studio UI
+    // read the same answer, so an account that is not on the allowlist is never
+    // shown an admin surface anywhere.
+    isAdmin: (user) => admin.isAdminUser(user),
     audit: (kind, entry) => admin.log(kind, entry),
   });
   const support = new SupportService(db);

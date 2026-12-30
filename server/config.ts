@@ -16,6 +16,12 @@ export interface AppConfig {
   accessCode: string;
   /** Redirect plain HTTP to HTTPS and send HSTS. On by default in production. */
   forceHttps: boolean;
+  /**
+   * Who may open the admin panel. Comma-separated addresses; the first one is
+   * the deployment's owner. Everyone else is a plain user, whatever the
+   * database says about ownership.
+   */
+  adminEmails: string[];
   /** Public developer/brand name shown in the UI and /api/about. */
   developerName: string;
   developerUrl: string;
@@ -43,6 +49,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
         : String(env.AI_AGENT_STUDIO_FORCE_HTTPS || '').trim() === '0'
           ? false
           : nodeEnv === 'production',
+    adminEmails: String(env.AI_AGENT_STUDIO_ADMIN_EMAILS || 'yisne555@gmail.com')
+      .split(',')
+      .map((value) => value.trim().toLowerCase())
+      .filter((value) => value.length > 3 && value.includes('@')),
     developerName: String(env.AI_AGENT_STUDIO_DEVELOPER || 'Yassin Hany').trim().slice(0, 60) || 'Yassin Hany',
     developerUrl: String(env.AI_AGENT_STUDIO_DEVELOPER_URL || '').trim().slice(0, 300),
     ...overrides,

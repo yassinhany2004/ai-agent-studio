@@ -6,6 +6,7 @@ import type { StudioDB, UserRow } from '../db';
 import { verifyPassword } from '../accounts';
 import { redactForLog } from '../privacy';
 import { adminSchema } from './schema';
+import { createAdminIdentity, type AdminIdentity } from './identity';
 import { DEFAULT_USAGE_CAP, USAGE_CAP_SETTINGS } from '../usage/caps';
 
 /**
@@ -124,13 +125,26 @@ function dayKey(ts: number = Date.now()): string {
 export class AdminService {
   private readonly db: StudioDB;
   private readonly dataDir: string;
+  /** The one place that answers "is this account the admin". */
+  private readonly identity: AdminIdentity;
   private readonly limitCache = new Map<string, { limits: AdminLimits; at: number }>();
   private readonly counters = new Map<string, { day: string; count: number }>();
   private flushTimer: NodeJS.Timeout | null = null;
 
-  constructor(db: StudioDB, dataDir: string) {
+  constructor(db: StudioDB, dataDir: string, adminEmails: string[] = []) {
     this.db = db;
     this.dataDir = dataDir;
+    this.identity = createAdminIdentity(db, adminEmails);
+  }
+
+  /** The admin allowlist, as configured. */
+  get adminEmails(): string[] {
+    return this.identity.emails;
+  }
+
+  /** Used by the routes that accept an ordinary app session as admin proof. */
+  async isAdminUser(user: UserRow | null | undefined): Promise<boolean> {
+    return this.identity.isAdmin(user);
   }
 
   async migrate(): Promise<void> {
@@ -190,7 +204,7 @@ export class AdminService {
     const email = String(emailRaw || '').trim().toLowerCase().slice(0, 200);
     const user = email ? await this.db.getUserByEmail(email) : null;
     if (!user || !verifyPassword(String(password || ''), user.password_hash)) return { error: 'bad_credentials' };
-    if (!user.is_owner) return { error: 'not_admin' };
+    if (!(await this.identity.isAdmin(user))) return { error: 'not_admin' };
     const token = crypto.randomBytes(32).toString('base64url');
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const now = Date.now();
@@ -214,7 +228,7 @@ export class AdminService {
       .get(hash)) as any;
     if (!row || num(row.expires_at) <= Date.now()) return null;
     const user = await this.db.getUserById(String(row.user_id));
-    if (!user || !user.is_owner) return null;
+    if (!user || !(await this.identity.isAdmin(user))) return null;
     void this.db.sql
       .prepare('UPDATE admin_sessions SET last_seen = ? WHERE token_hash = ?')
       .run(Date.now(), hash)
@@ -677,7 +691,7 @@ export class AdminService {
         id: user.id,
         email: user.email,
         name: user.name,
-        isOwner: !!user.is_owner,
+        isOwner: await this.identity.isAdmin(user),
         createdAt: user.created_at,
         lastSeen: sessions.lastSeen,
         signIns: sessions.signIns,

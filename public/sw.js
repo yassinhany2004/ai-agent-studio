@@ -30,7 +30,15 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            // The phone companion has its own version and its own lifetime. A
+            // studio deploy must not wipe its offline shell.
+            .filter((k) => !k.startsWith(VERSION) && !k.startsWith('aias-companion-'))
+            .map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });

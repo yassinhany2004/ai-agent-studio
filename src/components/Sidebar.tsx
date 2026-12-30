@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BarChart3,
   Check,
@@ -59,6 +60,13 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
   const t = useApp((s) => s.t);
   const lang = useApp((s) => s.lang);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The list scrolls inside the sidebar, so an absolutely positioned menu is
+  // clipped by that scroll container: the lower items existed but were painted
+  // outside the visible area. The menu is portalled to the body and placed from
+  // the button's rect instead.
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const MENU_HEIGHT = 214;
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState(session.title);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -73,7 +81,9 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
   useEffect(() => {
     if (!menuOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+      const target = e.target as Node;
+      if (moreRef.current && moreRef.current.contains(target)) return;
+      if (menuRef.current && !menuRef.current.contains(target)) setMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenuOpen(false);
@@ -151,8 +161,16 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
           <button
             type="button"
             className="icon-btn session-more"
+            ref={moreRef}
             onClick={(e) => {
               e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              const below = rect.bottom + 4;
+              const above = rect.top - MENU_HEIGHT - 4;
+              setMenuPos({
+                top: below + MENU_HEIGHT > window.innerHeight - 8 ? Math.max(8, above) : below,
+                right: Math.max(8, window.innerWidth - rect.right),
+              });
               setMenuOpen((v) => !v);
             }}
             aria-label={t('sidebar.chatMenu')}
@@ -160,8 +178,8 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
           >
             <MoreHorizontal size={16} />
           </button>
-          {menuOpen && (
-            <div className="menu-pop" role="menu">
+          {menuOpen && menuPos && createPortal(
+            <div className="menu-pop menu-pop-fixed" role="menu" ref={menuRef} style={{ top: menuPos.top, right: menuPos.right }}>
               <button
                 type="button"
                 className="menu-item"
@@ -211,7 +229,8 @@ function SessionRow({ session, active }: { session: SessionPublic; active: boole
               <button type="button" className="menu-item danger" role="menuitem" onClick={() => void onDelete()}>
                 <Trash2 size={14} /> {t('sidebar.deleteChat')}
               </button>
-            </div>
+            </div>,
+            document.body,
           )}
         </div>
       )}

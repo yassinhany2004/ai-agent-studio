@@ -83,7 +83,9 @@ export function AgentTerminal({ agentId, agentName }: { agentId: string; agentNa
     es.addEventListener('chunk', (ev) => {
       try {
         const chunk = JSON.parse((ev as MessageEvent).data) as { data?: string };
-        if (chunk.data) setOut((prev) => (prev + plain(chunk.data)).slice(-200_000));
+        // Captured so the narrowing survives into the updater callback.
+        const text = chunk.data;
+        if (text) setOut((prev) => (prev + plain(text)).slice(-200_000));
       } catch {
         /* ignore */
       }

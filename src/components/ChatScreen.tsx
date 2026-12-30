@@ -324,6 +324,37 @@ export function ChatScreen() {
     }
   };
 
+  const regeneratePair = async () => {
+    if (!sessionId) return;
+    setPairBusy(true);
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/pair/regenerate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ control: !!pair?.control }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setPair({ code: data.code, url: data.url, expiresAt: data.expiresAt, control: !!data.control });
+        setPairLink(null);
+      }
+    } finally {
+      setPairBusy(false);
+    }
+  };
+
+  const unpair = async () => {
+    if (!sessionId) return;
+    setPairBusy(true);
+    try {
+      await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/pair`, { method: 'DELETE' });
+      setPair(null);
+      setPairLink(null);
+    } finally {
+      setPairBusy(false);
+    }
+  };
+
   const cycleQuality = () => {
     const next = PROFILES[(PROFILES.indexOf(profile) + 1) % PROFILES.length];
     setAutoQuality(false);
@@ -451,6 +482,14 @@ export function ChatScreen() {
                   </div>
                 </>
               )}
+              <div className="pair-actions">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void regeneratePair()} disabled={pairBusy}>
+                  {t('screen.pairRegenerate')}
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void unpair()} disabled={pairBusy}>
+                  {t('screen.unpair')}
+                </button>
+              </div>
             </div>
           ) : (
           <div className="pair-box">
@@ -478,6 +517,11 @@ export function ChatScreen() {
               {t('screen.pairControl')}
             </label>
             <p className="pair-note">{t('screen.pairNote', { minutes: Math.max(1, Math.round((pair.expiresAt - Date.now()) / 60000)) })}</p>
+            <div className="pair-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void regeneratePair()} disabled={pairBusy}>
+                {t('screen.pairRegenerate')}
+              </button>
+            </div>
           </div>
           )}
         </Modal>

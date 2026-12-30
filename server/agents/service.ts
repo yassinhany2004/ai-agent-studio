@@ -20,6 +20,7 @@ export interface AgentRow {
   persona_id: string | null;
   harness: AgentHarness;
   workspace_dir: string;
+  session_id?: string | null;
   unrestricted: number;
   created_at: number;
   updated_at: number;
@@ -32,6 +33,7 @@ export interface AgentPublic {
   personaId: string | null;
   harness: AgentHarness;
   workspaceDir: string;
+  sessionId: string | null;
   unrestricted: boolean;
   createdAt: number;
   updatedAt: number;
@@ -45,6 +47,7 @@ function toPublic(row: AgentRow): AgentPublic {
     personaId: row.persona_id,
     harness: row.harness,
     workspaceDir: row.workspace_dir,
+    sessionId: row.session_id ?? null,
     unrestricted: !!row.unrestricted,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -115,6 +118,25 @@ export class AgentService {
       await this.addMemory(ownerId, id, 'audit', `Unrestricted mode turned ${unrestricted ? 'ON' : 'OFF'}`);
     }
     return toPublic(await this.get(ownerId, id));
+  }
+
+  /** Points the agent at the conversation it owns. */
+  async setSession(agentId: string, sessionId: string): Promise<void> {
+    await this.db.sql
+      .prepare('UPDATE agents SET session_id = ?, updated_at = ? WHERE id = ?')
+      .run(sessionId, Date.now(), agentId);
+  }
+
+  /**
+   * A chat run that is no longer active must not stay "running" in the agent's
+   * history: the panel asks after every wake, and a stale row would read as
+   * work still going.
+   */
+  async settleRuns(agentId: string, sessionId: string, running: boolean): Promise<void> {
+    if (running) return;
+    await this.db.sql
+      .prepare("UPDATE agent_runs SET status = 'done', ended_at = ? WHERE agent_id = ? AND session_id = ? AND status = 'running'")
+      .run(Date.now(), agentId, sessionId);
   }
 
   async remove(ownerId: string, id: string): Promise<void> {

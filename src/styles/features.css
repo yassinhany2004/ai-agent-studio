@@ -2293,6 +2293,21 @@
 .pair-live.on { color: var(--accent); border-color: rgba(127, 214, 180, 0.35); }
 .pair-live.off { color: var(--warn); border-color: rgba(217, 164, 65, 0.35); }
 
+/* The phone stays visible in the screen toolbar after the pairing dialog closes. */
+.chat-screen-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+
+.chat-screen-link.on { color: var(--accent); border-color: rgba(127, 214, 180, 0.35); }
+.chat-screen-link.off { color: var(--warn); border-color: rgba(217, 164, 65, 0.35); }
+
 .activity-phases {
   display: flex;
   gap: 6px;

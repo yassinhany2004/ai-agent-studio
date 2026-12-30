@@ -320,9 +320,20 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   if (!await db.getSetting('language')) await db.setSetting('language', 'ar');
   if (!await db.getSetting('user_name')) await db.setSetting('user_name', 'User');
   if (!await db.getSetting('cache_enabled')) await db.setSetting('cache_enabled', 'true');
-  await seedPersonas(db);
-  await seedOwnerPersona(db);
-  await seedSkills(db, skills, config.dataDir);
+  // Seeding writes files and rows and nothing on the request path needs it to
+  // be finished before the first answer, so it runs behind the listen instead of
+  // in front of it. Every seed is idempotent and guarded by its own setting.
+  setImmediate(() => {
+    void (async () => {
+      try {
+        await seedPersonas(db);
+        await seedOwnerPersona(db);
+        await seedSkills(db, skills, config.dataDir);
+      } catch (err) {
+        console.warn('[seed] deferred:', err instanceof Error ? err.message : err);
+      }
+    })();
+  });
   // Remove the two Ollama servers that used to be seeded for every account.
   // Keyed by base URL and safe to repeat, so an install that never had them is
   // untouched and one that does loses them on this boot.

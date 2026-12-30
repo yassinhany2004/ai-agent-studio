@@ -108,13 +108,20 @@ interface StepRow {
 
 const ACTIVE: AutonomyStatus[] = ['running', 'waiting_approval'];
 
+/**
+ * A limit that was never saved must fall back to the default, not to zero.
+ * `Number(null)` is 0, which would have made a fresh account start with a
+ * one-step, zero-dollar run - the opposite of guardrails on by default.
+ */
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  if (value === null || value === undefined || value === '') return fallback;
   const n = Math.round(Number(value));
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
 }
 
 function clampCost(value: unknown, fallback: number): number {
+  if (value === null || value === undefined || value === '') return fallback;
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.round(Math.min(AUTONOMY_LIMITS.costUsd.max, Math.max(0, n)) * 100) / 100;

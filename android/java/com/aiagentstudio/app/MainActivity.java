@@ -683,10 +683,27 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
 
         LinearLayout aboutCard = card();
         aboutCard.addView(label("عن التطبيق", 15, FG));
-        TextView about = label("AI Agent Studio\nالإصدار 1.1.0\nاسم الحزمة com.aiagentstudio.app", 12.5f, MUTED);
+        TextView about = label("AI Agent Studio\nالإصدار 1.2.0\nاسم الحزمة com.aiagentstudio.app", 12.5f, MUTED);
         about.setPadding(0, dp(6), 0, 0);
         aboutCard.addView(about);
         column.addView(aboutCard);
+
+        LinearLayout updateCard = card();
+        updateCard.addView(label("تحديث التطبيق", 15, FG));
+        TextView updateBody = label(
+                "آخر نسخة APK بتتبني من الفرع الرئيسي على GitHub. نزّلها وثبّتها فوق النسخة الحالية.",
+                12.5f, MUTED);
+        updateBody.setPadding(0, dp(6), 0, dp(10));
+        updateCard.addView(updateBody);
+        Button downloadApk = secondaryButton("تنزيل آخر نسخة APK");
+        downloadApk.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openExternal("https://github.com/yassinhany2004/ai-agent-studio/releases/latest/download/ai-agent-studio.apk");
+            }
+        });
+        updateCard.addView(downloadApk);
+        column.addView(updateCard);
         return scroll;
     }
 

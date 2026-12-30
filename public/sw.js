@@ -5,7 +5,7 @@
  *  - Hashed static assets under /assets/: cache-first.
  *  - Other same-origin GET static files: stale-while-revalidate.
  */
-const VERSION = 'aias-v4';
+const VERSION = 'aias-v5';
 // Everything is resolved against the registration scope so the app works from a
 // sub-path (GitHub Pages project sites) as well as from the domain root.
 const APP_SHELL = new URL('./', self.registration.scope).href;
@@ -44,16 +44,20 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/p' || url.pathname.startsWith('/p/')) return;
 
   if (req.mode === 'navigate') {
+    // Network only, on purpose. A cached shell from an earlier deploy points at
+    // bundle hashes that deploy no longer serves, and the result is a page that
+    // paints its background and nothing else. A cold start that fails now shows
+    // the offline page instead, which is visible and recoverable.
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL_CACHE).then((c) => c.put(APP_SHELL, copy)).catch(() => undefined);
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put(APP_SHELL, copy)).catch(() => undefined);
+          }
           return res;
         })
         .catch(async () => {
-          const cached = await caches.match(APP_SHELL);
-          if (cached) return cached;
           const offline = await caches.match(OFFLINE_URL);
           return offline || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
         }),

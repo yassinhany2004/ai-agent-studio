@@ -431,7 +431,12 @@
           esc(u.id) +
           '" data-email="' +
           esc(u.email) +
-          '">إنهاء جلساته</button></td>' +
+          '">إنهاء جلساته</button> ' +
+          '<button class="btn small" data-action="add-provider" data-id="' +
+          esc(u.id) +
+          '" data-email="' +
+          esc(u.email) +
+          '">أضف مزود</button></td>' +
           '</tr>'
         );
       })
@@ -819,6 +824,84 @@
     });
   });
 
+  /**
+   * Install a provider on one account. A small form rather than three prompts,
+   * because the owner may have to walk somebody through it on a phone.
+   */
+  function openProviderForm(userId, email) {
+    var existing = document.getElementById('provider-modal');
+    if (existing) existing.remove();
+
+    var wrap = document.createElement('div');
+    wrap.id = 'provider-modal';
+    wrap.className = 'adm-modal-backdrop';
+    wrap.innerHTML =
+      '<form class="adm-modal" autocomplete="off">' +
+      '<h3>أضف مزود لـ ' + esc(email) + '</h3>' +
+      '<label class="adm-field"><span>الاسم</span>' +
+      '<input name="name" required maxlength="80" placeholder="مثال: XingChi" /></label>' +
+      '<label class="adm-field"><span>رابط القاعدة</span>' +
+      '<input name="baseUrl" required dir="ltr" inputmode="url" placeholder="https://api.example.com/v1" /></label>' +
+      '<label class="adm-field"><span>النوع</span>' +
+      '<select name="protocol">' +
+      '<option value="openai">OpenAI-compatible</option>' +
+      '<option value="openai-responses">OpenAI Responses</option>' +
+      '<option value="anthropic">Anthropic</option>' +
+      '<option value="gemini">Google Gemini</option>' +
+      '</select></label>' +
+      '<label class="adm-field"><span>مفتاح API (اختياري)</span>' +
+      '<input name="apiKey" dir="ltr" type="password" autocomplete="new-password" placeholder="sk-..." /></label>' +
+      '<label class="adm-field"><span>معرّف النموذج (اختياري)</span>' +
+      '<input name="modelId" dir="ltr" placeholder="gpt-4o-mini" /></label>' +
+      '<div class="adm-modal-actions">' +
+      '<button type="button" class="btn small" data-close="1">إلغاء</button>' +
+      '<button type="submit" class="btn small primary">تركيب المزود</button>' +
+      '</div>' +
+      '<div class="adm-modal-note" data-note="1"></div>' +
+      '</form>';
+    document.body.appendChild(wrap);
+    // The panel's tables are wider than a phone, so the page itself can be
+    // scrolled sideways; lock it while the sheet is open or the sheet ends up
+    // half off-screen.
+    document.documentElement.classList.add('adm-modal-open');
+    var close = function () {
+      document.documentElement.classList.remove('adm-modal-open');
+      wrap.remove();
+    };
+    var form = wrap.querySelector('form');
+    var note = wrap.querySelector('[data-note]');
+    wrap.addEventListener('click', function (event) {
+      if (event.target === wrap || event.target.closest('[data-close]')) close();
+    });
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      var submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      note.textContent = '';
+      var data = new FormData(form);
+      try {
+        var res = await api('/api/admin/users/' + encodeURIComponent(userId) + '/provider', {
+          method: 'POST',
+          body: {
+            name: String(data.get('name') || '').trim(),
+            baseUrl: String(data.get('baseUrl') || '').trim(),
+            protocol: String(data.get('protocol') || 'openai'),
+            apiKey: String(data.get('apiKey') || ''),
+            modelId: String(data.get('modelId') || '').trim(),
+          },
+        });
+        close();
+        toast('تركّب المزوّد ' + (res && res.provider ? res.provider.name : '') + ' على ' + email + '.');
+        await loadTab('users');
+      } catch (err) {
+        note.textContent = (err && err.message) || 'مقدرتش أركّب المزود.';
+        submit.disabled = false;
+      }
+    });
+    var first = form.querySelector('input[name="name"]');
+    if (first) first.focus();
+  }
+
   document.addEventListener('click', async function (event) {
     var button = event.target.closest('button[data-action]');
     if (!button) return;
@@ -855,6 +938,8 @@
         });
         toast('اتغيّرت كلمة مرور ' + (reset && reset.user ? reset.user.email : target) + '، وكل جلساتها القديمة اتقفلت.');
         await loadTab('users');
+      } else if (action === 'add-provider') {
+        openProviderForm(button.getAttribute('data-id'), button.getAttribute('data-email'));
       } else if (action === 'signout') {
         var email = button.getAttribute('data-email');
         if (!window.confirm('أنهي كل جلسات ' + email + '؟')) {

@@ -40,6 +40,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/api' || url.pathname.startsWith(API_PREFIX)) return;
+  // The paired companion (/p/...) has its own worker and its own cache rules; never cache its live answers here.
+  if (url.pathname === '/p' || url.pathname.startsWith('/p/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

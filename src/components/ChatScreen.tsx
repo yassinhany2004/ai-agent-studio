@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Copy, Loader2, MonitorOff, MousePointerClick, RefreshCw, Smartphone } from 'lucide-react';
+import { CheckCircle2, Copy, Loader2, MonitorOff, MousePointerClick, RefreshCw, Smartphone } from 'lucide-react';
 import { useActiveSession, useApp } from '../store';
 import { Modal } from './Modal';
 
@@ -58,6 +58,8 @@ export function ChatScreen() {
   const [autoQuality, setAutoQuality] = useState(true);
   const [pair, setPair] = useState<{ code: string; url: string; expiresAt: number; control: boolean } | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
+  // The server's answer about that code: has a phone opened it, and is it still checking in.
+  const [pairLink, setPairLink] = useState<{ paired: boolean; connected: boolean; device: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const esRef = useRef<EventSource | null>(null);
@@ -255,6 +257,35 @@ export function ChatScreen() {
     return { x, y };
   };
 
+  useEffect(() => {
+    if (!pair || !sessionId) {
+      setPairLink(null);
+      return;
+    }
+    let stopped = false;
+    const read = async () => {
+      try {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/pair`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (stopped) return;
+        setPairLink({
+          paired: !!data.paired,
+          connected: !!data.connected,
+          device: String(data.device || ''),
+        });
+      } catch {
+        /* keep the last answer; the next tick asks again */
+      }
+    };
+    void read();
+    const timer = setInterval(() => void read(), 3000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [pair, sessionId]);
+
   const openPairing = async (withControl: boolean) => {
     if (!sessionId) return;
     setPairBusy(true);
@@ -376,6 +407,38 @@ export function ChatScreen() {
           onClose={() => setPair(null)}
           size="sm"
         >
+          {pairLink?.paired ? (
+            <div className="pair-box">
+              <div className={`pair-ok ${pairLink.connected ? 'on' : 'off'}`} role="status" aria-live="polite">
+                <CheckCircle2 size={20} />
+                <div className="pair-ok-text">
+                  <strong>{t('screen.pairConnected')}</strong>
+                  <small>
+                    {t('screen.pairDevice', { device: pairLink.device || t('screen.pairDeviceUnknown') })}
+                  </small>
+                </div>
+                <span className={`pair-live ${pairLink.connected ? 'on' : 'off'}`}>
+                  <span className="conn-dot" /> {pairLink.connected ? t('screen.pairLive') : t('screen.pairOffline')}
+                </span>
+              </div>
+              {!pairLink.connected && (
+                <>
+                  <p className="pair-note">{t('screen.pairOfflineHint')}</p>
+                  <div className="pair-url" dir="ltr">
+                    {pair.url}
+                  </div>
+                  <div className="pair-actions">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void copyPairLink()}>
+                      <Copy size={13} /> {copied ? t('screen.pairCopied') : t('screen.pairCopy')}
+                    </button>
+                    <a className="btn btn-ghost btn-sm" href={pair.url} target="_blank" rel="noopener noreferrer">
+                      {t('screen.pairOpen')}
+                    </a>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
           <div className="pair-box">
             <div className="pair-code" dir="ltr">
               {pair.code}
@@ -402,6 +465,7 @@ export function ChatScreen() {
             </label>
             <p className="pair-note">{t('screen.pairNote', { minutes: Math.max(1, Math.round((pair.expiresAt - Date.now()) / 60000)) })}</p>
           </div>
+          )}
         </Modal>
       )}
     </div>

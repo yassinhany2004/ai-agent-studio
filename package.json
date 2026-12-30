@@ -15,7 +15,8 @@
     "start": "node dist-server/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "restore": "tsx scripts/restore-backup.ts"
   },
   "dependencies": {
     "@fontsource-variable/cairo": "^6.0.0",

@@ -39,6 +39,9 @@ export function ModelPicker() {
     : draftModel;
 
   const providerName = (id: string) => providers.find((p) => p.id === id)?.name || id;
+  // A provider whose last model fetch failed is paused or down. Its models are
+  // still listed, but they cannot run, so they must not look selectable.
+  const providerDown = (id: string) => !!providers.find((p) => p.id === id)?.modelsError;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -138,12 +141,15 @@ export function ModelPicker() {
           <div className="mp-list" role="listbox" aria-label={t('modelPicker.title')}>
             {filtered.map((m) => {
               const selected = current?.providerId === m.providerId && current?.modelId === m.modelId;
+              const down = providerDown(m.providerId);
               return (
                 <button
                   key={m.id}
                   type="button"
                   role="option"
                   aria-selected={selected}
+                  aria-disabled={down}
+                  disabled={down}
                   className={cx('mp-item', selected && 'selected')}
                   onClick={() => void choose(m)}
                 >
@@ -153,6 +159,9 @@ export function ModelPicker() {
                       {m.modelId} · {providerName(m.providerId)}
                     </span>
                     <span className="mp-item-badges">
+                      {down ? (
+                        <span className="mini-badge muted">{lang === 'ar' ? 'المزوّد متوقف' : 'provider down'}</span>
+                      ) : null}
                       {m.toolCalling ? (
                         <span className="mini-badge ok">
                           <Wrench size={11} /> {t('settings.models.toolCalling')}

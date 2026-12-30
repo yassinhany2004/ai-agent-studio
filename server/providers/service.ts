@@ -113,6 +113,21 @@ export class ProviderService {
     return row;
   }
 
+  /**
+   * Use-only access: an account may read and run a provider it owns or one
+   * marked shared. Editing, deleting, re-pointing and key changes stay with
+   * assertOwned, so a shared row is usable by everyone and mutable by no one
+   * but its admin.
+   */
+  async assertUsable(providerId: string, ownerId?: string | null): Promise<ProviderRow> {
+    const row = await this.assertOwned(providerId, ownerId).catch(async (err) => {
+      const shared = await this.db.getProviderRow(providerId);
+      if (shared && shared.shared && ownerId) return shared;
+      throw err;
+    });
+    return row;
+  }
+
   async getProvider(id: string): Promise<ProviderPublic> {
     const row = await this.db.getProviderRow(id);
     if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
@@ -268,7 +283,7 @@ export class ProviderService {
 
   async listModels(providerId?: string, ownerId?: string | null): Promise<ModelPublic[]> {
     if (providerId) {
-      await this.assertOwned(providerId, ownerId);
+      await this.assertUsable(providerId, ownerId);
       return (await this.db.listModels(providerId)).map(toModelPublic);
     }
     return (await this.db.listModelsForOwner(ownerId)).map(toModelPublic);
@@ -362,7 +377,7 @@ export class ProviderService {
     // A run may only use a provider its own account owns; the owner runs on
     // anything. Without this, an id alone would be enough to spend someone
     // else's key.
-    if (ownerId && row.owner_id !== ownerId) throw new ProviderError('NOT_FOUND', 'The selected provider no longer exists.');
+    if (ownerId && row.owner_id !== ownerId && !row.shared) throw new ProviderError('NOT_FOUND', 'The selected provider no longer exists.');
     const model = await this.db.getModelByProviderModel(providerId, modelId);
     if (!model) throw new ProviderError('NOT_FOUND', `Model "${modelId}" is not configured for provider "${row.name}". Fetch models or add it manually.`);
     return { row, model, config: this.resolveConfig(row) };

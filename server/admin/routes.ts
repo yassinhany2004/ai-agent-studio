@@ -60,9 +60,19 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     try {
       const user = await admin.resolve(req);
       if (!user) {
+        // The owner's ordinary app session is an admin session. He signs in
+        // once, in the app, and the panel is his - there is no second secret to
+        // create or remember. Ownership is read from the account row on every
+        // request, so losing it loses the panel too.
+        const owner = await admin.appAccount(req);
+        if (owner && owner.is_owner) {
+          req.adminUser = owner;
+          next();
+          return;
+        }
         // A signed-in non-admin gets a refusal, not a sign-in form: the server
         // is saying no, not offering a different door.
-        const account = await admin.appAccount(req);
+        const account = owner;
         if (account) {
           res.status(403).json({
             error: {
@@ -540,7 +550,12 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
       sendPage(res, 'app.html');
       return;
     }
+    // The owner's app session opens the panel too, the same way it opens the API.
     const account = await admin.appAccount(req);
+    if (account && account.is_owner) {
+      sendPage(res, 'app.html');
+      return;
+    }
     if (account) {
       sendPage(res, 'denied.html', 403);
       return;

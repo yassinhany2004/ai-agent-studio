@@ -28,6 +28,7 @@ import type { ScreenHub } from '../screen/hub';
 import type { EventBus } from '../events';
 import type { BrowserService } from '../browser/service';
 import type { LiveEvent, PendingApproval } from '../../shared/types';
+import { cspWithInlineScripts, inlineScriptHashes } from '../privacy';
 import { readClip, speak, transcribePcm, type VoiceOptions } from '../voice';
 
 /** One message as the phone may see it: no sealed ciphertext, no tool plumbing. */
@@ -78,6 +79,34 @@ export interface PairDeps {
   approvals?: (sessionId: string) => Promise<PendingApproval[]>;
   decide?: (sessionId: string, approvalId: string, approve: boolean) => boolean;
   voice?: VoiceOptions;
+}
+
+/**
+ * A short name for the phone that opened the link, from its own user agent.
+ * Enough for a person to recognise the device in front of them, nothing more.
+ */
+function deviceLabel(req: Request): string {
+  const ua = String(req.headers['user-agent'] || '');
+  const os = /iPhone|iPad|iPod/i.test(ua)
+    ? 'iPhone'
+    : /Android/i.test(ua)
+      ? 'Android'
+      : /Windows/i.test(ua)
+        ? 'Windows'
+        : /Macintosh|Mac OS X/i.test(ua)
+          ? 'Mac'
+          : '';
+  const browser = /Edg\//i.test(ua)
+    ? 'Edge'
+    : /CriOS|Chrome\//i.test(ua)
+      ? 'Chrome'
+      : /Firefox\//i.test(ua)
+        ? 'Firefox'
+        : /Safari\//i.test(ua)
+          ? 'Safari'
+          : '';
+  if (os && browser) return browser + ' · ' + os;
+  return os || browser || 'هاتف';
 }
 
 function clientKey(req: Request): string {
@@ -162,7 +191,7 @@ export function mountPairRoutes(app: Express, deps: PairDeps): void {
 
   const resolve = (req: Request): PairGrant | null => {
     if (pair.blocked(clientKey(req))) return null;
-    return pair.lookup(req.params.code, clientKey(req));
+    return pair.lookup(req.params.code, clientKey(req), deviceLabel(req));
   };
 
   // ---------------------------------------------------------------------------
@@ -172,7 +201,13 @@ export function mountPairRoutes(app: Express, deps: PairDeps): void {
     noStore(res);
     const file = path.join(deps.distDir, 'pair.html');
     if (fs.existsSync(file)) {
-      res.sendFile(file);
+      // The whole companion is one inline script, and the deployment-wide CSP
+      // refuses inline scripts. Serve this page with the same policy plus the
+      // hashes of exactly the scripts it carries, so the phone runs it and a
+      // stray inline script still cannot.
+      const html = fs.readFileSync(file, 'utf8');
+      res.setHeader('Content-Security-Policy', cspWithInlineScripts(inlineScriptHashes(html)));
+      res.type('html').send(html);
       return;
     }
     res.status(503).type('html').send(

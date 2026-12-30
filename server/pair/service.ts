@@ -20,6 +20,10 @@ export interface PairGrant {
   createdAt: number;
   expiresAt: number;
   lastSeenAt: number;
+  /** When the phone first opened the link. Null until a phone has, in fact, opened it. */
+  phoneSeenAt: number | null;
+  /** A short label for that phone, from its own user agent. Never a fingerprint. */
+  device: string;
 }
 
 /** No 0/O/1/I/l: a code is read off a screen and typed on a phone. */
@@ -62,18 +66,33 @@ export class PairService {
       createdAt: now,
       expiresAt: now + this.ttlMs,
       lastSeenAt: now,
+      phoneSeenAt: null,
+      device: '',
     };
     this.grants.set(grant.code, grant);
     return grant;
   }
 
+  /** The live code for one chat, for the page that is showing it. */
+  forSession(sessionId: string): PairGrant | null {
+    for (const grant of this.grants.values()) {
+      if (grant.sessionId === sessionId) return grant;
+    }
+    return null;
+  }
+
   /** Resolve a code, or null. Records misses per client for the rate limit. */
-  lookup(rawCode: string, clientKey: string): PairGrant | null {
+  lookup(rawCode: string, clientKey: string, device?: string): PairGrant | null {
     this.sweep();
     const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const grant = this.grants.get(code);
     if (grant) {
       grant.lastSeenAt = Date.now();
+      // The only caller of lookup is the /p surface, so this is the phone: it is
+      // the moment the code on the screen becomes a real link, and the page that
+      // showed the code can say so without the person telling it.
+      if (!grant.phoneSeenAt) grant.phoneSeenAt = grant.lastSeenAt;
+      if (device && !grant.device) grant.device = String(device).slice(0, 60);
       this.misses.delete(clientKey);
       return grant;
     }

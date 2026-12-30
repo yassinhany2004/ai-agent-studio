@@ -120,6 +120,14 @@ export class AgentService {
     return toPublic(await this.get(ownerId, id));
   }
 
+  /** The conversation an agent owns, for callers that only hold the agent id. */
+  async sessionOf(agentId: string): Promise<string | null> {
+    const row = (await this.db.sql.prepare('SELECT session_id FROM agents WHERE id = ?').get(agentId)) as
+      | { session_id?: string | null }
+      | undefined;
+    return row?.session_id ?? null;
+  }
+
   /** Points the agent at the conversation it owns. */
   async setSession(agentId: string, sessionId: string): Promise<void> {
     await this.db.sql

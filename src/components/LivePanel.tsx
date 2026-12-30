@@ -596,7 +596,7 @@ export function LivePanel() {
           )}
           <div className="live-foot">
             <span>
-              {t('live.events.recorded')}: {activeSession?.messageCount ?? 0} · {displayed.events.length}
+              {t('live.events.recorded', { count: displayed.events.length })} · {activeSession?.messageCount ?? 0}
             </span>
             <span className="live-foot-note">{t('chat.ephemeralNotice')}</span>
           </div>

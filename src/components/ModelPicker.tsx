@@ -58,7 +58,7 @@ export function ModelPicker() {
    */
   const choose = (m: ModelPublic) => {
     close();
-    pushToast('success', t('chat.modelSwitched', { model: m.displayName || m.modelId }));
+    pushToast('success', t('chat.modelSwitched', { name: m.displayName || m.modelId }));
     void selectModelForCurrent(m.providerId, m.modelId);
   };
 

@@ -3738,6 +3738,13 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     );
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) return next();
+      // Hashed build assets are not SPA routes. Answering them with the shell
+      // (HTTP 200 + text/html) makes the browser fail to import the module and
+      // hides the real reason: the tab is older than the running build.
+      if (req.path.startsWith('/assets/')) {
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
       const indexFile = path.join(config.distDir, 'index.html');
       if (!fs.existsSync(indexFile)) return next();
       res.setHeader('Cache-Control', 'no-cache');

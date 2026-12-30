@@ -553,9 +553,10 @@ export class AuthService {
     if (token) {
       await this.db.deleteAuthSession(crypto.createHash('sha256').update(token).digest('hex'));
     }
+    const status = await this.status(req);
     res.append('Set-Cookie', this.clearCookie());
     res.append('Set-Cookie', `${LEGACY_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
-    res.json({ ok: true });
+    res.json({ ok: true, status });
   }
 
   // -------------------------------------------------------------------------

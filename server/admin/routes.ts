@@ -234,6 +234,34 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     res.status(201).json({ ok: true, user: { id: user.id, email: user.email, name: user.name, isOwner: !!user.is_owner } });
   });
 
+  /**
+   * Set a new password for an account. It works for the owner's own account too,
+   * which is the way back in when a password is lost. Every session of that
+   * account is dropped: a reset that left old sessions alive is not a reset.
+   */
+  router.post('/users/:id/password', gate, async (req: AdminRequest, res: Response) => {
+    const userId = String(req.params.id || '');
+    const user = await deps.db.getUserById(userId);
+    if (!user) {
+      res.status(404).json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.', messageAr: 'الحساب مش موجود.' } });
+      return;
+    }
+    const password = String(req.body?.password || '');
+    if (password.length < 8) {
+      res.status(400).json({ error: { code: 'WEAK_PASSWORD', message: 'Use at least 8 characters.', messageAr: 'استخدم 8 أحرف على الأقل.' } });
+      return;
+    }
+    await deps.db.setUserPassword(user.id, hashPassword(password));
+    await deps.db.deleteAuthSessionsForUser(user.id);
+    admin.log('admin', {
+      userId: user.id,
+      actorId: req.adminUser!.id,
+      detail: `password reset for ${user.email}`,
+      meta: { sessionsDropped: true },
+    });
+    res.json({ ok: true, user: { id: user.id, email: user.email } });
+  });
+
   router.get('/users', gate, async (_req: AdminRequest, res: Response) => {
     res.json({ users: await admin.userStats() });
   });

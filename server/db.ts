@@ -49,6 +49,8 @@ function uid(prefix: string): string {
 
 export interface ProviderRow {
   id: string;
+  /** 1 when every account may use this provider; it then carries no key. */
+  shared?: number | null;
   /** The account whose key this row holds. NULL only on rows from before providers had owners. */
   owner_id?: string | null;
   name: string;
@@ -144,6 +146,7 @@ export function toProviderPublic(row: ProviderRow): ProviderPublic {
     hasKey: !!row.api_key_enc,
     modelsFetchedAt: row.models_fetched_at,
     modelsError: row.models_error,
+    shared: !!row.shared,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -320,6 +323,7 @@ export class StudioDB {
       }
     }
     await this.ensureOwnershipColumns();
+    await this.ensureSharedColumn();
     await this.backfillProviderOwners();
     await this.ensureBigIntTimestamps();
     await this.ensureSubAgentColumns();
@@ -360,11 +364,11 @@ export class StudioDB {
 
   async listProviderRows(ownerId?: string | null): Promise<ProviderRow[]> {
     if (!ownerId) return (await this.sql.prepare('SELECT * FROM providers ORDER BY created_at ASC').all()) as unknown as ProviderRow[];
-    // A provider carries a key: it belongs to the account that created it, and
-    // only the workspace owner sees every one. Rows left without an owner (from
-    // before providers had one) are the owner's, never a shared default.
+    // A private provider carries a key: it belongs to the account that created
+    // it, and only the workspace owner sees every one. A shared provider carries
+    // no key at all, so every account may use it - but only an admin edits it.
     return (await this.sql
-      .prepare('SELECT * FROM providers WHERE owner_id = ? ORDER BY created_at ASC')
+      .prepare('SELECT * FROM providers WHERE owner_id = ? OR COALESCE(shared, 0) = 1 ORDER BY created_at ASC')
       .all(ownerId)) as unknown as ProviderRow[];
   }
 
@@ -374,6 +378,7 @@ export class StudioDB {
 
   async createProvider(input: {
     ownerId?: string | null;
+    shared?: boolean;
     name: string;
     baseUrl: string;
     protocol: Protocol;
@@ -384,10 +389,21 @@ export class StudioDB {
     const id = uid('prv');
     await this.sql
       .prepare(
-        `INSERT INTO providers (id, owner_id, name, base_url, protocol, api_key_enc, key_hint, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO providers (id, owner_id, shared, name, base_url, protocol, api_key_enc, key_hint, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, input.ownerId || null, input.name, input.baseUrl, input.protocol, input.apiKeyEnc, input.keyHint, now, now);
+      .run(
+        id,
+        input.ownerId || null,
+        input.shared ? 1 : 0,
+        input.name,
+        input.baseUrl,
+        input.protocol,
+        input.apiKeyEnc,
+        input.keyHint,
+        now,
+        now,
+      );
     return (await this.getProviderRow(id))!;
   }
 
@@ -433,7 +449,8 @@ export class StudioDB {
     return (await this.sql
       .prepare(
         `SELECT m.* FROM models m JOIN providers p ON p.id = m.provider_id
-         WHERE p.owner_id = ? ORDER BY m.provider_id ASC, m.model_id ASC`,
+         WHERE p.owner_id = ? OR COALESCE(p.shared, 0) = 1
+         ORDER BY m.provider_id ASC, m.model_id ASC`,
       )
       .all(ownerId)) as unknown as ModelRow[];
   }
@@ -1336,6 +1353,22 @@ export class StudioDB {
   }
 
   /** Adds owner_id to stores created before accounts existed. */
+  private async ensureSharedColumn(): Promise<void> {
+    // A shared provider is visible to every account and carries no key. The
+    // column is added here so an existing install gains it on the next boot.
+    for (const statement of ['ALTER TABLE providers ADD COLUMN shared INTEGER NOT NULL DEFAULT 0']) {
+      try {
+        if (this.dialect === 'postgres') {
+          await this.sql.exec(statement.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS'));
+        } else {
+          await this.sql.exec(statement);
+        }
+      } catch {
+        /* column already present */
+      }
+    }
+  }
+
   private async ensureOwnershipColumns(): Promise<void> {    const tables = ['projects', 'sessions', 'providers'];
     for (const table of tables) {
       if (this.dialect === 'postgres') {

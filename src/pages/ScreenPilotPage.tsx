@@ -105,9 +105,15 @@ export function ScreenPilotPage() {
   const [nativeInfo, setNativeInfo] = useState<NativeControlInfo>(() => getNativeControlInfo());
   const nativeMode = nativeInfo.supported;
 
+  // A provider that reported a models_error cannot answer, so a model from it is
+  // never preselected: the pilot would fail at start with a model that looks
+  // fine on screen.
+  const providerDown = (providerId: string) => !!providers.find((p) => p.id === providerId)?.modelsError;
+  const firstUsableModel = (list: typeof models) => list.find((m) => !providerDown(m.providerId)) || list[0];
   const [modelKey, setModelKey] = useState<string>(() => {
-    if (draftModel) return modelKeyOf(draftModel);
-    return models[0] ? modelKeyOf(models[0]) : '';
+    if (draftModel && !providerDown(draftModel.providerId)) return modelKeyOf(draftModel);
+    const first = firstUsableModel(models);
+    return first ? modelKeyOf(first) : '';
   });
   const [goal, setGoal] = useState('');
   const [controlMode, setControlMode] = useState<'observe' | 'auto'>('observe');
@@ -187,12 +193,15 @@ export function ScreenPilotPage() {
       setModelKey('');
       return;
     }
-    const exists = models.some((m) => modelKeyOf(m) === modelKey);
-    if (!exists) {
-      const draftValid = draftModel && models.some((m) => m.providerId === draftModel.providerId && m.modelId === draftModel.modelId);
-      setModelKey(modelKeyOf(draftValid ? draftModel! : models[0]));
+    const current = models.find((m) => modelKeyOf(m) === modelKey);
+    if (!current || providerDown(current.providerId)) {
+      const draftValid = draftModel
+        && !providerDown(draftModel.providerId)
+        && models.some((m) => m.providerId === draftModel.providerId && m.modelId === draftModel.modelId);
+      const next = draftValid ? draftModel! : firstUsableModel(models);
+      setModelKey(modelKeyOf(next));
     }
-  }, [models, draftModel, modelKey]);
+  }, [models, draftModel, modelKey, providers]);
 
   // Stop any active browser capture on unmount.
   useEffect(() => {
@@ -736,8 +745,9 @@ export function ScreenPilotPage() {
                     disabled={running}
                   >
                     {models.map((m) => (
-                      <option key={`${m.providerId}-${m.modelId}`} value={modelKeyOf(m)}>
+                      <option key={`${m.providerId}-${m.modelId}`} value={modelKeyOf(m)} disabled={providerDown(m.providerId)}>
                         {m.displayName || m.modelId} · {providerName(m.providerId) || m.providerId}
+                        {providerDown(m.providerId) ? ` · ${t('pilot.modelUnavailable')}` : ''}
                       </option>
                     ))}
                   </select>

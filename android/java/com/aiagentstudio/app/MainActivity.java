@@ -104,10 +104,20 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
     private int replyPolls = 0;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
+    /** Off by default: the phone only streams its screen while the user turns this on. */
+    private static final String PREFS = "aias";
+    private static final String PREF_LIVE_VIEW = "live_view_on";
+    private boolean liveViewOn = false;
+    private TextView liveToggleLabel;
     private final Runnable frameTicker = new Runnable() {
         @Override
         public void run() {
-            if (screenView != null && screenView.getVisibility() == View.VISIBLE) {
+            // A live view is a feature the user switches on, never a side effect of
+            // a screenshot: while it is off, or while a one-shot capture is waiting
+            // for its frame, this ticker does nothing at all.
+            if (liveViewOn
+                    && screenView != null && screenView.getVisibility() == View.VISIBLE
+                    && !PilotAccessibilityService.isCapturingFrame()) {
                 PilotAccessibilityService.setFrameSink(new PilotAccessibilityService.FrameSink() {
                     @Override
                     public void onFrame(String base64Jpeg) {
@@ -595,6 +605,20 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
     private View buildScreen() {
         LinearLayout column = column();
         column.setBackgroundColor(BG);
+        liveViewOn = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_LIVE_VIEW, false);
+        Button toggle = new Button(this);
+        toggle.setAllCaps(false);
+        toggle.setTextSize(14f);
+        toggle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                liveViewOn = !liveViewOn;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LIVE_VIEW, liveViewOn).apply();
+                renderLiveToggle();
+            }
+        });
+        liveToggleLabel = toggle;
+        column.addView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         liveShot = new ImageView(this);
         liveShot.setAdjustViewBounds(true);
         liveShot.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -605,7 +629,18 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         liveHint.setGravity(Gravity.CENTER);
         liveHint.setPadding(0, dp(10), 0, dp(10));
         column.addView(liveHint);
+        renderLiveToggle();
         return column;
+    }
+
+    /** The switch and the sentence that says what it does, in the user's language. */
+    private void renderLiveToggle() {
+        if (liveToggleLabel == null) return;
+        liveToggleLabel.setText(liveViewOn ? "البث المباشر للشاشة: شغّال (اضغط للإيقاف)" : "البث المباشر للشاشة: مقفول (اضغط للتشغيل)");
+        liveToggleLabel.setTextColor(liveViewOn ? ACCENT : MUTED);
+        if (liveHint != null && !liveViewOn) {
+            liveHint.setText("البث المباشر مقفول. الأداة بتاخد صورة واحدة بس ومش بتفتح بث. شغّله من هنا لو عايز تشوف الشاشة باستمرار.");
+        }
     }
 
     private View buildLog() {

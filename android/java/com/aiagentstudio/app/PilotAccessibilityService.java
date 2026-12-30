@@ -74,9 +74,19 @@ public class PilotAccessibilityService extends AccessibilityService {
      * Ask for one frame and wait for it, for callers that are not a WebView.
      * Returns false when the service is off or the screen is not capturable.
      */
+    /** True while a one-shot capture is waiting for its frame. */
+    private static volatile boolean capturingFrame = false;
+
+    public static boolean isCapturingFrame() {
+        return capturingFrame;
+    }
+
     public static boolean requestFrameBlocking(long timeoutMs, String[] out, Object lock) {
         final PilotAccessibilityService service = instance;
         if (service == null || Build.VERSION.SDK_INT < 30) return false;
+        // A screenshot owns the frame sink for the moment it needs it; the live
+        // view must not overwrite it and turn one capture into a stream.
+        capturingFrame = true;
         final String[] slot = out;
         final Object gate = lock;
         FrameSink previous = frameSink;
@@ -109,6 +119,7 @@ public class PilotAccessibilityService extends AccessibilityService {
             return false;
         } finally {
             frameSink = previous;
+            capturingFrame = false;
         }
     }
 

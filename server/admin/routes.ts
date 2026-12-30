@@ -9,6 +9,7 @@ import type { TerminalService } from '../terminal/service';
 import type { AgentRunner } from '../agent/runner';
 import type { BackupService } from '../backup/service';
 import { UsageCapService } from '../usage/caps';
+import type { ProviderService } from '../providers/service';
 
 /**
  * Admin routes.
@@ -32,6 +33,8 @@ export interface AdminDeps {
   backup?: BackupService;
   /** Reads the caps that actually apply to an account (own numbers, or the default). */
   caps?: UsageCapService;
+  /** Installs a provider on an account from the panel. */
+  providers?: ProviderService;
 }
 
 interface AdminRequest extends Request {
@@ -266,6 +269,62 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
       meta: { sessionsDropped: true },
     });
     res.json({ ok: true, user: { id: user.id, email: user.email } });
+  });
+
+  /**
+   * Install a provider on one account. This is how the owner sets up somebody
+   * else - a person who has the account but not the provider - without ever
+   * holding their password. The row belongs to the named account from the start
+   * and the key is encrypted with the same vault a user-created provider uses,
+   * so nothing about it is special except who typed it in.
+   */
+  router.post('/users/:id/provider', gate, async (req: AdminRequest, res: Response) => {
+    const userId = String(req.params.id || '');
+    const user = await deps.db.getUserById(userId);
+    if (!user) {
+      res.status(404).json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.', messageAr: 'الحساب مش موجود.' } });
+      return;
+    }
+    if (!deps.providers) {
+      res.status(503).json({ error: { code: 'PROVIDERS_UNAVAILABLE', message: 'Providers are not wired on this host.', messageAr: 'تركيب المزوّدين مش متاح هنا.' } });
+      return;
+    }
+    const body = req.body || {};
+    const name = String(body.name || '').trim().slice(0, 80);
+    const baseUrl = String(body.baseUrl || '').trim().slice(0, 500);
+    const protocol = String(body.protocol || 'openai').trim() as 'openai' | 'openai-responses' | 'anthropic' | 'gemini';
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+    const modelId = String(body.modelId || '').trim().slice(0, 200);
+    if (!name) {
+      res.status(400).json({ error: { code: 'NAME_REQUIRED', message: 'Provider name is required.', messageAr: 'اسم المزوّد مطلوب.' } });
+      return;
+    }
+    if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) {
+      res.status(400).json({ error: { code: 'BAD_BASE_URL', message: 'Base URL must start with http:// or https://', messageAr: 'رابط القاعدة لازم يبدأ بـ http:// أو https://' } });
+      return;
+    }
+    if (!['openai', 'openai-responses', 'anthropic', 'gemini'].includes(protocol)) {
+      res.status(400).json({ error: { code: 'UNSUPPORTED_PROTOCOL', message: 'Unsupported protocol type.', messageAr: 'نوع البروتوكول غير مدعوم.' } });
+      return;
+    }
+    try {
+      // ownerId is the account in the URL and nothing else: this route cannot
+      // write to another account's rows even if a caller sends a different id.
+      const provider = await deps.providers.createProvider({ ownerId: user.id, name, baseUrl, protocol, apiKey });
+      let model = null;
+      if (modelId) model = await deps.providers.addManualModel(provider.id, modelId, undefined, null);
+      admin.log('admin', {
+        userId: user.id,
+        actorId: req.adminUser!.id,
+        detail: `provider "${name}" installed on ${user.email}`,
+        meta: { providerId: provider.id, protocol, hasKey: !!apiKey, modelId: modelId || null },
+      });
+      res.status(201).json({ ok: true, provider, model });
+    } catch (err) {
+      const code = (err as { code?: string }).code || 'PROVIDER_INSTALL_FAILED';
+      const message = err instanceof Error ? err.message : 'Could not install the provider.';
+      res.status(400).json({ error: { code, message, messageAr: 'مقدرتش أركّب المزوّد. راجع البيانات.' } });
+    }
   });
 
   router.get('/users', gate, async (_req: AdminRequest, res: Response) => {

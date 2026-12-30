@@ -372,6 +372,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       return session ? { id: session.id, title: session.title, active: runner.isRunning(session.id) } : null;
     },
     distDir: config.distDir,
+    // A code that a phone proved signs that phone in as the code's account.
+    signInDevice: (userId, res) => auth.signInDevice(userId, res),
     voice: pairVoice,
     // The conversation on the phone. A locked account hands back "locked"
     // instead of ciphertext: the key lives in the browser on the computer, so a
@@ -612,6 +614,14 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // account, or the legacy access code while it is still configured.
   app.use('/api', auth.middleware());
 
+  // A phone that paired and then moved into the app keeps counting as present:
+  // the session the code gave it is the same one its requests arrive on.
+  app.use('/api', (req, _res, next) => {
+    const hash = req.auth?.sessionHash;
+    if (hash) pair.touchDevice(hash);
+    next();
+  });
+
   // Per-account daily budget. Only the requests that do work are metered - a
   // chat turn and a terminal command - so a page that polls does not spend it.
   // The owner is never metered: locking the operator out of his own studio is
@@ -831,7 +841,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     }
     // The phone checks in every few seconds; silence for longer than that means
     // the link dropped, so the page goes back to غير متصل instead of staying green.
-    const connected = !!grant.phoneSeenAt && Date.now() - grant.lastSeenAt < 25_000;
+    // The phone moved into the app after pairing, so presence is measured over
+    // minutes of ordinary use rather than the /p page's few seconds of polling.
+    const connected = !!grant.phoneSeenAt && Date.now() - grant.lastSeenAt < 10 * 60_000;
     res.json({
       code: grant.code,
       paired: !!grant.phoneSeenAt,

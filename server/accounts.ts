@@ -110,6 +110,8 @@ export interface RequestAuth {
   userId: string | null;
   /** 'account' | 'access_code' | 'open' */
   via: 'account' | 'access_code' | 'open';
+  /** The session this request came from, as its stored hash. Never the token. */
+  sessionHash?: string;
 }
 
 declare module 'express-serve-static-core' {
@@ -167,7 +169,7 @@ export class AuthService {
         const user = await this.db.getUserById(row.user_id);
         if (user) {
           void this.db.touchAuthSession(row.token_hash).catch(() => undefined);
-          return { user: publicUser(user), userId: user.id, via: 'account' };
+          return { user: publicUser(user), userId: user.id, via: 'account', sessionHash: row.token_hash };
         }
       }
     }
@@ -435,6 +437,23 @@ export class AuthService {
       meta: { ip: input.ip },
     });
     return { ok: true };
+  }
+
+  /**
+   * Sign one device in as an existing account. The pairing bridge calls this
+   * after a code has been proven, so the phone ends up with an ordinary session
+   * for that account: the same permissions, and it can be signed out on its own
+   * without touching the desktop's session.
+   */
+  async signInDevice(userId: string, res: Response): Promise<{ ok: boolean; sessionHash?: string }> {
+    const user = await this.db.getUserById(String(userId || ''));
+    if (!user) return { ok: false };
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await this.db.deleteExpiredAuthSessions();
+    await this.db.createAuthSession({ tokenHash, userId: user.id, expiresAt: Date.now() + SESSION_TTL_MS });
+    res.append('Set-Cookie', this.cookie(token, Math.floor(SESSION_TTL_MS / 1000)));
+    return { ok: true, sessionHash: tokenHash };
   }
 
   private async startSession(user: UserRow, req: Request, res: Response): Promise<void> {

@@ -48,6 +48,7 @@ import { AuthService } from './accounts';
 import { AdminService } from './admin/service';
 import { mountAdminRoutes } from './admin/routes';
 import { GameService, planScreenPilot } from './games/service';
+import { UsageCapService, usageCapMessage } from './usage/caps';
 import type {
   AboutInfo,
   AgentMode,
@@ -265,7 +266,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       return subAgents.runBatch(input);
     },
   });
-  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules });
+  const caps = new UsageCapService(db);
+  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules, caps });
   subAgents = new SubAgentOrchestrator({ db, bus, runner, config });
   // Scheduled wakes fire from here, not from a browser tab: the prompt is added
   // to the session as a message and a normal run starts, so the answer lands in
@@ -309,7 +311,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
 
   // Autonomous mode: a loop the app owns, so a run keeps going after the tab
   // closes and picks itself up again after a deploy.
-  const autonomy = new AutonomyService(db, runner, bus);
+  const autonomy = new AutonomyService(db, runner, bus, 5_000, caps);
   await autonomy.migrate();
   const autonomyLoop = new AutonomyLoop(autonomy);
   autonomyLoop.start();
@@ -347,6 +349,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     dataDir: config.dataDir,
     appVersion: config.appVersion,
     backup,
+    caps,
   });
 
   // ---- Pairing a browser to one chat: the web companion ----------------------
@@ -2471,6 +2474,14 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         throw badRequest('Message content or an attachment is required.', 'EMPTY_MESSAGE', 'اكتب رسالة أو أرفق ملفاً.');
       }
 
+      // Per-account daily caps, before the run starts: nothing is stored and no
+      // model is called. The refusal carries the Arabic state and when the
+      // allowance comes back, so the app can show it instead of a raw error.
+      const cap = await caps.check(session.ownerId ?? null);
+      if (cap.capped) {
+        throw new HttpError(429, 'USAGE_CAP', usageCapMessage(cap, 'en'), usageCapMessage(cap, 'ar'), JSON.stringify(cap));
+      }
+
       const isLocalRun = body.local === true;
       // Ensure the session has a usable model before starting a run.
       let providerId = session.providerId;
@@ -3257,6 +3268,24 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       // tzOffset = JavaScript Date#getTimezoneOffset() (minutes UTC-minus-local).
       const tzOffset = Number.isFinite(Number(req.query.tzOffset)) ? clampNumber(req.query.tzOffset, -840, 840, 0) : 0;
       res.json(await db.getUsageDashboard(tzOffset));
+    }),
+  );
+
+  // The account's own daily caps: what applies, what it has used today, and
+  // whether it is stopped. The app shows the state from here instead of letting
+  // a capped send come back as a provider error.
+  app.get(
+    '/api/usage/cap',
+    ah(async (req, res) => {
+      const userId = req.auth?.userId ?? null;
+      const status = await caps.check(userId);
+      const limits = await caps.limitsFor(userId);
+      res.json({
+        ...status,
+        source: limits.source,
+        messageAr: usageCapMessage(status, 'ar'),
+        messageEn: usageCapMessage(status, 'en'),
+      });
     }),
   );
 

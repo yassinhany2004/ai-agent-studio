@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { AdminLimits, AdminService } from './service';
 import { isSecureRequest } from '../privacy';
 import type { StudioDB, UserRow } from '../db';
+import { hashPassword } from '../accounts';
 import type { TerminalService } from '../terminal/service';
 import type { AgentRunner } from '../agent/runner';
 
@@ -203,6 +204,35 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
   });
 
   // ---- Users --------------------------------------------------------------
+
+  /**
+   * Create an account. With public signup closed, this is how the owner adds a
+   * person: the admin panel is the only place that can mint an account.
+   */
+  router.post('/users', gate, async (req: AdminRequest, res: Response) => {
+    const body = req.body || {};
+    const email = String(body.email || '').trim().toLowerCase().slice(0, 200);
+    const password = String(body.password || '');
+    const name = String(body.name || '').trim().slice(0, 60);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      res.status(400).json({ error: { code: 'INVALID_EMAIL', message: 'Enter a valid email address.', messageAr: 'أدخل بريداً إلكترونياً صالحاً.' } });
+      return;
+    }
+    if (password.length < 8) {
+      res.status(400).json({ error: { code: 'WEAK_PASSWORD', message: 'Use at least 8 characters.', messageAr: 'استخدم 8 أحرف على الأقل.' } });
+      return;
+    }
+    if (await deps.db.getUserByEmail(email)) {
+      res.status(409).json({ error: { code: 'EMAIL_TAKEN', message: 'That email is already registered.', messageAr: 'هذا البريد مسجل بالفعل.' } });
+      return;
+    }
+    const user = await deps.db.createUser({
+      email,
+      name: name || email.split('@')[0],
+      passwordHash: hashPassword(password),
+    });
+    res.status(201).json({ ok: true, user: { id: user.id, email: user.email, name: user.name, isOwner: !!user.is_owner } });
+  });
 
   router.get('/users', gate, async (_req: AdminRequest, res: Response) => {
     res.json({ users: await admin.userStats() });

@@ -258,6 +258,22 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
    * which is the way back in when a password is lost. Every session of that
    * account is dropped: a reset that left old sessions alive is not a reset.
    */
+  /** Remove an account and everything it owns. An admin account is never removed here. */
+  router.delete('/users/:id', gate, async (req: AdminRequest, res: Response) => {
+    const userId = String(req.params.id || '');
+    const target = await deps.db.getUserById(userId);
+    if (!target) {
+      res.status(404).json({ error: { code: 'USER_NOT_FOUND', message: 'No such account.', messageAr: 'الحساب غير موجود.' } });
+      return;
+    }
+    if (target.is_owner) {
+      res.status(400).json({ error: { code: 'OWNER_PROTECTED', message: 'The owner account cannot be deleted.', messageAr: 'حساب المالك لا يُحذف.' } });
+      return;
+    }
+    const removed = await deps.db.deleteUser(userId);
+    res.json({ ok: removed });
+  });
+
   router.post('/users/:id/password', gate, async (req: AdminRequest, res: Response) => {
     const userId = String(req.params.id || '');
     const user = await deps.db.getUserById(userId);

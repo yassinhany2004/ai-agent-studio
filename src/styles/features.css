@@ -2237,6 +2237,62 @@
   color: var(--muted);
 }
 
+/* A phone has opened the code: say so on the page that showed it. */
+.pair-ok {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: var(--bg-elev-2);
+  color: var(--fg);
+}
+
+.pair-ok.on {
+  border-color: rgba(127, 214, 180, 0.4);
+  background: rgba(127, 214, 180, 0.1);
+  color: var(--accent);
+}
+
+.pair-ok.off {
+  border-color: rgba(217, 164, 65, 0.35);
+  background: rgba(217, 164, 65, 0.09);
+  color: var(--warn);
+}
+
+.pair-ok-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pair-ok-text strong { font-size: 13.5px; }
+.pair-ok-text small { font-size: 11.5px; color: var(--muted); }
+
+.pair-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+}
+
+.pair-live .conn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pair-live.on { color: var(--accent); border-color: rgba(127, 214, 180, 0.35); }
+.pair-live.off { color: var(--warn); border-color: rgba(217, 164, 65, 0.35); }
+
 .activity-phases {
   display: flex;
   gap: 6px;

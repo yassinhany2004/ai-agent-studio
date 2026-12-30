@@ -448,6 +448,16 @@ export class AgentRunner {
     };
     const direct = await tryPair(session.providerId, session.modelId);
     if (direct && !(await isDown(direct.provider.id))) return direct;
+    if (direct) {
+      // The chat's own model resolves, but its provider is reported down. Swapping
+      // in another model would answer in one the user did not pick, so refuse the
+      // run and name the provider instead.
+      throw new RunnerError(
+        `المزوّد "${direct.provider.name}" متوقف عن العمل دلوقتي، فمش هنبعت الرسالة لنموذج تاني من غير علمك. اختار نموذج من مزوّد شغّال من زر النموذج، أو صلّح المزوّد من الإعدادات ← المزوّدون.\n` +
+          `The provider "${direct.provider.name}" is paused or down, so this chat's model cannot run. Pick a model on a working provider from the model button, or fix that provider in Settings → Providers.`,
+        'PROVIDER_DOWN',
+      );
+    }
     const viaPersona = await tryPair(persona?.defaultProviderId, persona?.defaultModelId);
     if (viaPersona && !(await isDown(viaPersona.provider.id))) {
       await db.updateSessionRow(session.id, { providerId: viaPersona.provider.id, modelId: viaPersona.model.model_id });

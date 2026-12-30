@@ -47,11 +47,18 @@ jobs:
           fi
           test -f /usr/share/android-framework-res/framework-res.apk
 
-      - name: Cache signing key
-        uses: actions/cache@v4
-        with:
-          path: android/build/signing
-          key: aias-android-signing-v1
+      - name: Restore signing key
+        env:
+          KS: ${{ secrets.AIAS_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::error::AIAS_KEYSTORE_B64 is not set. Refusing to build: a build signed with a new key cannot install over the copy already on the phone."
+            exit 1
+          fi
+          mkdir -p android/build/signing
+          printf '%s' "$KS" | base64 -d > android/build/signing/aias-dev.p12
+          echo "signing cert in use:"
+          keytool -list -v -keystore android/build/signing/aias-dev.p12 -storepass aias-dev | grep -i "SHA256:" | head -1
 
       - name: Build signed APK
         env:

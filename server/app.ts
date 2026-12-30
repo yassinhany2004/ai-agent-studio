@@ -511,34 +511,6 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.json(about);
   });
 
-  // One authenticated call for the whole shell. A phone's cold open used to fire
-  // eight parallel requests before it could paint a chat; this is one round trip.
-  // Every per-resource endpoint below stays, and the client falls back to them.
-  app.get('/api/boot', ah(async (req, res) => {
-    const owner = ownerFilter(req);
-    const [settingsPayload, providerList, modelList, personaList, skillList, pluginList, projectList, sessionList] = await Promise.all([
-      getSettingsPublic(req),
-      providers.listProviders(owner),
-      providers.listModels(undefined, owner),
-      db.listPersonas(),
-      skills.listSkills(),
-      plugins.list(owner).catch(() => []),
-      db.listProjects(owner),
-      db.listSessions(undefined, owner),
-    ]);
-    const sessionPayload = await Promise.all(sessionList.map((s) => decorateSession(s)));
-    res.json({
-      settings: settingsPayload,
-      providers: providerList,
-      models: modelList,
-      personas: personaList,
-      skills: skillList,
-      plugins: pluginList,
-      projects: projectList,
-      sessions: sessionPayload,
-    });
-  }));
-
   app.get('/api/auth/status', ah(async (req, res) => {
     res.json(await auth.status(req));
   }));
@@ -713,6 +685,34 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // clips) for the composer's voice bar. Mounted here, behind the /api auth
   // wall, because the client calls it with the account cookie.
   mountVoiceRoutes(app, { dataDir: config.dataDir });
+
+  // One authenticated call for the whole shell. A phone's cold open used to fire
+  // eight parallel requests before it could paint a chat; this is one round trip.
+  // Every per-resource endpoint below stays, and the client falls back to them.
+  app.get('/api/boot', ah(async (req, res) => {
+    const owner = ownerFilter(req);
+    const [settingsPayload, providerList, modelList, personaList, skillList, pluginList, projectList, sessionList] = await Promise.all([
+      getSettingsPublic(req),
+      providers.listProviders(owner),
+      providers.listModels(undefined, owner),
+      db.listPersonas(),
+      skills.listSkills(),
+      plugins.list(owner).catch(() => []),
+      db.listProjects(owner),
+      db.listSessions(undefined, owner),
+    ]);
+    const sessionPayload = await Promise.all(sessionList.map((s) => decorateSession(s)));
+    res.json({
+      settings: settingsPayload,
+      providers: providerList,
+      models: modelList,
+      personas: personaList,
+      skills: skillList,
+      plugins: pluginList,
+      projects: projectList,
+      sessions: sessionPayload,
+    });
+  }));
 
   app.get('/api/devices', ah(async (req, res) => {
     res.json({ devices: await devices.list(req.auth!.user!.id) });

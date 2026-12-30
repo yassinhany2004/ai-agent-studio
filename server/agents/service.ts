@@ -132,11 +132,11 @@ export class AgentService {
    * history: the panel asks after every wake, and a stale row would read as
    * work still going.
    */
-  async settleRuns(agentId: string, sessionId: string, running: boolean): Promise<void> {
+  async settleRuns(agentId: string, sessionId: string, running: boolean, endedAt?: number): Promise<void> {
     if (running) return;
     await this.db.sql
       .prepare("UPDATE agent_runs SET status = 'done', ended_at = ? WHERE agent_id = ? AND session_id = ? AND status = 'running'")
-      .run(Date.now(), agentId, sessionId);
+      .run(endedAt && endedAt > 0 ? endedAt : Date.now(), agentId, sessionId);
   }
 
   async remove(ownerId: string, id: string): Promise<void> {

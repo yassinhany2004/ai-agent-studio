@@ -1869,9 +1869,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   );
 
   // ---- MCP servers -------------------------------------------------------
-  app.get('/api/mcp/servers', async (req, res) => {
+  app.get('/api/mcp/servers', ah(async (req, res) => {
     res.json(await mcp.list(ownerFilter(req)));
-  });
+  }));
 
   app.post(
     '/api/mcp/servers',
@@ -1935,9 +1935,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // A plugin adds commands, tools, prompt packs and MCP servers to one account.
   // Installing never runs code and never grants anything: a fresh install is
   // disabled, and enabling it records exactly the permissions the user saw.
-  app.get('/api/plugins', async (req, res) => {
+  app.get('/api/plugins', ah(async (req, res) => {
     res.json(await plugins.list(ownerFilter(req)));
-  });
+  }));
 
   app.get(
     '/api/plugins/catalog',
@@ -1979,9 +1979,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     }),
   );
 
-  app.get('/api/providers', async (_req, res) => {
+  app.get('/api/providers', ah(async (_req, res) => {
     res.json(await providers.listProviders(ownerFilter(_req)));
-  });
+  }));
 
   app.post(
     '/api/providers',
@@ -2055,10 +2055,10 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Models
   // ---------------------------------------------------------------------------
 
-  app.get('/api/models', async (req, res) => {
+  app.get('/api/models', ah(async (req, res) => {
     const providerId = typeof req.query.providerId === 'string' && req.query.providerId ? req.query.providerId : undefined;
     res.json(await providers.listModels(providerId, ownerFilter(req)));
-  });
+  }));
 
   app.post(
     '/api/models',
@@ -2108,9 +2108,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Projects
   // ---------------------------------------------------------------------------
 
-  app.get('/api/projects', async (_req, res) => {
+  app.get('/api/projects', ah(async (_req, res) => {
     res.json(await db.listProjects(ownerFilter(_req)));
-  });
+  }));
 
   app.post(
     '/api/projects',
@@ -2151,13 +2151,13 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Sessions
   // ---------------------------------------------------------------------------
 
-  app.get('/api/sessions', async (req, res) => {
+  app.get('/api/sessions', ah(async (req, res) => {
     const query = typeof req.query.query === 'string' ? req.query.query : undefined;
     const projectId = typeof req.query.projectId === 'string' && req.query.projectId ? req.query.projectId : undefined;
     let list: SessionPublic[] = await db.listSessions(query, ownerFilter(req));
     if (projectId) list = list.filter((s) => s.projectId === projectId);
     res.json(await Promise.all(list.map((s) => decorateSession(s))));
-  });
+  }));
 
   app.post(
     '/api/sessions',
@@ -2839,18 +2839,18 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // Personas
   // ---------------------------------------------------------------------------
 
-  app.get('/api/personas', async (_req, res) => {
+  app.get('/api/personas', ah(async (_req, res) => {
     res.json(await db.listPersonas());
-  });
+  }));
 
-  app.get('/api/personas/export', async (req, res) => {
+  app.get('/api/personas/export', ah(async (req, res) => {
     const all = await db.listPersonas();
     const only = typeof req.query.id === 'string' && req.query.id ? all.filter((p: PersonaPublic) => p.id === req.query.id) : all;
     const payload = { format: 'ai-agent-studio-personas', version: 1, exportedAt: Date.now(), personas: only };
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="ai-agent-studio-personas.json"');
     res.send(JSON.stringify(payload, null, 2));
-  });
+  }));
 
   app.post(
     '/api/personas',
@@ -2944,9 +2944,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const uploadZip = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
   const uploadRe = multer({ dest: tmpUploadDir, limits: { fileSize: 300 * 1024 * 1024, files: 1 } });
 
-  app.get('/api/skills', async (_req, res) => {
+  app.get('/api/skills', ah(async (_req, res) => {
     res.json(await skills.listSkills());
-  });
+  }));
 
   app.post(
     '/api/skills',

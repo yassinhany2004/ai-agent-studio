@@ -387,7 +387,7 @@
       var renderHome = function (ok, title) {
         box.classList.remove('hidden');
         box.className = 'home-state' + (ok ? '' : ' off');
-        $('home-state-title').textContent = ok ? 'تم الربط بنجاح' : 'غير متصل';
+        $('home-state-title').textContent = ok ? 'تم الربط بنجاح' : 'الربط واقف';
         $('home-state-chip').textContent = ok ? 'متصل' : 'غير متصل';
         $('home-state-badge').className = 'badge ' + (ok ? 'on' : 'off');
         $('home-state-session').textContent = title ? 'الجلسة: ' + title : '';
@@ -973,7 +973,7 @@
     banner.className = 'pair-ok' + (ok ? '' : ' off');
     var title = $('pair-ok-title');
     var extra = $('pair-ok-detail');
-    if (title) title.textContent = ok ? 'تم الربط بنجاح' : 'غير متصل';
+    if (title) title.textContent = ok ? 'تم الربط بنجاح' : 'الربط واقف';
     if (extra) extra.textContent = ok ? (detail ? String(detail) : '') : 'الموبايل مش واصل للكمبيوتر';
     if (ok) linkedOnce = true;
   }

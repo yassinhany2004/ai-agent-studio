@@ -620,76 +620,37 @@ export async function seedOwnerPersona(db: StudioDB): Promise<void> {
 }
 
 /**
- * Shared providers.
+ * Retired shared providers.
  *
- * Two Ollama servers are offered to every account: no key, so nothing secret
- * is shared, and only an admin can edit or remove the rows. They are keyed by
- * base URL so a restart never duplicates them, and their model list is read
- * from the server itself. A server that is down must never hold up the boot or
- * the model picker, so the fetch is best-effort with a short timeout.
+ * Two Ollama servers were seeded for every account for a while. They are gone
+ * now, by the owner's decision: a fresh install must never get them, and any
+ * install that already has them must lose them on its next boot. The cleanup is
+ * keyed by the exact base URL and is safe to run on every boot - it deletes
+ * only rows pointing at those two servers, plus their models through the
+ * provider cascade. The shared-provider mechanism itself stays: an admin can
+ * still mark any provider of their own as shared.
  */
-const SHARED_PROVIDERS: Array<{ name: string; baseUrl: string }> = [
-  // The OpenAI protocol talks to <base>/chat/completions, so the base carries
-  // /v1. Ollama answers its model list at the root, which is why the tags call
-  // strips that suffix again.
-  { name: 'Ollama — GLM', baseUrl: 'http://117.50.171.144:11434/v1' },
-  { name: 'Ollama — Beam', baseUrl: 'http://193.237.205.200:11434/v1' },
+const RETIRED_PROVIDER_URLS: string[] = [
+  'http://117.50.171.144:11434',
+  'http://193.237.205.200:11434',
 ];
 
 function normalizeBase(url: string): string {
-  return String(url || '').trim().replace(/\/+$/, '').toLowerCase();
+  return String(url || '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '').toLowerCase();
 }
 
-export async function seedSharedProviders(db: StudioDB): Promise<void> {
-  const existing = await db.listProviderRows(null);
-  for (const spec of SHARED_PROVIDERS) {
-    const target = normalizeBase(spec.baseUrl);
-    let row = existing.find((p) => normalizeBase(p.base_url) === target);
-    if (!row) {
-      try {
-        row = await db.createProvider({
-          ownerId: null,
-          shared: true,
-          name: spec.name,
-          baseUrl: spec.baseUrl,
-          protocol: 'openai',
-          apiKeyEnc: '',
-          keyHint: '',
-        });
-      } catch {
-        continue;
-      }
-    } else if (!row.shared) {
-      // An admin pointed an existing row at this server: mark it shared rather
-      // than adding a duplicate with the same URL.
-      try {
-        await db.sql.prepare('UPDATE providers SET shared = 1, updated_at = ? WHERE id = ?').run(Date.now(), row.id);
-      } catch {
-        /* ignore */
-      }
+export async function retireSeededProviders(db: StudioDB): Promise<void> {
+  const targets = new Set(RETIRED_PROVIDER_URLS.map(normalizeBase));
+  const rows = await db.listProviderRows(null);
+  for (const row of rows) {
+    if (!targets.has(normalizeBase(row.base_url))) continue;
+    try {
+      // Models are removed first so the cleanup works whether or not the
+      // database enforces the provider cascade.
+      await db.sql.prepare('DELETE FROM models WHERE provider_id = ?').run(row.id);
+      await db.sql.prepare('DELETE FROM providers WHERE id = ?').run(row.id);
+    } catch {
+      /* leave the row for the next boot rather than fail the start-up */
     }
-    await refreshSharedModels(db, row.id, spec.baseUrl);
-  }
-}
-
-async function refreshSharedModels(db: StudioDB, providerId: string, baseUrl: string): Promise<void> {
-  try {
-    const root = normalizeBase(baseUrl).replace(/\/v1$/, '');
-    const res = await fetch(`${root}/api/tags`, {
-      signal: AbortSignal.timeout(6000),
-      headers: { accept: 'application/json' },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = (await res.json()) as { models?: Array<{ name?: string; model?: string }> };
-    const models = Array.isArray(body.models) ? body.models : [];
-    for (const m of models) {
-      const id = String(m.model || m.name || '').trim();
-      if (!id) continue;
-      await db.upsertFetchedModel(providerId, { id, displayName: String(m.name || id) });
-    }
-    await db.setProviderModelsStatus(providerId, Date.now(), null);
-  } catch (err) {
-    // A dead server shows as a provider with an error, not as a boot failure.
-    await db.setProviderModelsStatus(providerId, null, err instanceof Error ? err.message : 'unreachable').catch(() => {});
   }
 }

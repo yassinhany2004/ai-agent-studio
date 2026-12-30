@@ -37,7 +37,7 @@ import { BrowserService, screenKey } from './browser/service';
 import { ScheduleService, ScheduleTicker } from './schedule/service';
 import { AutonomyLoop, AutonomyService, mountAutonomyRoutes } from './autonomy/service';
 import { SUPPORT_AMOUNTS_NOTE, SUPPORT_PURPOSE, visibleSupportMethods } from '../shared/support';
-import { seedOwnerPersona, seedPersonas, seedSharedProviders, seedSkills } from './seed';
+import { retireSeededProviders, seedOwnerPersona, seedPersonas, seedSkills } from './seed';
 import { resolveWorkspacePath, safeFileName, toRel } from './tools/fsSafe';
 import { assertPublicHttpUrl } from './tools/webTools';
 import { buildSessionExport, parseImportedMarkdown, renderSessionMarkdown } from './transfer';
@@ -323,10 +323,11 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   await seedPersonas(db);
   await seedOwnerPersona(db);
   await seedSkills(db, skills, config.dataDir);
-  // Shared Ollama servers every account may use. Best-effort: a server that is
-  // down must not hold up the boot, so this runs behind the response.
-  void seedSharedProviders(db).catch((err) => {
-    console.warn('[seed] shared providers:', err instanceof Error ? err.message : err);
+  // Remove the two Ollama servers that used to be seeded for every account.
+  // Keyed by base URL and safe to repeat, so an install that never had them is
+  // untouched and one that does loses them on this boot.
+  void retireSeededProviders(db).catch((err) => {
+    console.warn('[seed] retire providers:', err instanceof Error ? err.message : err);
   });
 
   const app = express();

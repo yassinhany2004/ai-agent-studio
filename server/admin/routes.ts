@@ -7,6 +7,7 @@ import type { StudioDB, UserRow } from '../db';
 import { hashPassword } from '../accounts';
 import type { TerminalService } from '../terminal/service';
 import type { AgentRunner } from '../agent/runner';
+import type { BackupService } from '../backup/service';
 
 /**
  * Admin routes.
@@ -26,6 +27,8 @@ export interface AdminDeps {
   distDir: string;
   dataDir: string;
   appVersion: string;
+  /** Present when the host wired backups; the panel offers them only then. */
+  backup?: BackupService;
 }
 
 interface AdminRequest extends Request {
@@ -352,6 +355,22 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
       meta: { stopped },
     });
     res.json({ ok: stopped });
+  });
+
+  // ---- Backups ------------------------------------------------------------
+
+  router.get('/backups', gate, async (_req: AdminRequest, res: Response) => {
+    res.json({ backups: deps.backup ? deps.backup.list() : [], enabled: !!deps.backup });
+  });
+
+  router.post('/backups', gate, async (req: AdminRequest, res: Response) => {
+    if (!deps.backup) {
+      res.status(501).json({ error: { code: 'BACKUP_UNAVAILABLE', message: 'Backups are not enabled here.', messageAr: 'النسخ الاحتياطي مش مفعّل هنا.' } });
+      return;
+    }
+    const info = await deps.backup.snapshot();
+    admin.log('admin', { userId: req.adminUser!.id, actorId: req.adminUser!.id, detail: `backup taken: ${info.file}`, meta: { rows: info.rows, bytes: info.bytes } });
+    res.status(201).json({ ok: true, backup: info });
   });
 
   // ---- Limits -------------------------------------------------------------

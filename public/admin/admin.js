@@ -16,6 +16,7 @@
     usageDays: 14,
     logFilters: { kind: '', userId: '', q: '' },
     userSearch: '',
+    usageCapDefaults: null,
   };
 
   var TITLES = {
@@ -159,6 +160,7 @@
       } else if (tab === 'users') {
         var users = await api('/api/admin/users');
         state.users = users.users || [];
+        state.usageCapDefaults = users.usageCapDefaults || null;
         renderUsers();
       } else if (tab === 'usage') {
         state.usage = await api('/api/admin/usage?days=' + state.usageDays);
@@ -304,7 +306,45 @@
 
   // ----------------------------------------------------------------- users
 
+  /** The caps that apply to one account, as the server resolved them. */
+  function capFor(u) {
+    var cap = u.cap || null;
+    var used = u.capUsed || { tokens: 0, cost: 0 };
+    var tokensLimit = cap ? Number(cap.tokensPerDay) || 0 : 0;
+    var costLimit = cap ? Number(cap.costPerDayUsd) || 0 : 0;
+    return { tokensLimit: tokensLimit, costLimit: costLimit, tokensUsed: Number(used.tokens) || 0, costUsed: Number(used.cost) || 0, source: cap ? cap.source : 'none' };
+  }
+
+  /** "12,340 / 200,000 توكن · $0.03 / $1" — or the state when there is no cap. */
+  function capUsageText(u) {
+    var c = capFor(u);
+    var parts = [];
+    parts.push(c.tokensLimit > 0 ? num(c.tokensUsed) + ' / ' + num(c.tokensLimit) + ' توكن' : num(c.tokensUsed) + ' توكن (بلا حد)');
+    parts.push(c.costLimit > 0 ? money(c.costUsed) + ' / ' + money(c.costLimit) : money(c.costUsed) + ' (بلا حد)');
+    return parts.join(' · ');
+  }
+
+  function renderCapDefaults() {
+    var d = state.usageCapDefaults || { tokensPerDay: 0, costPerDayUsd: 0 };
+    $('cap-defaults').innerHTML =
+      '<form class="limit-form cap-defaults-form" id="cap-defaults-form">' +
+      '<div class="row" style="padding:14px 16px 0"><strong>الافتراضي لكل الحسابات</strong>' +
+      '<span class="spacer"></span><span class="muted" style="font-size:12px">' +
+      (d.updatedAt ? 'آخر تعديل ' + when(d.updatedAt) : 'الافتراضي المدمج') +
+      '</span></div>' +
+      '<label class="field">توكنز/يوم<input type="number" min="0" name="tokens" value="' +
+      (Number(d.tokensPerDay) || 0) +
+      '" /><span class="hint">0 = بدون حد</span></label>' +
+      '<label class="field">دولار/يوم<input type="number" min="0" step="0.01" name="cost" value="' +
+      (Number(d.costPerDayUsd) || 0) +
+      '" /><span class="hint">0 = بدون حد</span></label>' +
+      '<div class="actions"><button class="btn primary" type="submit">حفظ الافتراضي</button></div>' +
+      '<div class="muted" style="padding:0 16px 12px;font-size:12px">الحساب اللي مالهوش حد خاص بيمشي على الرقم ده. حساب المالك مش متأثر إلا لو حددت له حد بنفسه.</div>' +
+      '</form>';
+  }
+
   function renderUsers() {
+    renderCapDefaults();
     var query = state.userSearch.trim().toLowerCase();
     var users = state.users.filter(function (u) {
       if (!query) return true;
@@ -319,6 +359,26 @@
       .map(function (u) {
         var role = u.isOwner ? '<span class="badge ok">المالك</span>' : '<span class="badge">مستخدم</span>';
         var terminal = u.limits && u.limits.terminalAllowed === false ? '<span class="badge off">مقفولة</span>' : '<span class="badge">مفتوحة</span>';
+        var limits = u.limits || {};
+        var capped = u.capped ? '<span class="badge off">واقف عند الحد</span>' : '';
+        var capCell =
+          '<td style="min-width:230px"><form class="cap-form" data-user="' +
+          esc(u.id) +
+          '" data-email="' +
+          esc(u.email) +
+          '">' +
+          '<div class="cap-inputs">' +
+          '<input type="number" min="0" name="tokens" placeholder="الافتراضي" value="' +
+          (limits.tokensPerDay === null || limits.tokensPerDay === undefined ? '' : limits.tokensPerDay) +
+          '" title="توكنز/يوم — فاضي = الافتراضي، 0 = بلا حد" />' +
+          '<input type="number" min="0" step="0.01" name="cost" placeholder="الافتراضي" value="' +
+          (limits.costPerDayUsd === null || limits.costPerDayUsd === undefined ? '' : limits.costPerDayUsd) +
+          '" title="دولار/يوم — فاضي = الافتراضي، 0 = بلا حد" />' +
+          '<button class="btn small" type="submit">حفظ</button>' +
+          '</div>' +
+          '<div class="muted" style="font-size:11.5px;margin-top:4px">' +
+          esc(capUsageText(u)) +
+          '</div></form></td>';
         return (
           '<tr>' +
           '<td class="wrap-anywhere"><div>' +
@@ -361,6 +421,7 @@
           '<td>' +
           terminal +
           '</td>' +
+          capCell +
           '<td style="white-space:nowrap"><button class="btn small" data-action="reset-password" data-id="' +
           esc(u.id) +
           '" data-email="' +
@@ -376,7 +437,7 @@
       })
       .join('');
     $('users-table').innerHTML =
-      '<table><thead><tr><th>المستخدم</th><th>الدور</th><th>أنشئ</th><th>آخر ظهور</th><th>دخول</th><th>محادثات</th><th>رسائل</th><th>توكنز</th><th>تكلفة</th><th>تخزين</th><th>طلبات اليوم</th><th>الطرفية</th><th></th></tr></thead><tbody>' +
+      '<table><thead><tr><th>المستخدم</th><th>الدور</th><th>أنشئ</th><th>آخر ظهور</th><th>دخول</th><th>محادثات</th><th>رسائل</th><th>توكنز</th><th>تكلفة</th><th>تخزين</th><th>طلبات اليوم</th><th>الطرفية</th><th>حد الاستخدام اليومي (توكنز / $)</th><th></th></tr></thead><tbody>' +
       rows +
       '</tbody></table>';
   }
@@ -812,6 +873,58 @@
   });
 
   document.addEventListener('submit', async function (event) {
+    // The deployment-wide default for the daily caps.
+    var defaultsForm = event.target.closest('form.cap-defaults-form');
+    if (defaultsForm) {
+      event.preventDefault();
+      var defaultsSubmit = defaultsForm.querySelector('button[type="submit"]');
+      defaultsSubmit.disabled = true;
+      try {
+        await api('/api/admin/usage-caps', {
+          method: 'PUT',
+          body: {
+            tokensPerDay: Number(defaultsForm.elements.tokens.value || 0),
+            costPerDayUsd: Number(defaultsForm.elements.cost.value || 0),
+          },
+        });
+        toast('الافتراضي اتحفظ.');
+        await loadTab('users');
+      } catch (err) {
+        toast(err.message || 'فشل الحفظ');
+      } finally {
+        defaultsSubmit.disabled = false;
+      }
+      return;
+    }
+
+    // One account's own daily caps: empty follows the default, 0 removes the cap.
+    var capForm = event.target.closest('form.cap-form');
+    if (capForm) {
+      event.preventDefault();
+      var capSubmit = capForm.querySelector('button[type="submit"]');
+      var capValue = function (input) {
+        var raw = String(input.value || '').trim();
+        return raw === '' ? null : Number(raw);
+      };
+      capSubmit.disabled = true;
+      try {
+        await api('/api/admin/limits/' + encodeURIComponent(capForm.getAttribute('data-user')), {
+          method: 'PUT',
+          body: {
+            tokensPerDay: capValue(capForm.elements.tokens),
+            costPerDayUsd: capValue(capForm.elements.cost),
+          },
+        });
+        toast('حد الاستخدام اتحفظ لـ ' + capForm.getAttribute('data-email') + '.');
+        await loadTab('users');
+      } catch (err) {
+        toast(err.message || 'فشل الحفظ');
+      } finally {
+        capSubmit.disabled = false;
+      }
+      return;
+    }
+
     var form = event.target.closest('form.limit-form');
     if (!form) return;
     event.preventDefault();

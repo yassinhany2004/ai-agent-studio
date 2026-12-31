@@ -250,6 +250,16 @@ export class DeviceService {
     return rows.length === 1 ? rows[0].id : null;
   }
 
+  /** Does this live pairing code belong to that account? */
+  async codeBelongsTo(code: string, ownerId: string): Promise<boolean> {
+    const value = String(code || '').trim();
+    if (!value || !ownerId) return false;
+    const row = (await this.db.sql
+      .prepare('SELECT owner_id FROM devices WHERE pairing_code = ? AND revoked_at IS NULL AND code_expires_at > ?')
+      .get(value, Date.now())) as { owner_id: string } | undefined;
+    return !!row && row.owner_id === ownerId;
+  }
+
   async list(ownerId: string): Promise<DevicePublic[]> {
     const rows = (await this.db.sql
       // Phone rows have no token of their own: they are reached through the

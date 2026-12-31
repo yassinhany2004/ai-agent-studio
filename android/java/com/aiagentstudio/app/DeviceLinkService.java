@@ -142,8 +142,13 @@ public class DeviceLinkService extends Service {
     public static String pairBlocking(Context context, String code, String name) {
         HttpURLConnection connection = null;
         try {
-            String clean = code == null ? "" : code.replaceAll("\\D", "");
-            if (clean.length() != 6) return "The code is the six digits shown on the site.";
+            // The site now issues six digits. The eight-character form is still
+            // accepted so a code already on screen keeps working and the two
+            // sides cannot drift apart again.
+            String clean = code == null ? "" : code.toUpperCase().replaceAll("[\\s-]+", "");
+            boolean sixDigits = clean.matches("\\d{6}");
+            boolean eightChars = clean.matches("[A-Z0-9]{8}");
+            if (!sixDigits && !eightChars) return "Enter the code shown on the site: six digits (or the eight-character code).";
             JSONObject body = new JSONObject();
             body.put("code", clean);
             body.put("name", name == null || name.isEmpty() ? "My phone" : name);

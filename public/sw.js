@@ -1,11 +1,11 @@
 /* AI Agent Studio — minimal app-shell service worker.
  * Strategy:
  *  - Never touch /api/* (the backend is local and stateful; SSE must stream directly).
- *  - Navigations: network-first, fall back to cached app shell when offline.
+ *  - Navigations: network-first, and a page of ours only when the request fails.
  *  - Hashed static assets under /assets/: cache-first.
  *  - Other same-origin GET static files: stale-while-revalidate.
  */
-const VERSION = 'aias-v7';
+const VERSION = 'aias-v8';
 // Everything is resolved against the registration scope so the app works from a
 // sub-path (GitHub Pages project sites) as well as from the domain root.
 const APP_SHELL = new URL('./', self.registration.scope).href;
@@ -52,34 +52,30 @@ self.addEventListener('fetch', (event) => {
   // The paired companion (/p/...) has its own worker and its own cache rules; never cache its live answers here.
   if (url.pathname === '/p' || url.pathname.startsWith('/p/')) return;
 
+  if (url.pathname === '/sw.js') return; // never let a cached worker answer for the worker
+
   if (req.mode === 'navigate') {
-    // Never a cached shell (its bundle hashes die with each deploy). Instead: the
-    // real page if the server answers within a moment, and the waking page if it
-    // does not - a slept instance can take half a minute, and a blank screen for
-    // half a minute reads as a broken site.
+    // A slow answer is not a failure. While the request is in flight the browser is
+    // already showing its own progress, and drawing our own screen over a request
+    // that is still going to succeed is what made an ordinary mobile open look like
+    // a dead site. Only a request that actually fails gets a page of ours, and that
+    // page polls until the origin answers again and then moves on by itself.
     event.respondWith(
       (async () => {
-        const network = fetch(req).then((res) => {
-          if (res.ok) {
+        try {
+          const res = await fetch(req);
+          if (res && res.ok) {
             const copy = res.clone();
             caches.open(SHELL_CACHE).then((c) => c.put(APP_SHELL, copy)).catch(() => undefined);
           }
           return res;
-        });
-        // 1.5s was too tight: on a phone an ordinary load can take longer than
-        // that, and the waking page then tells the user the server is asleep when
-        // it is not. Only a genuinely slow answer (a real cold start, a dead
-        // connection) should reach that page.
-        const slow = new Promise((resolve) => setTimeout(() => resolve(null), 5000));
-        const first = await Promise.race([network.catch(() => null), slow]);
-        if (first) return first;
-        // Keep the real request going so its response lands in the cache, and
-        // show the waking page in the meantime.
-        network.catch(() => undefined);
-        const waking = await caches.match(WAKING_URL);
-        if (waking) return waking;
-        const offline = await caches.match(OFFLINE_URL);
-        return offline || new Response('Waking', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+        } catch (err) {
+          const waking = await caches.match(WAKING_URL);
+          if (waking) return waking;
+          const offline = await caches.match(OFFLINE_URL);
+          if (offline) return offline;
+          return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+        }
       })(),
     );
     return;

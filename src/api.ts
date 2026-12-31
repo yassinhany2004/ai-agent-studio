@@ -275,6 +275,11 @@ export const api = {
   // ---- Paired local devices ----------------------------------------------
   listDevices: () => request<{ devices: DevicePublic[] }>('/api/devices'),
   createDevicePairingCode: () => request<{ code: string; expiresAt: number }>('/api/devices/pairing-code', { method: 'POST' }),
+  linkDeviceSelf: (input: { key?: string; name?: string; platform?: string; kind?: 'computer' | 'phone' }) =>
+    request<{ deviceId: string; key: string; token: string | null; name: string; created: boolean }>('/api/devices/self', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   revokeDevice: (id: string) => request<{ ok: boolean }>(`/api/devices/${enc(id)}`, { method: 'DELETE' }),
   setDeviceInput: (id: string, inputEnabled: boolean) =>
     request<{ ok: boolean; inputEnabled: boolean }>(`/api/devices/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ inputEnabled }) }),

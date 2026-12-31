@@ -375,6 +375,10 @@ const en = {
   'chat.deviceOffline': 'not connected',
   'chat.noDevices': 'No paired devices. Add one in Settings → Devices.',
   'chat.deviceSet': 'Tools now run on {name}',
+  'chat.linkThisDevice': 'Link this device',
+  'chat.linkingDevice': 'Linking…',
+  'chat.linkThisDeviceHint': 'Run this conversation’s tools on the device you are using',
+  'chat.deviceLinked': 'Linked this device: {name}',
   'chat.personaMenu': 'Switch persona (keeps history)',
   'chat.personaHintEmpty': 'Skills: all enabled',
 
@@ -1487,6 +1491,10 @@ const ar: Record<I18nKey, string> = {
   'chat.deviceOffline': 'مش متصل',
   'chat.noDevices': 'مفيش أجهزة مربوطة. ضيف جهاز من الإعدادات ← الأجهزة.',
   'chat.deviceSet': 'الأدوات بقت تشتغل على {name}',
+  'chat.linkThisDevice': 'اربط الجهاز ده',
+  'chat.linkingDevice': 'بيربط...',
+  'chat.linkThisDeviceHint': 'خلي أدوات المحادثة دي تشتغل على الجهاز اللي انت شغّال عليه',
+  'chat.deviceLinked': 'تم ربط الجهاز ده: {name}',
   'chat.personaMenu': 'تبديل الشخصية (مع حفظ السجل)',
   'chat.personaHintEmpty': 'المهارات: كل المفعّلة',
 

@@ -46,6 +46,16 @@ describe('leaked tool calls', () => {
     expect(out.text).not.toContain(BAR);
     expect(out.text).not.toContain('tool');
   });
+
+  it('parses the spaced ASCII form: < | DSML | calls>', () => {
+    const raw = '< | DSML | calls> < | DSML | invoke name="run_command"> < | DSML | parameter name="command" string="true">cd lab && sed -n 90,220p out.txt</ | DSML | parameter> </ | DSML | invoke> </ | DSML | calls>';
+    const out = extractLeakedToolCalls(`قبل\n${raw}\nبعد`);
+    expect(out.calls).toHaveLength(1);
+    expect(out.calls[0].name).toBe('run_command');
+    expect(JSON.parse(out.calls[0].arguments)).toEqual({ command: 'cd lab && sed -n 90,220p out.txt' });
+    expect(out.text).not.toContain('DSML');
+    expect(out.text.trim()).toBe('قبل\n\nبعد'.trim());
+  });
 });
 
 describe('streaming guard', () => {

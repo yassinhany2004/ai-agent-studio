@@ -9,7 +9,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentTool, ToolRuntime } from './types';
+import { toolImage, type AgentTool, type ToolRuntime } from './types';
+import { createDevicePilotTool } from './devicePilotTool';
 
 export interface DeviceControlDeps {
   run(
@@ -42,7 +43,7 @@ export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
   const screenshot: AgentTool = {
     name: 'device_screenshot',
     description:
-      'Take a screenshot of the paired computer’s whole screen and return a link to the PNG. Read-only, and the only way to see what is actually on that machine. Use it before device_mouse or device_keys so you aim at what is really there.',
+      'Take a screenshot of the paired computer’s whole screen and return it as a picture you can see, plus a link to the PNG. Read-only, and the only way to see what is actually on that machine. Use it before device_mouse or device_keys so you aim at what is really there; coordinates are in real screen pixels, the same pixels the picture is captured in.',
     parameters: { type: 'object', properties: {} },
     kind: 'read',
     modes: ['plan', 'build'],
@@ -60,6 +61,8 @@ export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
       return {
         output: `${result.output}\n![device screen](${url})\nOpen it at ${url}`,
         data: { url, bytes: bytes.length },
+        // The picture itself, so the next turn is aimed rather than guessed.
+        image: toolImage(bytes, 'image/png', 'screenshot of the paired computer screen', url),
       };
     },
   };
@@ -164,5 +167,12 @@ export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
     },
   };
 
-  return [screenshot, windows, mouse, keys];
+  // Bound, not destructured: these are methods on the device service, and a
+  // bare reference would lose the receiver they read their database from.
+  const pilot = createDevicePilotTool({
+    run: (id, kind, payload, opts) => deps.run(id, kind, payload, opts),
+    inputEnabled: (id) => deps.inputEnabled(id),
+  });
+
+  return [screenshot, windows, mouse, keys, pilot];
 }

@@ -5,7 +5,7 @@
  *  - Hashed static assets under /assets/: cache-first.
  *  - Other same-origin GET static files: stale-while-revalidate.
  */
-const VERSION = 'aias-v10';
+const VERSION = 'aias-v11';
 // Everything is resolved against the registration scope so the app works from a
 // sub-path (GitHub Pages project sites) as well as from the domain root.
 const APP_SHELL = new URL('./', self.registration.scope).href;
@@ -13,7 +13,11 @@ const API_PREFIX = new URL('api/', self.registration.scope).pathname;
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const OFFLINE_URL = new URL('offline.html', APP_SHELL).href;
-const SHELL_URLS = [APP_SHELL, OFFLINE_URL, new URL('manifest.webmanifest', APP_SHELL).href, new URL('icons/favicon.svg', APP_SHELL).href, new URL('icons/icon-192.png', APP_SHELL).href, new URL('icons/icon-512.png', APP_SHELL).href];
+// The root is NOT in this list. `/` answers differently depending on who is
+// asking (the landing page for a visitor, the app for a signed-in browser), so
+// caching it would hand one of them the other's page. Only the offline page
+// and the icons are safe to keep: they are the same for everybody.
+const SHELL_URLS = [OFFLINE_URL, new URL('manifest.webmanifest', APP_SHELL).href, new URL('icons/favicon.svg', APP_SHELL).href, new URL('icons/icon-192.png', APP_SHELL).href, new URL('icons/icon-512.png', APP_SHELL).href];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -82,12 +86,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         try {
-          const res = await fetch(req);
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((c) => c.put(APP_SHELL, copy)).catch(() => undefined);
-          }
-          return res;
+          // Never stored: a navigation answer depends on the session that asked
+          // for it, so a copy here is one account's page served to the next.
+          return await fetch(req);
         } catch (err) {
           const offline = await caches.match(OFFLINE_URL);
           if (offline) return offline;

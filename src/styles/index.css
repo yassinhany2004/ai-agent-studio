@@ -2611,6 +2611,24 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* What a tool saw, in the card: a screenshot is only useful if the user can
+   see the same frame the agent aimed at. */
+.tool-shot {
+  display: block;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--code-border);
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.tool-shot img {
+  display: block;
+  width: 100%;
+  max-height: 340px;
+  object-fit: contain;
+  object-position: top left;
+}
+
 .tool-output.is-error {
   color: var(--danger);
   border-color: rgba(251, 113, 133, 0.3);
@@ -3692,4 +3710,23 @@ code {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* One-file Windows connect: the button and the sentence that explains it sit
+   together, because the sentence is the whole instruction. */
+.device-windows-download {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+
+.device-windows-download a {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.device-pairing-note {
+  opacity: 0.8;
 }

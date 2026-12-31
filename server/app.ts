@@ -3588,8 +3588,19 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     // The front door. A signed-out visitor gets the public landing page, a
     // signed-in one gets the app itself at / exactly as before, and /app always
     // serves the shell so the sign-in and registration form stay one tap away.
-    app.get('/', (req, res, next) => {
-      const signedIn = !!(req.auth && req.auth.userId);
+    app.get('/', ah(async (req, res, next) => {
+      // The account wall covers /api only, so req.auth is empty here even for a
+      // signed-in browser. This route asks the auth service itself, or every
+      // owner who opens the domain root would be shown the marketing page.
+      let signedIn = !!(req.auth && req.auth.userId);
+      if (!signedIn) {
+        try {
+          const who = await auth.resolve(req);
+          signedIn = who.via === 'account' || who.via === 'access_code';
+        } catch {
+          signedIn = false;
+        }
+      }
       if (signedIn) {
         const indexFile = path.join(config.distDir, 'index.html');
         if (!fs.existsSync(indexFile)) return next();
@@ -3613,7 +3624,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         return;
       }
       res.type('html').send(html);
-    });
+    }));
     app.get('/app', (_req, res, next) => {
       const indexFile = path.join(config.distDir, 'index.html');
       if (!fs.existsSync(indexFile)) return next();

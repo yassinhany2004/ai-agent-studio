@@ -173,6 +173,17 @@ export const SQLITE_SCHEMA = `
     PRIMARY KEY (user_id, day)
   );
 
+  -- Replies spent on the studio's own free provider (the key the server holds)
+  -- per account per UTC day. Separate from free_tier_usage so the two free
+  -- paths never eat each other's allowance, and kept in the database so a
+  -- restart cannot hand out a second day.
+  CREATE TABLE IF NOT EXISTS studio_free_usage (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day)
+  );
+
   CREATE TABLE IF NOT EXISTS user_settings (
     user_id TEXT NOT NULL,
     key TEXT NOT NULL,
@@ -349,6 +360,17 @@ export const POSTGRES_SCHEMA = `
   );
 
   CREATE TABLE IF NOT EXISTS free_tier_usage (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day)
+  );
+
+  -- Replies spent on the studio's own free provider (the key the server holds)
+  -- per account per UTC day. Separate from free_tier_usage so the two free
+  -- paths never eat each other's allowance, and kept in the database so a
+  -- restart cannot hand out a second day.
+  CREATE TABLE IF NOT EXISTS studio_free_usage (
     user_id TEXT NOT NULL,
     day TEXT NOT NULL,
     used INTEGER NOT NULL DEFAULT 0,

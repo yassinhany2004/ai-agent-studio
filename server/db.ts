@@ -408,6 +408,36 @@ export class StudioDB {
     return (await this.getProviderRow(id))!;
   }
 
+  /**
+   * Creates or refreshes the studio's own shared provider row.
+   *
+   * The id is fixed by the caller (see studioFree.ts) so a model a chat already
+   * points at keeps resolving across restarts. The row never carries key
+   * material: the key is read from the environment at call time.
+   */
+  async ensureSharedProviderRow(input: {
+    id: string;
+    name: string;
+    baseUrl: string;
+    protocol: Protocol;
+  }): Promise<ProviderRow> {
+    const now = Date.now();
+    const existing = await this.getProviderRow(input.id);
+    if (!existing) {
+      await this.sql
+        .prepare(
+          `INSERT INTO providers (id, owner_id, shared, name, base_url, protocol, api_key_enc, key_hint, created_at, updated_at)
+           VALUES (?, NULL, 1, ?, ?, ?, '', '', ?, ?)`,
+        )
+        .run(input.id, input.name, input.baseUrl, input.protocol, now, now);
+      return (await this.getProviderRow(input.id))!;
+    }
+    await this.sql
+      .prepare('UPDATE providers SET shared = 1, name = ?, base_url = ?, protocol = ?, api_key_enc = ?, key_hint = ?, updated_at = ? WHERE id = ?')
+      .run(input.name, input.baseUrl, input.protocol, '', '', now, input.id);
+    return (await this.getProviderRow(input.id))!;
+  }
+
   async updateProviderRow(
     id: string,
     patch: { name?: string; baseUrl?: string; protocol?: Protocol; apiKeyEnc?: string; keyHint?: string },
@@ -1528,6 +1558,35 @@ export class StudioDB {
   async getFreeTierDayTotal(day: string): Promise<number> {
     const row = (await this.sql
       .prepare('SELECT COALESCE(SUM(used), 0) AS total FROM free_tier_usage WHERE day = ?')
+      .get(day)) as { total?: number } | null;
+    return Number(row?.total || 0);
+  }
+
+  // ---- Studio free provider daily counters --------------------------------
+  // One row per account per UTC day, for the provider the server holds the key
+  // for. `local` stands for a single-user install with no account on the
+  // session.
+
+  async getStudioFreeUsed(userId: string, day: string): Promise<number> {
+    const row = (await this.sql
+      .prepare('SELECT used FROM studio_free_usage WHERE user_id = ? AND day = ?')
+      .get(userId, day)) as { used?: number } | null;
+    return Number(row?.used || 0);
+  }
+
+  async addStudioFreeReply(userId: string, day: string): Promise<void> {
+    await this.sql
+      .prepare(
+        `INSERT INTO studio_free_usage (user_id, day, used) VALUES (?, ?, 1)
+         ON CONFLICT(user_id, day) DO UPDATE SET used = studio_free_usage.used + 1`,
+      )
+      .run(userId, day);
+  }
+
+  /** Replies the whole server has spent on the studio free provider today. */
+  async getStudioFreeDayTotal(day: string): Promise<number> {
+    const row = (await this.sql
+      .prepare('SELECT COALESCE(SUM(used), 0) AS total FROM studio_free_usage WHERE day = ?')
       .get(day)) as { total?: number } | null;
     return Number(row?.total || 0);
   }

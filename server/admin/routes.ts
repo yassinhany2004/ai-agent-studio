@@ -10,6 +10,13 @@ import type { AgentRunner } from '../agent/runner';
 import type { BackupService } from '../backup/service';
 import { UsageCapService } from '../usage/caps';
 import type { ProviderService } from '../providers/service';
+import type { FreeProviderConfig } from '../config';
+import {
+  STUDIO_FREE_ENABLED_SETTING,
+  studioFreeDay,
+  studioFreeLimits,
+  studioFreeStatus,
+} from '../studioFree';
 
 /**
  * Admin routes.
@@ -35,6 +42,8 @@ export interface AdminDeps {
   caps?: UsageCapService;
   /** Installs a provider on an account from the panel. */
   providers?: ProviderService;
+  /** The studio's own zero-key option; its key stays in the environment. */
+  freeProvider?: FreeProviderConfig;
 }
 
 interface AdminRequest extends Request {
@@ -374,6 +383,47 @@ export function mountAdminRoutes(app: Express, deps: AdminDeps): void {
     const mode = req.body?.mode === 'closed' ? 'closed' : 'open';
     await db.setSetting('registration_mode', mode);
     res.json({ mode });
+  });
+
+  // ---- Studio free provider: the server's own key, offered with no key ------
+  //
+  // The switch lives in the database, like registration, and is off until the
+  // owner turns it on. The key lives in the environment: this surface reports
+  // whether one is configured, never the key itself.
+  router.get('/free-provider', gate, async (_req: AdminRequest, res: Response) => {
+    const status = await studioFreeStatus(db, { freeProvider: deps.freeProvider });
+    const limits = studioFreeLimits({ freeProvider: deps.freeProvider });
+    const day = studioFreeDay();
+    res.json({
+      configured: status.configured,
+      enabled: status.enabled,
+      available: status.available,
+      name: deps.freeProvider?.name || '',
+      models: deps.freeProvider?.models || [],
+      perAccountDaily: limits.perAccountDaily,
+      serverDaily: limits.serverDaily,
+      usedToday: await db.getStudioFreeDayTotal(day),
+      day,
+    });
+  });
+
+  router.put('/free-provider', gate, async (req: AdminRequest, res: Response) => {
+    const raw = req.body?.enabled;
+    const enabled = raw === true || raw === 1 || raw === '1' || raw === 'true';
+    const status = await studioFreeStatus(db, { freeProvider: deps.freeProvider });
+    if (enabled && !status.configured) {
+      res.status(400).json({
+        error: {
+          code: 'FREE_PROVIDER_NO_KEY',
+          message: 'No free provider key is configured on this server. Set the environment key first.',
+          messageAr: 'مفيش مفتاح مزوّد مجاني متظبط على السيرفر. ظبط متغير البيئة الأول.',
+        },
+      });
+      return;
+    }
+    await db.setSetting(STUDIO_FREE_ENABLED_SETTING, enabled ? '1' : '0');
+    const next = await studioFreeStatus(db, { freeProvider: deps.freeProvider });
+    res.json({ configured: next.configured, enabled: next.enabled, available: next.available });
   });
 
   router.get('/usage-caps', gate, async (_req: AdminRequest, res: Response) => {

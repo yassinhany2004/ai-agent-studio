@@ -23,7 +23,7 @@ import { ScreenHub } from './screen/hub';
 import { PairService } from './pair/service';
 import { mountPairRoutes } from './pair/routes';
 import { BackupService } from './backup/service';
-import { mountVoiceRoutes, type VoiceOptions } from './voice';
+import { mountVoiceRoutes, transcribePcm, type VoiceOptions } from './voice';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -665,6 +665,127 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     const phone = await devices.registerPhone({ parentId: device.id, ownerId: device.ownerId, name: String(body.name || '').slice(0, 80), serial });
     res.json({ device: phone });
   }));
+
+  // A stop that needs no browser window: the worker's Esc-Esc and its tray item
+  // both land here. It goes through the same panic path as the studio's own
+  // button, so input stops on the device whichever side asked for it.
+  app.post('/api/device/panic', ah(async (req, res) => {
+    const device = await requireDevice(req);
+    const reason = String((req.body || {}).reason || 'stopped from the device').slice(0, 200);
+    const ok = await devices.panic(device.ownerId, device.id, reason);
+    // Same as the studio's own stop button: the run driving this machine ends
+    // too, otherwise the next tool call turns input straight back on.
+    let stoppedRuns = 0;
+    for (const session of await db.listSessions(undefined, device.ownerId)) {
+      if (session.deviceId === device.id && runner.isRunning(session.id)) {
+        runner.stop(session.id);
+        stoppedRuns += 1;
+      }
+    }
+    res.json({ ok, stoppedRuns });
+  }));
+
+  // A spoken command from the machine itself: transcribe it, open a chat that
+  // targets this device, and start the run. The worker holds only a device
+  // token, so this is the one door it has to the agent - and the run is the same
+  // run a typed message starts, with the same tools and the same approvals.
+  app.post('/api/device/voice', ah(async (req, res) => {
+    const device = await requireDevice(req);
+    const body = req.body || {};
+    const raw = typeof body.audio === 'string' ? body.audio : '';
+    if (!raw) throw new HttpError(400, 'BAD_REQUEST', 'audio is required: base64 PCM16, 16 kHz, mono.', 'التسجيل الصوتي مطلوب.');
+    const pcm = Buffer.from(raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw, 'base64');
+    let text = '';
+    try {
+      const heard = await transcribePcm(pcm, typeof body.lang === 'string' ? body.lang : undefined, { dataDir: config.dataDir });
+      text = String(heard.text || '').trim();
+    } catch (err) {
+      throw new HttpError(400, 'TRANSCRIBE_FAILED', `Could not transcribe that recording: ${(err as Error).message}`, 'مقدرتش أسمع التسجيل ده.');
+    }
+    if (!text) {
+      res.json({ ok: true, text: '', started: false, reason: 'nothing was heard' });
+      return;
+    }
+    const ownerRow = device.ownerId ? await db.getUserById(device.ownerId) : null;
+    // The deployment owner sees every provider; everyone else only their own.
+    const ownerScope: string | null = !device.ownerId || ownerRow?.is_owner ? null : device.ownerId;
+    const cap = await caps.check(device.ownerId || null);
+    if (cap.capped) {
+      throw new HttpError(429, 'USAGE_CAP', usageCapMessage(cap, 'en'), usageCapMessage(cap, 'ar'), JSON.stringify(cap));
+    }
+    let preferredPersona = '';
+    try {
+      preferredPersona = (await db.getSetting(`default_persona_id:${String(ownerScope)}`)) || '';
+    } catch {
+      preferredPersona = '';
+    }
+    const persona = (preferredPersona ? await db.getPersona(preferredPersona) : null)
+      || (await db.getPersona('builtin-general-en'))
+      || (await db.listPersonas())[0]
+      || null;
+    const model = await resolveDefaultModelForPersona(persona, ownerScope);
+    if (!model) {
+      throw new HttpError(
+        400,
+        'NO_MODEL',
+        'No AI model is configured for this account, so a spoken command has nothing to run on. Add a provider in Settings → Providers.',
+        'مفيش موديل متظبط للحساب ده، فالأمر الصوتي ملوش حاجة يشتغل عليها. ضيف مزوّد من الإعدادات.',
+      );
+    }
+    const session = await db.createSession({
+      ownerId: device.ownerId,
+      title: text.slice(0, 80),
+      mode: 'build',
+      personaId: persona?.id || 'builtin-general-en',
+      providerId: model.providerId,
+      modelId: model.modelId,
+    });
+    // The run targets the machine that spoke, not whatever chat the browser has open.
+    await db.updateSessionRow(session.id, { deviceId: device.id });
+    const message = await db.addMessage({
+      sessionId: session.id,
+      role: 'user',
+      content: text,
+      tokensEst: estimateMessageTokens({ role: 'user', content: text }),
+      meta: { source: 'device-voice' },
+    });
+    await bus.emit(session.id, 'user_message', { messageId: message.id, content: text, model: { providerId: model.providerId, modelId: model.modelId } });
+    const { runId } = await runner.startRun(session.id, {});
+    res.status(202).json({ ok: true, text, sessionId: session.id, runId, started: true });
+  }));
+
+  // One file to download and double-click on Windows: it carries this server's
+  // address, gets its own copy of Node, fetches the worker and connects. The
+  // address is filled in per request, so the file a visitor downloads points at
+  // the deployment they downloaded it from.
+  app.get('/api/device/worker-windows.cmd', (req, res) => {
+    const file = path.join(process.cwd(), 'scripts', 'worker-windows.cmd');
+    if (!fs.existsSync(file)) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'The Windows launcher is missing from this build.' } });
+      return;
+    }
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const origin = host ? `${proto}://${host}` : '';
+    const body = fs.readFileSync(file, 'utf8').split('__AIAS_SERVER__').join(origin);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment; filename="aias-connect-windows.cmd"');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.send(body);
+  });
+
+  // The Windows presence helper, fetched by a worker that was itself downloaded
+  // rather than checked out, so the tray and the hotkey still work.
+  app.get('/api/device/presence.ps1', (_req, res) => {
+    const file = path.join(process.cwd(), 'scripts', 'device-presence.ps1');
+    if (!fs.existsSync(file)) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'The presence helper is missing from this build.' } });
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(file);
+  });
 
   // The worker script itself, so the start command is one line with no repo clone.
   app.get('/api/device/worker.mjs', (_req, res) => {

@@ -288,6 +288,13 @@ function readStoredModel(models: ModelPublic[]): { providerId: string; modelId: 
 // ---- Module-level SSE bookkeeping (not part of reactive state) -----------
 let es: EventSource | null = null;
 let esSessionId: string | null = null;
+// Streamed text arrives as many small deltas. They are collected here and
+// written to the store once per animation frame, so a fast stream paints
+// smoothly instead of triggering a React render for every token.
+let pendingDelta = '';
+let pendingDeltaRunId: string | null = null;
+let deltaFrame: number | null = null;
+
 let seenEventSeqs = new Set<number>();
 let sessionSwitchToken = 0;
 let toastSeq = 0;
@@ -1089,6 +1096,9 @@ export const useApp = create<AppState>()((set, get) => {
     },
 
     handleEvent: (ev) => {
+      // Streaming text is coalesced below; these hold it between frames.
+      // (Declared per store instance so two tabs never share a buffer.)
+
       const state = get();
       if (ev.sessionId !== state.activeSessionId) return;
       const evSessionId = ev.sessionId;
@@ -1096,13 +1106,32 @@ export const useApp = create<AppState>()((set, get) => {
       // Ephemeral streamed text (never persisted, never fabricated).
       if (ev.type === 'assistant_delta') {
         const runId = ev.data?.runId || null;
-        set((s) => {
-          const sameRun = !s.streamingRunId || s.streamingRunId === runId;
-          return {
-            streamingText: (sameRun ? s.streamingText : '') + String(ev.data?.delta || ''),
-            streamingRunId: runId,
+        // One state write per frame, not one per delta. A delta every few
+        // milliseconds used to mean a React render for each one; batching them
+        // into the next paint keeps the text smooth and the main thread free.
+        pendingDelta += String(ev.data?.delta || '');
+        if (pendingDeltaRunId === null) pendingDeltaRunId = runId;
+        if (!deltaFrame) {
+          const apply = () => {
+            deltaFrame = null;
+            const chunk = pendingDelta;
+            const run = pendingDeltaRunId;
+            pendingDelta = '';
+            pendingDeltaRunId = null;
+            if (!chunk) return;
+            set((s) => {
+              const sameRun = !s.streamingRunId || s.streamingRunId === run;
+              return {
+                streamingText: (sameRun ? s.streamingText : '') + chunk,
+                streamingRunId: run,
+              };
+            });
           };
-        });
+          deltaFrame =
+            typeof requestAnimationFrame === 'function'
+              ? requestAnimationFrame(apply)
+              : (setTimeout(apply, 16) as unknown as number);
+        }
         return;
       }
 

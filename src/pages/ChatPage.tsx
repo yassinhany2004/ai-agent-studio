@@ -181,6 +181,9 @@ function ToolCallCard({ call, result, liveTool, hasMessage }: ToolCallViewProps)
   const durationMs = (meta.durationMs as number | undefined) ?? liveTool?.durationMs;
   const argsText = useMemo(() => prettyArgs(call.arguments), [call.arguments]);
   const outputDisplay = output.length > 9000 ? `${output.slice(0, 9000)}\n…` : output;
+  // A tool that took a picture says where it is; the card shows the picture
+  // itself, so the user sees what the agent was aiming at without opening a link.
+  const shot = String((meta.imageUrl as string | undefined) || liveTool?.imageUrl || '');
 
   const statusNode =
     status === 'ok' ? (
@@ -231,6 +234,11 @@ function ToolCallCard({ call, result, liveTool, hasMessage }: ToolCallViewProps)
         <div className="tool-card-body">
           <div className="tool-section-label">{t('message.args')}</div>
           <pre className="tool-args">{argsText.length > 6000 ? `${argsText.slice(0, 6000)}\n…` : argsText}</pre>
+          {shot ? (
+            <a className="tool-shot" href={shot} target="_blank" rel="noreferrer">
+              <img src={shot} alt={liveTool?.title || call.name} loading="lazy" />
+            </a>
+          ) : null}
           {output ? (
             <>
               <div className="tool-section-label">{t('message.output')}</div>

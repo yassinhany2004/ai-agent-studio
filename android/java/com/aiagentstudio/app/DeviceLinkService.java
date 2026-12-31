@@ -153,7 +153,7 @@ public class DeviceLinkService extends Service {
             body.put("code", clean);
             body.put("name", name == null || name.isEmpty() ? "My phone" : name);
             body.put("platform", "android");
-            connection = open("POST", AppConfig.APP_ORIGIN + "api/device/pair", null);
+            connection = open("POST", origin() + "api/device/pair", null);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setDoOutput(true);
             OutputStream out = connection.getOutputStream();
@@ -175,7 +175,8 @@ public class DeviceLinkService extends Service {
             record("paired as " + id);
             return null;
         } catch (Exception e) {
-            return "Could not reach the server: " + e.getClass().getSimpleName();
+            String where = lastHostTried.isEmpty() ? "" : " (" + lastHostTried + ")";
+            return "Could not reach the server: " + e.getClass().getSimpleName() + where;
         } finally {
             if (connection != null) connection.disconnect();
         }
@@ -267,7 +268,7 @@ public class DeviceLinkService extends Service {
             HttpURLConnection connection = null;
             try {
                 setStatus(attempt == 0 ? "connected" : "connecting", deviceId, "");
-                connection = open("GET", AppConfig.APP_ORIGIN + "api/device/stream", token);
+                connection = open("GET", origin() + "api/device/stream", token);
                 connection.setRequestProperty("Accept", "text/event-stream");
                 connection.setReadTimeout(90_000);
                 int code = connection.getResponseCode();
@@ -296,6 +297,7 @@ public class DeviceLinkService extends Service {
                     else if (line.startsWith("data:")) data.append(line.substring(5).trim());
                 }
             } catch (Exception e) {
+                resetOrigin();
                 setStatus("connecting", deviceId, "");
                 updateNotification("بيعيد الاتصال…");
             } finally {
@@ -396,7 +398,7 @@ public class DeviceLinkService extends Service {
     private void postResult(String jobId, JSONObject result, String image) {
         HttpURLConnection connection = null;
         try {
-            connection = open("POST", AppConfig.APP_ORIGIN + "api/device/jobs/" + jobId + "/result", prefs(this).getString(TOKEN, ""));
+            connection = open("POST", origin() + "api/device/jobs/" + jobId + "/result", prefs(this).getString(TOKEN, ""));
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setDoOutput(true);
             JSONObject body = new JSONObject();
@@ -417,6 +419,47 @@ public class DeviceLinkService extends Service {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    /** The origin the last call went to, so a failure can name it. */
+    static volatile String lastHostTried = "";
+    /** Resolved once, then reused: the WebView and these calls share one build-time origin. */
+    private static String resolvedOrigin = null;
+
+    /**
+     * The one address every device call uses. The WebView and this service read
+     * the same build-time constant, so there is no second host to drift; the
+     * fallback only covers the case where the phone cannot resolve the first
+     * address at all. Resolution is done here, once, because HttpURLConnection
+     * throws UnknownHostException deep inside connect() and that used to reach
+     * the person as a bare class name with no address in it.
+     */
+    static String origin() {
+        if (resolvedOrigin != null) return resolvedOrigin;
+        String primary = AppConfig.APP_ORIGIN;
+        String fallback = AppConfig.FALLBACK_ORIGIN == null ? "" : AppConfig.FALLBACK_ORIGIN;
+        String[] list = (fallback.length() > 0 && !fallback.equals(primary))
+                ? new String[]{primary, fallback}
+                : new String[]{primary};
+        for (String candidate : list) {
+            lastHostTried = candidate;
+            try {
+                java.net.InetAddress.getByName(new URL(candidate).getHost());
+                resolvedOrigin = candidate;
+                record("using " + candidate);
+                return candidate;
+            } catch (Exception ignored) {
+                record("cannot resolve " + candidate);
+            }
+        }
+        // Nothing resolved: use the primary so the failure is the honest one.
+        resolvedOrigin = primary;
+        return primary;
+    }
+
+    /** Forget the resolved address, so the next attempt tries again from the top. */
+    static void resetOrigin() {
+        resolvedOrigin = null;
     }
 
     private static HttpURLConnection open(String method, String url, String token) throws Exception {

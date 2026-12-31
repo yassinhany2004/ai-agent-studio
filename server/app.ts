@@ -271,7 +271,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     },
   });
   const caps = new UsageCapService(db);
-  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules, caps });
+  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules, caps, devices });
   subAgents = new SubAgentOrchestrator({ db, bus, runner, config });
   // Scheduled wakes fire from here, not from a browser tab: the prompt is added
   // to the session as a message and a normal run starts, so the answer lands in
@@ -766,6 +766,20 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
 
   app.post('/api/devices/pairing-code', ah(async (req, res) => {
     res.json(await devices.createPairingCode(req.auth!.user!.id));
+  }));
+
+  // A client that links itself: no code, no picker. The account session is the
+  // authority, the key keeps one row per client across visits, and a revoked
+  // row is never revived.
+  app.post('/api/devices/self', ah(async (req, res) => {
+    const body = req.body || {};
+    const kind = body.kind === 'phone' ? 'phone' : 'computer';
+    res.json(await devices.ensureSelf(req.auth!.user!.id, {
+      key: typeof body.key === 'string' ? body.key : '',
+      name: typeof body.name === 'string' ? body.name : '',
+      platform: typeof body.platform === 'string' ? body.platform : '',
+      kind,
+    }));
   }));
 
   app.delete('/api/devices/:id', ah(async (req, res) => {
@@ -2465,6 +2479,18 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         tokenBudget,
         private: body.private === true,
       });
+      // A new chat on an account with a single device starts targeted at it, so
+      // the first tool call does not land on "no device" and ask for a tap. With
+      // more than one device the session stays unlinked on purpose.
+      try {
+        const sole = await devices.soleDevice(session.ownerId ?? '');
+        if (sole) {
+          await db.updateSessionRow(session.id, { deviceId: sole });
+          session.deviceId = sole;
+        }
+      } catch {
+        /* a device lookup must never block creating a chat */
+      }
       res.status(201).json(await decorateSession(session));
     }),
   );

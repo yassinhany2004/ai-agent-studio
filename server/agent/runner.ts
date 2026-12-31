@@ -1125,10 +1125,35 @@ export class AgentRunner {
         /* ignore */
       }
     };
-    const flush = async () => {
+    // Paint on a clock, not on a character count. The old rule flushed at 24
+    // characters, so a reply arrived as a burst of about two dozen characters
+    // and then a gap, which is what reads as stutter; a 60 ms window with a
+    // 160-character cap keeps the text flowing without ever holding it long
+    // enough to notice.
+    const FLUSH_MS = 60;
+    const FLUSH_CHARS = 160;
+    let timer: NodeJS.Timeout | null = null;
+    const stopTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const flush = () => {
+      stopTimer();
       if (!buffer) return;
-      emitDelta(buffer);
-      buffer = '';
+      // The guard still applies at flush time: a partial tag is held, never painted.
+      const split = splitStreamSafe(buffer);
+      if (split.safe) emitDelta(split.safe);
+      buffer = split.hold;
+    };
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        flush();
+      }, FLUSH_MS);
+      timer.unref?.();
     };
     try {
       for await (const chunk of stream) {
@@ -1137,14 +1162,8 @@ export class AgentRunner {
             text += chunk.text;
             if (streaming) {
               buffer += chunk.text;
-              // Never paint what might be the opening of a tool-call tag: hold
-              // the tail until the tag closes or turns out to be prose. Without
-              // this the live view shows markup that the final pass then deletes.
-              const split = splitStreamSafe(buffer);
-              if (split.safe && (split.safe.length >= 24 || split.safe.includes('\n'))) {
-                emitDelta(split.safe);
-                buffer = split.hold;
-              }
+              if (buffer.length >= FLUSH_CHARS || buffer.includes('\n')) flush();
+              else schedule();
             }
             break;
           }
@@ -1180,10 +1199,11 @@ export class AgentRunner {
       flush();
       throw err;
     }
-    // A held tail that still looks like an opening tag is dropped, not painted:
-    // the cleaned text below is what the message will actually say.
-    if (buffer && !/[<\uFF1C]/.test(buffer)) flush();
-    else buffer = '';
+    // Last flush, then a held tail that still looks like an opening tag is
+    // dropped rather than painted: the cleaned text below is what it will say.
+    flush();
+    if (buffer && !/[<\uFF1C]/.test(buffer)) emitDelta(buffer);
+    buffer = '';
     const toolCalls: ToolCall[] = [...calls.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([, c], i) => ({

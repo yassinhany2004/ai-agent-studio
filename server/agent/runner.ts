@@ -170,7 +170,7 @@ function trimForFreeTier(
   return { system: sys, messages: kept, trimmed: true, dropped };
 }
 
-const MAX_TOOL_ROUNDS = 12;
+const MAX_TOOL_ROUNDS = 20;
 const MAX_TOOL_OUTPUT_MODEL_CHARS = 7000;
 const MAX_TOOL_OUTPUT_LIVE_CHARS = 12_000;
 
@@ -968,15 +968,18 @@ export class AgentRunner {
 
         // ---- Tool calls cannot run in this round (chat / no tool calling / max rounds) ----
         if (!allowToolsThisRound || modeTools.length === 0) {
+          const hitRoundLimit = round >= MAX_TOOL_ROUNDS;
           for (const call of result.toolCalls) {
             await this.recordUnprocessedToolCall(
               run,
               call,
-              round >= MAX_TOOL_ROUNDS
-                ? 'Maximum tool rounds reached for this turn; this call was not executed.'
+              hitRoundLimit
+                ? `Maximum tool rounds reached (${MAX_TOOL_ROUNDS}) for this turn; this call was not executed.`
                 : 'Tools are not available in this mode or for this model; this call was not executed.',
+              hitRoundLimit ? { limited: 'max_rounds' } : undefined,
             );
           }
+          if (hitRoundLimit) await this.recordToolLimitNotice(run);
           status = 'done';
           break;
         }
@@ -1340,7 +1343,28 @@ export class AgentRunner {
     return row;
   }
 
-  private async recordUnprocessedToolCall(run: ActiveRun, tc: ToolCall, reason: string): Promise<void> {
+  private async recordToolLimitNotice(run: ActiveRun): Promise<void> {
+    const ar = `وصلت هذه الجولة إلى حد الأدوات (${MAX_TOOL_ROUNDS} جولة). كل ما تم إنجازه محفوظ. اكتب "أكمل" وسأتابع من حيث توقفت.`;
+    const en = `This turn reached its tool limit (${MAX_TOOL_ROUNDS} tool rounds). Everything done so far is saved. Say "continue" and I will pick up where I stopped.`;
+    const lang = String(run.options?.language || '').toLowerCase().startsWith('en') ? en : ar;
+    try {
+      await this.deps.db.addMessage({
+        sessionId: run.sessionId,
+        role: 'assistant',
+        content: lang,
+        meta: { limited: 'max_rounds' },
+      });
+    } catch {
+      /* the chat may be gone; the tool card still explains itself */
+    }
+    try {
+      this.deps.bus.emit(run.sessionId, 'assistant_delta', { runId: run.runId, delta: `\n\n${lang}` }, { ephemeral: true });
+    } catch {
+      /* best effort */
+    }
+  }
+
+  private async recordUnprocessedToolCall(run: ActiveRun, tc: ToolCall, reason: string, extra?: Record<string, any>): Promise<void> {
     const call: ToolCall = { ...tc, id: tc.id || `call_${crypto.randomUUID().slice(0, 8)}` };
     let args: Record<string, any> = {};
     try {
@@ -1364,7 +1388,7 @@ export class AgentRunner {
     } catch {
       /* ignore */
     }
-    await this.recordToolResult(run, call, `Error: ${reason}`, { isError: true, cancelled: true, durationMs: 0 });
+    await this.recordToolResult(run, call, `Error: ${reason}`, { isError: true, cancelled: true, durationMs: 0, ...(extra || {}) });
   }
 
   private async executeToolCall(

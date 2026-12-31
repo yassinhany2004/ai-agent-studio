@@ -4,6 +4,7 @@ import { useApp } from '../store';
 import { AgentScreen } from '../components/AgentScreen';
 import { AgentChat } from '../components/AgentChat';
 import { AgentTerminal } from '../components/AgentTerminal';
+import { formatRelative } from '../lib/format';
 
 /**
  * Agents.
@@ -80,7 +81,31 @@ export function AgentsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setAgents(await jget<AgentRow[]>('/api/agents'));
+      const rows = await jget<AgentRow[]>('/api/agents');
+      setAgents(rows);
+      // The roster card carries each agent's state, so its runs and memory are
+      // fetched up front rather than only when a card is opened.
+      const pairs = await Promise.all(
+        rows.map(async (a) => {
+          try {
+            const [mem, rn] = await Promise.all([
+              jget<MemoryRow[]>(`/api/agents/${a.id}/memory`),
+              jget<RunRow[]>(`/api/agents/${a.id}/runs`),
+            ]);
+            return [a.id, mem, rn] as const;
+          } catch {
+            return [a.id, null, null] as const;
+          }
+        }),
+      );
+      const memMap: Record<string, MemoryRow[]> = {};
+      const runMap: Record<string, RunRow[]> = {};
+      for (const [id, mem, rn] of pairs) {
+        if (mem) memMap[id] = mem;
+        if (rn) runMap[id] = rn;
+      }
+      setMemory(memMap);
+      setRuns(runMap);
     } catch (e) {
       pushToast('error', (e as Error).message);
     } finally {
@@ -172,12 +197,19 @@ export function AgentsPage() {
     }
   };
 
+  const summaryOf = (id: string) => {
+    const list = runs[id] || [];
+    const live = list.some((r) => r.status === 'running');
+    const last = list.slice().sort((x, y) => (y.startedAt || 0) - (x.startedAt || 0))[0];
+    return { live, last, memCount: (memory[id] || []).length };
+  };
+
   const runningCount = Object.values(runs).flat().filter((r) => r.status === 'running').length;
 
   return (
     <div style={{ maxWidth: 1240, margin: '0 auto', padding: '10px 14px 60px' }}>
       <div style={{ ...row, justifyContent: 'space-between', marginBottom: 6 }}>
-        <h1 style={{ fontSize: 24, fontWeight: 600, margin: 0 }}>{L('Agents', 'الوكلاء')}</h1>
+        <h1 style={{ fontSize: 24, fontWeight: 600, margin: 0 }}>Skydive</h1>
         <button className="btn btn-outline btn-sm" onClick={() => void load()}>
           <RefreshCw size={14} className={loading ? 'spin' : undefined} />
           {L('Refresh', 'تحديث')}
@@ -185,8 +217,8 @@ export function AgentsPage() {
       </div>
       <p className="hint" style={{ marginTop: 0, marginBottom: 16 }}>
         {L(
-          'Each agent has its own workspace, harness and memory. Runs and steps are kept per agent.',
-          'كل وكيل له مساحة عمل وأداة تشغيل وذاكرة خاصة. تُحفظ التشغيلات والخطوات لكل وكيل على حدة.',
+          'Agents · each agent has its own workspace, harness and memory. Runs and steps are kept per agent.',
+          'الوكلاء · كل وكيل له مساحة عمل وأداة تشغيل وذاكرة خاصة. تُحفظ التشغيلات والخطوات لكل وكيل على حدة.',
         )}
       </p>
 
@@ -233,7 +265,9 @@ export function AgentsPage() {
       )}
 
       <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))' }}>
-        {agents.map((a) => (
+        {agents.map((a) => {
+          const s = summaryOf(a.id);
+          return (
           <div key={a.id} style={open === a.id ? { ...card, gridColumn: '1 / -1' } : card}>
             <div style={row}>
               <span
@@ -276,6 +310,25 @@ export function AgentsPage() {
                   )}
                 </div>
                 <div style={{ fontSize: 11, ...dim, marginTop: 3, wordBreak: 'break-all' }}>{a.id}</div>
+                <div style={{ ...row, marginTop: 6, gap: 6 }}>
+                  <span
+                    style={{
+                      ...chip,
+                      color: s.live ? 'var(--accent)' : undefined,
+                      borderColor: s.live ? 'var(--accent)' : undefined,
+                    }}
+                  >
+                    {s.live ? L('running', 'قيد التشغيل') : L('idle', 'جاهز')}
+                  </span>
+                  <span style={chip}>
+                    {s.last
+                      ? `${L('last run', 'آخر تشغيل')} ${formatRelative(s.last.startedAt, lang)}`
+                      : L('no runs yet', 'لا توجد تشغيلات بعد')}
+                  </span>
+                  <span style={chip}>
+                    {s.memCount} {L('in memory', 'في الذاكرة')}
+                  </span>
+                </div>
               </div>
               <select
                 className="input"
@@ -366,7 +419,8 @@ export function AgentsPage() {
             {open === a.id && <AgentChat agentId={a.id} agentName={a.name} />}
             {open === a.id && <AgentTerminal agentId={a.id} agentName={a.name} />}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

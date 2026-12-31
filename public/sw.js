@@ -5,7 +5,7 @@
  *  - Hashed static assets under /assets/: cache-first.
  *  - Other same-origin GET static files: stale-while-revalidate.
  */
-const VERSION = 'aias-v9';
+const VERSION = 'aias-v10';
 // Everything is resolved against the registration scope so the app works from a
 // sub-path (GitHub Pages project sites) as well as from the domain root.
 const APP_SHELL = new URL('./', self.registration.scope).href;
@@ -42,7 +42,27 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// activate() runs once, at the moment a new worker takes over. A profile that
+// already had the current worker active never runs it again, so caches from an
+// older version can sit there forever. Sweep them once per worker instance.
+let swept = false;
+const sweepOldCaches = () => {
+  if (swept) return;
+  swept = true;
+  caches
+    .keys()
+    .then((keys) =>
+      Promise.all(
+        keys
+          .filter((k) => !k.startsWith(VERSION) && !k.startsWith('aias-companion-'))
+          .map((k) => caches.delete(k)),
+      ),
+    )
+    .catch(() => undefined);
+};
+
 self.addEventListener('fetch', (event) => {
+  sweepOldCaches();
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
@@ -84,13 +104,20 @@ self.addEventListener('fetch', (event) => {
   const isScript = (res) => {
     if (!res || !res.ok) return false;
     const type = String(res.headers.get('content-type') || '').toLowerCase();
-    return type.includes('javascript') || type.includes('ecmascript');
+    if (!type.includes('javascript') && !type.includes('ecmascript')) return false;
+    // A real bundle or chunk is never a few bytes. A stub that claims to be
+    // javascript but carries no length (or a tiny one) is a poisoned entry.
+    const len = Number(res.headers.get('content-length') || 0);
+    return !len || len >= 1024;
   };
 
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       (async () => {
-        const cached = await caches.match(req);
+        // Only this version's asset cache may answer. caches.match() searches every
+        // cache in the origin, so an entry left by an older worker can shadow a
+        // hashed asset and hand the page a stub that never mounts.
+        const cached = await caches.open(ASSET_CACHE).then((c) => c.match(req));
         if (cached) {
           if (isScript(cached)) return cached;
           // A poisoned entry: drop it and go to the network, so a browser that

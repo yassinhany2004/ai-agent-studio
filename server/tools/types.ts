@@ -29,11 +29,43 @@ export interface ToolRuntime {
   browser?: unknown;
   /** Schedule store, present when the server runs a schedule ticker. */
   schedules?: unknown;
+  /**
+   * Asks the run's cheap utility model a yes/no question, optionally about a
+   * picture, so a multi-step tool can check its own work without spending a
+   * full planning turn. Null when the account has no utility model.
+   */
+  check?: (input: { question: string; imageDataUrl?: string; context?: string }) => Promise<{ yes: boolean; answer: string } | null>;
 }
 
 export interface ToolResult {
   output: string;
   data?: any;
+  /**
+   * What the tool saw, when seeing it is the point of the tool.
+   *
+   * A tool result is text to the model, so a screenshot that comes back only as
+   * a URL leaves the agent able to click but unable to aim. Setting this makes
+   * the runner put the picture itself in front of the model on the next turn.
+   */
+  image?: ToolResultImage;
+}
+
+/** A picture a tool took, carried to the model as an image part. */
+export interface ToolResultImage {
+  /** `data:image/png;base64,…`. This is what the model is shown. */
+  dataUrl: string;
+  /** One short line for the model, e.g. "screen after clicking Save". */
+  alt?: string;
+  /** Where the user can open it in the app, when the tool stored it on disk. */
+  url?: string;
+}
+
+/** Build a tool image from raw bytes, keeping the data URL small and predictable. */
+export function toolImage(bytes: Buffer | string, mime = 'image/png', alt?: string, url?: string): ToolResultImage {
+  const dataUrl = typeof bytes === 'string'
+    ? (bytes.startsWith('data:') ? bytes : `data:${mime};base64,${bytes}`)
+    : `data:${mime};base64,${bytes.toString('base64')}`;
+  return { dataUrl, alt, url };
 }
 
 export interface ToolPreview {

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { loadConfig, DEFAULT_TOKEN_BUDGET, type AppConfig } from './config';
 import { StudioDB, DEFAULT_PROJECT_ID, type ModelRow } from './db';
 import { Vault, maskSecret } from './crypto';
-import { describeStorage, isSealedText, logEvent, redactForLog, transportSecurity } from './privacy';
+import { cspWithInlineScripts, describeStorage, inlineScriptHashes, isSealedText, logEvent, redactForLog, transportSecurity } from './privacy';
 import { EventBus } from './events';
 import { ProviderService } from './providers/service';
 import { McpService } from './mcp/service';
@@ -915,16 +915,28 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.on('close', cleanup);
   }));
 
+  /**
+   * The origin the browser is actually on. A proxy (Render included) puts the
+   * real host in x-forwarded-host, and behind a chain that header is a list,
+   * so only the first value is used. Anything that is not a plain
+   * name[:port] is refused rather than pasted into a link.
+   */
+  function requestOrigin(req: Request): string {
+    const first = (value: unknown) => String(value || '').split(',')[0].trim();
+    const host = first(req.headers['x-forwarded-host']) || first(req.headers.host);
+    const proto = first(req.headers['x-forwarded-proto']) || req.protocol || 'https';
+    if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return '';
+    return `${proto === 'http' ? 'http' : 'https'}://${host}`;
+  }
+
   // A phone that may watch (and optionally drive) this chat for a few hours.
   app.post('/api/sessions/:id/pair', ah(async (req, res) => {
     const session = await getSessionOr404(req.params.id, req);
     const ownerId = req.auth?.userId || 'owner';
     const grant = pair.create(session.id, ownerId, !!req.body?.control);
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https');
     res.status(201).json({
       code: grant.code,
-      url: `${proto}://${host}/p/${grant.code}`,
+      url: `${requestOrigin(req)}/p/${grant.code}`,
       control: grant.control,
       expiresAt: grant.expiresAt,
     });
@@ -961,11 +973,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     const ownerId = req.auth?.userId || 'owner';
     pair.revokeSession(session.id);
     const grant = pair.create(session.id, ownerId, !!req.body?.control);
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https');
     res.status(201).json({
       code: grant.code,
-      url: `${proto}://${host}/p/${grant.code}`,
+      url: `${requestOrigin(req)}/p/${grant.code}`,
       control: grant.control,
       expiresAt: grant.expiresAt,
     });
@@ -3575,6 +3585,41 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         },
       }),
     );
+    // The front door. A signed-out visitor gets the public landing page, a
+    // signed-in one gets the app itself at / exactly as before, and /app always
+    // serves the shell so the sign-in and registration form stay one tap away.
+    app.get('/', (req, res, next) => {
+      const signedIn = !!(req.auth && req.auth.userId);
+      if (signedIn) {
+        const indexFile = path.join(config.distDir, 'index.html');
+        if (!fs.existsSync(indexFile)) return next();
+        res.setHeader('Cache-Control', 'no-cache');
+        res.sendFile(indexFile);
+        return;
+      }
+      const landingFile = path.join(config.distDir, 'landing.html');
+      if (!fs.existsSync(landingFile)) return next();
+      // The landing page carries one small inline script (the language switch).
+      // The deployment policy allows no inline script, so this response names
+      // the hash of exactly that block and nothing more.
+      const html = fs.readFileSync(landingFile, 'utf8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Content-Security-Policy', cspWithInlineScripts(inlineScriptHashes(html)));
+      const gz = `${landingFile}.gz`;
+      if (/\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && fs.existsSync(gz)) {
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.type('html').send(fs.readFileSync(gz));
+        return;
+      }
+      res.type('html').send(html);
+    });
+    app.get('/app', (_req, res, next) => {
+      const indexFile = path.join(config.distDir, 'index.html');
+      if (!fs.existsSync(indexFile)) return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexFile);
+    });
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) return next();
       // Hashed build assets are not SPA routes. Answering them with the shell

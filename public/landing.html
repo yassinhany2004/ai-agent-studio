@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-lang="ar">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070C09" />
+    <title>AI Agent Studio — وكيل ذكاء اصطناعي شغّال قدامك</title>
+    <meta name="description" content="مساحة شغل للوكلاء: بتحط مفتاح المزوّد اللي تحبه، بتديه مهمة، وبتشوف كل خطوة على الشاشة المباشرة — من المتصفح أو من موبايلك." />
+    <link rel="canonical" href="https://ai-agent-studio-fbws.onrender.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="AI Agent Studio" />
+    <meta property="og:locale" content="ar_EG" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:url" content="https://ai-agent-studio-fbws.onrender.com/" />
+    <meta property="og:title" content="AI Agent Studio — وكيل ذكاء اصطناعي شغّال قدامك" />
+    <meta property="og:description" content="بتحط مفتاح المزوّد اللي تحبه، بتديه مهمة، وبتشوف كل خطوة على الشاشة المباشرة. مختبر الهندسة العكسية للأندرويد، ومهارات بتشتغل جوه المحادثة." />
+    <meta property="og:image" content="https://ai-agent-studio-fbws.onrender.com/og/landing-1200x630.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="AI Agent Studio — الشاشة المباشرة وكل خطوة قدامك" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AI Agent Studio — وكيل ذكاء اصطناعي شغّال قدامك" />
+    <meta name="twitter:description" content="بتحط مفتاح المزوّد اللي تحبه، بتديه مهمة، وبتشوف كل خطوة على الشاشة المباشرة." />
+    <meta name="twitter:image" content="https://ai-agent-studio-fbws.onrender.com/og/landing-1200x630.png" />
+    <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/IBMPlexSansArabic-400.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/IBMPlexSansArabic-600.woff2" />
+    <link rel="preload" as="image" href="/landing/hero.webp" />
+    <style>
+      @font-face{font-family:"Plex Arabic";src:url("/fonts/IBMPlexSansArabic-400.woff2") format("woff2");font-weight:400;font-display:swap}
+      @font-face{font-family:"Plex Arabic";src:url("/fonts/IBMPlexSansArabic-600.woff2") format("woff2");font-weight:600;font-display:swap}
+      :root{
+        --bg:#070C09; --panel:#0D1512; --line:#1A2A22; --text:#E9F6EF; --muted:#9BB3A7;
+        --accent:#7FE7B4; --accent-ink:#062116;
+      }
+      *{box-sizing:border-box}
+      html,body{margin:0;padding:0}
+      body{
+        background:var(--bg); color:var(--text);
+        font-family:"Plex Arabic",system-ui,-apple-system,"Segoe UI",sans-serif;
+        font-size:17px; line-height:1.65; -webkit-font-smoothing:antialiased;
+      }
+      a{color:inherit}
+      .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+      header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0}
+      .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:16px;text-decoration:none}
+      .brand img{width:28px;height:28px;border-radius:8px;background:#0F1A15}
+      .top-actions{display:flex;align-items:center;gap:10px}
+      .lang{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
+      .lang:hover{color:var(--text);border-color:#2A4438}
+      .link{color:var(--muted);text-decoration:none;font-size:15px}
+      .link:hover{color:var(--text)}
+      .hero{padding:26px 0 8px}
+      h1{font-size:clamp(30px,6.4vw,54px);line-height:1.2;margin:0 0 14px;font-weight:600;letter-spacing:-.01em}
+      .lede{font-size:clamp(17px,2.4vw,20px);color:#CBE0D5;margin:0 0 10px;max-width:44ch}
+      .hint{color:var(--muted);font-size:16px;margin:0 0 22px;max-width:46ch}
+      .ctas{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 26px}
+      .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;padding:14px 24px;font-weight:600;text-decoration:none;font-size:17px;border:1px solid transparent;min-height:52px}
+      .btn-primary{background:var(--accent);color:var(--accent-ink)}
+      .btn-primary:hover{background:#93f0c3}
+      .btn-ghost{border-color:var(--line);color:var(--text);background:transparent}
+      .btn-ghost:hover{border-color:#2A4438}
+      .shot{margin:0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--panel)}
+      .shot img{display:block;width:100%;height:auto}
+      section{padding:34px 0}
+      h2{font-size:clamp(21px,3.4vw,28px);margin:0 0 6px;font-weight:600}
+      .feature{display:grid;gap:18px;align-items:start;border-top:1px solid var(--line);padding:26px 0}
+      .feature-solo{grid-template-columns:1fr}
+      .feature-solo p{max-width:62ch}
+      .feature p{margin:0;color:#C4D8CD;max-width:56ch}
+      .feature .shot{order:2}
+      @media (min-width:820px){
+        .feature{grid-template-columns:1fr 1fr;gap:34px;align-items:center}
+        .feature .shot{order:0}
+        .feature:nth-child(even) .shot{order:2}
+      }
+      .chips{display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0;list-style:none}
+      .chips li{border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:#C4D8CD;font-size:15px;background:var(--panel)}
+      .honest{border:1px solid #3A2E1A;background:#151009;border-radius:14px;padding:16px 18px;color:#E8D6B4;font-size:15.5px;margin:8px 0 0}
+      .honest strong{color:#F6E4BF;font-weight:600}
+      .final{text-align:center;padding:44px 0 30px;border-top:1px solid var(--line);margin-top:30px}
+      .final h2{margin-bottom:16px}
+      footer{border-top:1px solid var(--line);padding:22px 0 34px;color:#7E948A;font-size:14px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}
+      html[data-lang="ar"] [lang="en"],html[data-lang="en"] [lang="ar"]{display:none !important}
+      html[data-lang="en"] body{font-family:"Plex Arabic",system-ui,-apple-system,"Segoe UI",sans-serif}
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="/">
+          <img src="/icons/icon-192.png" alt="" width="28" height="28" />
+          <span>AI Agent Studio</span>
+        </a>
+        <div class="top-actions">
+          <button class="lang" type="button" id="langToggle">
+            <span lang="ar">English</span><span lang="en">العربية</span>
+          </button>
+          <a class="link" href="/app"><span lang="ar">دخول</span><span lang="en">Sign in</span></a>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <h1>
+            <span lang="ar">وكيل ذكاء اصطناعي شغّال قدامك، خطوة بخطوة.</span>
+            <span lang="en">An AI agent you can watch work, step by step.</span>
+          </h1>
+          <p class="lede">
+            <span lang="ar">AI Agent Studio مساحة شغل للوكلاء. بتحط مفتاح المزوّد اللي تحبه، بتديه مهمة، وبتشوف كل خطوة وهو بينفّذها — من المتصفح أو من موبايلك.</span>
+            <span lang="en">AI Agent Studio is a workspace for agents. Add your own provider key, hand over a task, and see every step as it happens — in the browser or on your phone.</span>
+          </p>
+          <p class="hint">
+            <span lang="ar">بيفكّر، بيستخدم الطرفية والملفات والمهارات، وانت شايف اللي بيحصل لحظة بلحظة.</span>
+            <span lang="en">It thinks, runs the terminal, touches files and skills, and you watch it live.</span>
+          </p>
+          <div class="ctas">
+            <a class="btn btn-primary" href="/app">
+              <span lang="ar">ابدأ دلوقتي</span><span lang="en">Get started</span>
+            </a>
+            <a class="btn btn-ghost" href="/app">
+              <span lang="ar">عندي حساب — ادخل</span><span lang="en">I have an account — sign in</span>
+            </a>
+          </div>
+          <figure class="shot">
+            <img src="/landing/hero.webp" width="1000" height="720" fetchpriority="high" alt="AI Agent Studio: الشاشة المباشرة بتعرض خطوات الوكيل — ls، كتابة ملف، قراءة ملف" />
+          </figure>
+        </section>
+
+        <section>
+          <h2><span lang="ar">إيه اللي بيميّزه</span><span lang="en">What makes it different</span></h2>
+
+          <div class="feature feature-solo">
+            <div>
+              <h2><span lang="ar">الشاشة المباشرة — كل خطوة قدامك</span><span lang="en">Live Screen — every step in front of you</span></h2>
+              <p>
+                <span lang="ar">أوامر الطرفية، الملفات اللي بتتفتح، والقرارات — بتتفرج على الشغل وهو بيحصل، مش بتستنى رد نهائي.</span>
+                <span lang="en">Terminal commands, files being opened, decisions — you watch the work happen instead of waiting for a final answer.</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="feature">
+            <div>
+              <h2><span lang="ar">على جهازك انت</span><span lang="en">On your own device</span></h2>
+              <p>
+                <span lang="ar">اربط موبايلك بكود من الإعدادات، وشوف نفس الجلسة من الموبايل، والأدوات بتشتغل على الجهاز اللي انت ماسكه.</span>
+                <span lang="en">Pair your phone with a code from Settings, see the same session from there, and the tools run on the device in your hand.</span>
+              </p>
+            </div>
+            <figure class="shot">
+              <img src="/landing/terminal.webp" width="1000" height="330" decoding="async" alt="الطرفية داخل مساحة العمل: صدفة حقيقية معزولة، وقائمة ملفات وقراءة ملف" />
+            </figure>
+          </div>
+
+          <div class="feature">
+            <div>
+              <h2><span lang="ar">مختبر الهندسة العكسية (APK)</span><span lang="en">Reverse-engineering lab (APK)</span></h2>
+              <p>
+                <span lang="ar">ارفع APK أو XAPK أو APKS أو JAR أو AAR أو IPA لحد ٣٠٠ ميجا، وافحصه محلياً: الروابط، والـSDK، والأسرار قبل ما تشغّله.</span>
+                <span lang="en">Upload APK, XAPK, APKS, JAR, AAR or IPA up to 300 MB and inspect it locally: endpoints, SDKs and secrets before you run it.</span>
+              </p>
+            </div>
+            <figure class="shot">
+              <img src="/landing/relab.webp" width="622" height="720" decoding="async" alt="تقرير فحص APK: الحجم، ملفات DEX، عناصر ZIP، الأذونات، وبصمة SHA-256" />
+            </figure>
+          </div>
+
+          <ul class="chips">
+            <li><span lang="ar">المهارات</span><span lang="en">Skills</span></li>
+            <li><span lang="ar">المزوّدون: OpenAI، Claude، Gemini، وأي API متوافق</span><span lang="en">Providers: OpenAI, Claude, Gemini, any OpenAI-compatible API</span></li>
+            <li><span lang="ar">الشخصيات والوكلاء الفرعيون</span><span lang="en">Personas and subagents</span></li>
+          </ul>
+
+          <p class="honest">
+            <span lang="ar"><strong>اللي لسه مش شغّال:</strong> استرجاع كلمة السر بالإيميل (الاسترجاع بكود دلوقتي)، ومفيش خطط مدفوعة ولا فواتير — بتدفع للمزوّد اللي تختاره انت، ومحتاج مفتاح عشان تبدأ.</span>
+            <span lang="en"><strong>Not there yet:</strong> email password reset (recovery is by code), and there are no paid plans or invoices — you pay your provider directly, and you need a key to start.</span>
+          </p>
+        </section>
+
+        <section class="final">
+          <h2><span lang="ar">جرّبه على مهمة حقيقية</span><span lang="en">Try it on a real task</span></h2>
+          <div class="ctas" style="justify-content:center">
+            <a class="btn btn-primary" href="/app">
+              <span lang="ar">ابدأ دلوقتي</span><span lang="en">Get started</span>
+            </a>
+            <a class="btn btn-ghost" href="/app">
+              <span lang="ar">عندي حساب — ادخل</span><span lang="en">I have an account — sign in</span>
+            </a>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <span>© 2026 Yassin Hany</span>
+        <a class="link" href="/app"><span lang="ar">افتح الاستوديو</span><span lang="en">Open the studio</span></a>
+      </footer>
+    </div>
+    <script>
+      (function () {
+        var root = document.documentElement;
+        var saved = null;
+        try { saved = new URLSearchParams(location.search).get('lang') || localStorage.getItem('landing-lang'); } catch (e) {}
+        if (saved === 'en' || saved === 'ar') setLang(saved);
+        else if ((navigator.language || '').toLowerCase().indexOf('ar') !== 0) setLang('en');
+        function setLang(l) {
+          root.setAttribute('data-lang', l);
+          root.setAttribute('lang', l);
+          root.setAttribute('dir', l === 'ar' ? 'rtl' : 'ltr');
+        }
+        document.getElementById('langToggle').addEventListener('click', function () {
+          var next = root.getAttribute('data-lang') === 'ar' ? 'en' : 'ar';
+          setLang(next);
+          try { localStorage.setItem('landing-lang', next); } catch (e) {}
+        });
+      })();
+    </script>
+  </body>
+</html>

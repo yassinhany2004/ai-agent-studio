@@ -411,6 +411,16 @@ body::after,
   background: color-mix(in oklab, var(--surface) 70%, transparent);
 }
 .device-pairing-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.device-code-tag {
+  align-self: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: var(--accent);
+  border: 1px solid color-mix(in oklab, var(--accent) 42%, transparent);
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
 .device-code {
   font-family: var(--font-mono);
   font-size: 22px;

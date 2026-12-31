@@ -419,6 +419,7 @@ export const useApp = create<AppState>()((set, get) => {
 
     boot: async () => {
       applyThemeToDocument(initialTheme);
+      let status: AuthStatus | null = null;
       try {
         // Both are needed before anything paints, so they go out together: one
         // round-trip saved is a second off a phone's first open.
@@ -426,6 +427,7 @@ export const useApp = create<AppState>()((set, get) => {
           api.getAuthStatus(),
           api.getAbout().catch(() => BRAND_FALLBACK),
         ]);
+        status = auth;
         if (auth.required && !auth.authenticated) {
           set({ booted: true, bootError: null, locked: true, auth, about });
           return;
@@ -498,7 +500,15 @@ export const useApp = create<AppState>()((set, get) => {
         }
       } catch (err) {
         if ((err as ApiError)?.code === 'AUTH_REQUIRED') {
-          set({ booted: true, bootError: null, locked: true, auth: { required: true, authenticated: false } });
+          // Keep the status we already fetched: it carries canSignUp and mode,
+          // and a bare object here made a signed-out visitor read "registration
+          // is closed" even while the server had registration open.
+          set({
+            booted: true,
+            bootError: null,
+            locked: true,
+            auth: status ? { ...status, required: true, authenticated: false } : { required: true, authenticated: false },
+          });
           return;
         }
         set({ booted: true, bootError: apiErrorText(err, get().lang) });

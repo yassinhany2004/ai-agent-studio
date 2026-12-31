@@ -30,16 +30,37 @@ export interface PairGrant {
   deviceSessionHash: string | null;
 }
 
-/** No 0/O/1/I/l: a code is read off a screen and typed on a phone. */
-const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-const CODE_LEN = 8;
+/**
+ * Six digits, no letters. The code is read off a screen and typed on a phone,
+ * so it has to sit under a number pad - and it is the same shape as the app's
+ * own pairing code, which is what people expect to type. Digits are a small
+ * space, so a new code is checked against the live grants before it is handed
+ * out; the TTL and the per-chat reuse rule keep the live set tiny.
+ */
+const CODE_LEN = 6;
 const DEFAULT_TTL_MS = 3 * 60 * 60_000;
 
-function makeCode(): string {
-  const bytes = crypto.randomBytes(CODE_LEN);
-  let out = '';
-  for (let i = 0; i < CODE_LEN; i++) out += ALPHABET[bytes[i] % ALPHABET.length];
-  return out;
+/**
+ * A code is typed by hand, often with a space or a dash in the middle of it.
+ * Strip anything that is not a letter or a digit and ignore case, so a code
+ * already on someone's screen keeps working - including the older ones that
+ * carried letters.
+ */
+function normalizeCode(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function makeCode(taken: Set<string>): string {
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(CODE_LEN, '0');
+    if (!taken.has(code)) return code;
+  }
+  // A million codes and a handful of live grants: this is unreachable, but a
+  // duplicate is worse than a thrown error.
+  throw new Error('pair_code_space_exhausted');
 }
 
 export class PairService {
@@ -65,8 +86,10 @@ export class PairService {
       grant.lastSeenAt = now;
       return grant;
     }
+    const taken = new Set<string>();
+    for (const [code, live] of this.grants) if (live.expiresAt > now) taken.add(code);
     const grant: PairGrant = {
-      code: makeCode(),
+      code: makeCode(taken),
       sessionId,
       ownerId,
       control,
@@ -84,7 +107,7 @@ export class PairService {
 
   /** Spend the code: it signed one device in, and it will not sign another. */
   consume(code: string, deviceSessionHash?: string): void {
-    const grant = this.grants.get(String(code || '').toUpperCase());
+    const grant = this.grants.get(normalizeCode(code));
     if (!grant) return;
     grant.consumedAt = Date.now();
     grant.lastSeenAt = grant.consumedAt;
@@ -113,7 +136,7 @@ export class PairService {
   /** Resolve a code, or null. Records misses per client for the rate limit. */
   lookup(rawCode: string, clientKey: string, device?: string): PairGrant | null {
     this.sweep();
-    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const code = normalizeCode(rawCode);
     const grant = this.grants.get(code);
     if (grant) {
       grant.lastSeenAt = Date.now();
@@ -138,7 +161,7 @@ export class PairService {
   }
 
   revoke(code: string): void {
-    this.grants.delete(String(code || '').trim().toUpperCase());
+    this.grants.delete(normalizeCode(code));
   }
 
   revokeSession(sessionId: string): void {

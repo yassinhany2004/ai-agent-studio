@@ -44,6 +44,34 @@ function deviceProfile(): Profile {
   return 'medium';
 }
 
+/** The link on the address the browser is actually using, not the one the API saw. */
+function pairUrlFor(code: string, fromServer: string): string {
+  if (!code) return fromServer;
+  // Only an ordinary web origin is trusted here: inside a webview with a
+  // file:// or a custom scheme the server's own link is the better answer.
+  const origin = window.location.origin;
+  if (!/^https?:\/\//i.test(origin)) return fromServer;
+  try {
+    return new URL(`/p/${encodeURIComponent(code)}`, origin).toString();
+  } catch {
+    return fromServer;
+  }
+}
+
+/**
+ * The link, cut into the part that may wrap (the host) and the part that may
+ * not (the code). A person reading it off the screen must see the six digits
+ * together, so only the origin is allowed to break.
+ */
+function splitPairUrl(url: string): { origin: string; path: string } {
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return { origin: parsed.origin, path: parsed.pathname + parsed.search };
+  } catch {
+    return { origin: '', path: url };
+  }
+}
+
 export function ChatScreen() {
   const t = useApp((s) => s.t);
   const activeSession = useActiveSession();
@@ -305,7 +333,7 @@ export function ChatScreen() {
       });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
-      setPair({ code: data.code, url: data.url, expiresAt: data.expiresAt, control: !!data.control });
+      setPair({ code: data.code, url: pairUrlFor(data.code, data.url), expiresAt: data.expiresAt, control: !!data.control });
       setCopied(false);
     } catch {
       setMessage(t('screen.pairFailed'));
@@ -335,7 +363,7 @@ export function ChatScreen() {
       });
       if (res.ok) {
         const data = await res.json();
-        setPair({ code: data.code, url: data.url, expiresAt: data.expiresAt, control: !!data.control });
+        setPair({ code: data.code, url: pairUrlFor(data.code, data.url), expiresAt: data.expiresAt, control: !!data.control });
         setPairLink(null);
       }
     } finally {
@@ -470,7 +498,8 @@ export function ChatScreen() {
                 <>
                   <p className="pair-note">{t('screen.pairOfflineHint')}</p>
                   <div className="pair-url" dir="ltr">
-                    {pair.url}
+                    <span className="pair-url-origin">{splitPairUrl(pair.url).origin}</span>
+                    <span className="pair-url-path">{splitPairUrl(pair.url).path}</span>
                   </div>
                   <div className="pair-actions">
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => void copyPairLink()}>
@@ -493,11 +522,16 @@ export function ChatScreen() {
             </div>
           ) : (
           <div className="pair-box">
+            <div className="pair-purpose">
+              <strong>{t('screen.pairCodeFor')}</strong>
+              <span>{t('screen.pairCodeNotApp')}</span>
+            </div>
             <div className="pair-code" dir="ltr">
               {pair.code}
             </div>
             <div className="pair-url" dir="ltr">
-              {pair.url}
+              <span className="pair-url-origin">{splitPairUrl(pair.url).origin}</span>
+              <span className="pair-url-path">{splitPairUrl(pair.url).path}</span>
             </div>
             <div className="pair-actions">
               <button type="button" className="btn btn-primary btn-sm" onClick={() => void copyPairLink()}>

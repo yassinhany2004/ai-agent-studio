@@ -151,12 +151,12 @@ export function LockScreen() {
         </form>
 
         <div className="lock-hint">
-          {mode === 'login' && !setupMode && auth.canSignUp && (
+          {mode === 'login' && !setupMode && auth.canSignUp !== false && (
             <button type="button" className="lock-link" onClick={() => setMode('signup')}>
               {t('auth.noAccount')}
             </button>
           )}
-          {mode === 'login' && !setupMode && !auth.canSignUp && (
+          {mode === 'login' && !setupMode && auth.canSignUp === false && (
             <span className="lock-link">{t('auth.signupClosed')}</span>
           )}
           {mode === 'signup' && !setupMode && (

@@ -994,6 +994,7 @@ function DevicesSection() {
       {pairing && (
         <div className="device-pairing">
           <div className="device-pairing-head">
+            <span className="device-code-tag">{t('settings.devices.codeLabel')}</span>
             <span className="device-code">{pairing.code}</span>
             <span className="device-code-exp">{t('settings.devices.codeExpires', { min: String(minutesLeft) })}</span>
           </div>

@@ -72,6 +72,8 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
     private WebView webView;
     private ValueCallback<Uri[]> pendingFileCallback;
     private boolean showingOffline = false;
+    /** Set once the second address has been tried, so a failure there shows the offline page. */
+    private boolean triedFallback = false;
 
     private FrameLayout content;
     private View homeView;
@@ -951,6 +953,18 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
                     // so compare with the page the WebView is actually on.
                     boolean mainFrame = current == null || failed.equals(current);
                     if (mainFrame && !failed.startsWith(OFFLINE_URL) && !showingOffline) {
+                        // The first address can be unreachable for reasons that have
+                        // nothing to do with us: a carrier DNS that refuses the name,
+                        // a host that is gone. Try the other address once before
+                        // giving up, so one build survives a hostname change.
+                        if (!triedFallback
+                                && AppConfig.FALLBACK_URL != null && AppConfig.FALLBACK_URL.length() > 0
+                                && !failed.startsWith(AppConfig.FALLBACK_ORIGIN)) {
+                            triedFallback = true;
+                            view.stopLoading();
+                            view.loadUrl(AppConfig.FALLBACK_URL);
+                            return;
+                        }
                         showingOffline = true;
                         view.stopLoading();
                         view.loadUrl(OFFLINE_URL);
@@ -1011,6 +1025,8 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
 
     private boolean isLocalAppUrl(String url) {
         return url.startsWith(AppConfig.APP_ORIGIN)
+                || (AppConfig.FALLBACK_ORIGIN != null && AppConfig.FALLBACK_ORIGIN.length() > 0
+                    && url.startsWith(AppConfig.FALLBACK_ORIGIN))
                 || url.startsWith("http://127.0.0.1:8787")
                 || url.startsWith("http://localhost:8787");
     }

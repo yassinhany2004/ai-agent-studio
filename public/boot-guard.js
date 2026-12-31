@@ -53,9 +53,15 @@
     try { s.removeItem(KEY); } catch (e) { /* private mode */ }
   }
 
+  // #root is never empty: index.html paints a boot placeholder into it so a slow
+  // first load shows a real state instead of a black screen. The app has mounted
+  // only when that placeholder is gone - otherwise the splash alone would count
+  // as a working page and the guard would never fire on a dead bundle.
   function mounted() {
     var el = document.getElementById('root');
-    return !!(el && el.children.length > 0);
+    if (!el || !el.children.length) return false;
+    if (document.getElementById('boot-placeholder')) return false;
+    return true;
   }
   function stop() {
     done = true;

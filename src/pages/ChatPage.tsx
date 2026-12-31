@@ -155,9 +155,17 @@ function ToolCallCard({ call, result, liveTool, hasMessage }: ToolCallViewProps)
   const info = toolInfo(call.name);
   const Icon = info.icon;
   const meta = result?.meta || {};
-  let status: 'ok' | 'error' | 'denied' | 'cancelled' | 'running' | 'pending' = 'running';
+  let status: 'ok' | 'error' | 'denied' | 'cancelled' | 'limited' | 'running' | 'pending' = 'running';
   if (result) {
-    status = meta.cancelled ? 'cancelled' : meta.denied ? 'denied' : meta.isError ? 'error' : 'ok';
+    status = meta.limited
+      ? 'limited'
+      : meta.cancelled
+        ? 'cancelled'
+        : meta.denied
+          ? 'denied'
+          : meta.isError
+            ? 'error'
+            : 'ok';
   } else if (liveTool) {
     if (liveTool.status === 'pending_approval') status = 'pending';
     else if (liveTool.status === 'denied') status = 'denied';
@@ -186,6 +194,10 @@ function ToolCallCard({ call, result, liveTool, hasMessage }: ToolCallViewProps)
     ) : status === 'denied' ? (
       <span className="tool-status err">
         <XCircle size={14} /> {t('message.denied')}
+      </span>
+    ) : status === 'limited' ? (
+      <span className="tool-status warn">
+        <AlertTriangle size={14} /> {t('message.limited')}
       </span>
     ) : status === 'cancelled' ? (
       <span className="tool-status muted">

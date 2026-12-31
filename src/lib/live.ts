@@ -14,6 +14,8 @@ export interface LiveToolCall {
   durationMs?: number;
   truncated?: boolean;
   originalChars?: number;
+  /** Where the user can open the picture this tool took, when it took one. */
+  imageUrl?: string;
   ts: number;
   resultTs?: number;
 }
@@ -210,6 +212,7 @@ export function applyLiveEvent(prev: LiveSnapshot, ev: LiveEvent): LiveSnapshot 
       tool.durationMs = Number(d.durationMs) || 0;
       tool.truncated = !!d.truncated;
       tool.originalChars = d.originalChars;
+      if (typeof d.imageUrl === 'string' && d.imageUrl) tool.imageUrl = d.imageUrl;
       tool.resultTs = ev.ts;
       next.tools = { ...prev.tools, [callId]: tool };
       next.toolOrder = prev.toolOrder.includes(callId) ? prev.toolOrder : [...prev.toolOrder, callId];

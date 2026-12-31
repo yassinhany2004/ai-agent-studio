@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { AppConfig } from '../config';
-import { extractLeakedToolCalls, stripTitleArtifacts } from './leakedToolCalls';
+import { extractLeakedToolCalls, splitStreamSafe, stripTitleArtifacts } from './leakedToolCalls';
 import { MODEL_OUTPUT_CAP } from '../config';
 import type { ModelRow, ProviderRow, StudioDB } from '../db';
 import type { EventBus } from '../events';
@@ -1117,25 +1117,37 @@ export class AgentRunner {
     let completionTokens: number | undefined;
     let finishReason: string | undefined;
     let buffer = '';
-    const flush = async () => {
-      if (!buffer) return;
+    const emitDelta = (delta: string) => {
+      if (!delta) return;
       try {
-        bus.emit(run.sessionId, 'assistant_delta', { runId: run.runId, delta: buffer }, { ephemeral: true });
+        bus.emit(run.sessionId, 'assistant_delta', { runId: run.runId, delta }, { ephemeral: true });
       } catch {
         /* ignore */
       }
+    };
+    const flush = async () => {
+      if (!buffer) return;
+      emitDelta(buffer);
       buffer = '';
     };
     try {
       for await (const chunk of stream) {
         switch (chunk.type) {
-          case 'text_delta':
+          case 'text_delta': {
             text += chunk.text;
             if (streaming) {
               buffer += chunk.text;
-              if (buffer.length >= 24 || buffer.includes('\n')) flush();
+              // Never paint what might be the opening of a tool-call tag: hold
+              // the tail until the tag closes or turns out to be prose. Without
+              // this the live view shows markup that the final pass then deletes.
+              const split = splitStreamSafe(buffer);
+              if (split.safe && (split.safe.length >= 24 || split.safe.includes('\n'))) {
+                emitDelta(split.safe);
+                buffer = split.hold;
+              }
             }
             break;
+          }
           case 'tool_call_start':
             if (!calls.has(chunk.index)) calls.set(chunk.index, { id: chunk.id, name: chunk.name, arguments: '' });
             break;
@@ -1168,14 +1180,10 @@ export class AgentRunner {
       flush();
       throw err;
     }
-    flush();
-    if (!streaming && text) {
-      try {
-        bus.emit(run.sessionId, 'assistant_delta', { runId: run.runId, delta: text }, { ephemeral: true });
-      } catch {
-        /* ignore */
-      }
-    }
+    // A held tail that still looks like an opening tag is dropped, not painted:
+    // the cleaned text below is what the message will actually say.
+    if (buffer && !/[<\uFF1C]/.test(buffer)) flush();
+    else buffer = '';
     const toolCalls: ToolCall[] = [...calls.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([, c], i) => ({
@@ -1187,7 +1195,15 @@ export class AgentRunner {
     // Some models leak their tool-call protocol into the visible text. Parse it
     // here so the user gets a real tool card instead of markup in the bubble.
     const leaked = extractLeakedToolCalls(text);
-    const finalText = leaked.text;
+    let finalText = leaked.text;
+    if (leaked.unparsed.length && !leaked.calls.length) {
+      // Markup we could not turn into a real call: the block is gone from the
+      // text, and one plain line says why instead of leaving a silent hole.
+      const notice =
+        'الموديل حاول ينادي أداة بصيغة مش مدعومة، فالجزء ده اتشال. / The model tried to call a tool in a format this app cannot read, so that block was removed.';
+      finalText = finalText ? `${finalText}\n\n${notice}` : notice;
+    }
+    if (!streaming) emitDelta(finalText);
     if (leaked.calls.length) {
       for (const call of leaked.calls) {
         toolCalls.push({

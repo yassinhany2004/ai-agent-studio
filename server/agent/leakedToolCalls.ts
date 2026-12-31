@@ -22,7 +22,22 @@ export interface LeakResult {
   unparsed: string[];
 }
 
-const MARKUP_HINT = /<\|\s*(DSML|tool_call|tool_calls|tool|function|invoke)\b|<function\s*=|<\/\|\s*(DSML|tool_call)\s*\|>/i;
+/**
+ * DeepSeek and friends emit their tool protocol with full-width bars and a
+ * separator glyph rather than ASCII, so the markers arrive as <|tool calls|>,
+ * <|tool call begin|> and "function run_command". Mapping those characters up
+ * front is what makes the markup recognisable at all; without it the whole
+ * block is ordinary prose and lands in the bubble, which is what happened.
+ */
+function normalizeMarkup(input: string): string {
+  return input
+    .replace(/\uFF5C/g, '|')
+    .replace(/\u2581/g, ' ')
+    .replace(/\uFF1C/g, '<')
+    .replace(/\uFF1E/g, '>');
+}
+
+const MARKUP_HINT = /<\|\s*(DSML|tool[\s_]*calls?|tool[\s_]*call[\s_]*(?:begin|end)|tool|function|invoke)\b|<function\s*=|<\/\|\s*(DSML|tool[\s_]*calls?)\s*\|>/i;
 
 /** A bare JSON tool-call object sitting on its own line (not inside prose/code). */
 const PLAIN_JSON_LINE = /^[ \t]*\{\s*"(?:name|tool)"\s*:\s*"[^"]+"\s*,\s*"(?:arguments|parameters|args)"\s*:\s*\{[\s\S]*?\}\s*\}[ \t]*$/m;
@@ -61,6 +76,38 @@ function parseDsml(block: string): LeakedCall | null {
   return { name, arguments: JSON.stringify(args) };
 }
 
+/**
+ * DeepSeek's own special-token form, after normalizeMarkup:
+ *   <|tool calls|><|tool call begin|>function run_command
+ *   ```json {"command": "..."} ```
+ *   <|tool call end|><|/tool calls|>
+ * The tool name follows the word "function"; the arguments are the JSON after
+ * it, sometimes inside a markdown fence.
+ */
+function parseDeepseekBlock(block: string): LeakedCall[] {
+  const out: LeakedCall[] = [];
+  const beginRe = /<\|\s*tool\s*call\s*begin\s*\|>([\s\S]*?)(?=<\|\s*tool\s*call\s*end\s*\|>|<\|\s*tool\s*call\s*begin\s*\|>|$)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = beginRe.exec(block))) {
+    const body = (m[1] || '').trim();
+    const named = /^function\s+([A-Za-z0-9_.:-]+)\s*([\s\S]*)$/i.exec(body);
+    if (!named) continue;
+    const name = named[1];
+    const rest = (named[2] || '')
+      .trim()
+      .replace(/^```[a-zA-Z]*\s*/, '')
+      .replace(/```\s*$/, '')
+      .trim();
+    if (!rest) {
+      out.push({ name, arguments: '{}' });
+      continue;
+    }
+    const parsed = safeJson(rest);
+    out.push({ name, arguments: parsed ? JSON.stringify(parsed) : rest });
+  }
+  return out;
+}
+
 function parseJsonCall(raw: string): LeakedCall | null {
   const obj = safeJson(raw.trim());
   if (!obj) return null;
@@ -71,7 +118,7 @@ function parseJsonCall(raw: string): LeakedCall | null {
 }
 
 export function extractLeakedToolCalls(input: string): LeakResult {
-  const text = String(input || '');
+  const text = normalizeMarkup(String(input || ''));
   if (!text) return { text, calls: [], unparsed: [] };
   const hasMarkup = MARKUP_HINT.test(text);
   const hasPlainJson = PLAIN_JSON_LINE.test(text);
@@ -91,11 +138,28 @@ export function extractLeakedToolCalls(input: string): LeakResult {
   });
 
   // Hermes / DeepSeek tool_call blocks.
-  const hermesRe = /<\|\s*tool_calls?\s*\|>([\s\S]*?)(?:<\|\s*\/\s*tool_calls?\s*\|>|$)/gi;
+  const hermesRe = /<\|\s*tool[\s_]*calls?\s*\|>([\s\S]*?)(?:<\|\s*\/\s*tool[\s_]*calls?\s*\|>|$)/gi;
   cleaned = cleaned.replace(hermesRe, (whole, inner) => {
+    const deepseek = parseDeepseekBlock(String(inner));
+    if (deepseek.length) {
+      calls.push(...deepseek);
+      return '';
+    }
     const call = parseJsonCall(String(inner)) || parseDsml(String(inner));
     if (call) calls.push(call);
     else unparsed.push(whole.trim());
+    return '';
+  });
+
+  // A begin/end block that arrived without its outer calls wrapper.
+  const bareBeginRe = /<\|\s*tool\s*call\s*begin\s*\|>[\s\S]*?(?:<\|\s*tool\s*call\s*end\s*\|>|$)/gi;
+  cleaned = cleaned.replace(bareBeginRe, (whole) => {
+    const parsed = parseDeepseekBlock(whole);
+    if (parsed.length) {
+      calls.push(...parsed);
+      return '';
+    }
+    unparsed.push(whole.trim());
     return '';
   });
 
@@ -125,9 +189,10 @@ export function extractLeakedToolCalls(input: string): LeakResult {
 
   // Leftover fragments of the protocol must never reach the screen.
   cleaned = cleaned
-    .replace(/<\|\s*(DSML|tool_calls?|function|invoke|parameter)\s*\|?/gi, '')
-    .replace(/<\/\|\s*(DSML|tool_calls?|function|invoke|parameter)\s*\|?>/gi, '')
+    .replace(/<\|\s*(DSML|tool[\s_]*calls?|tool[\s_]*call[\s_]*(?:begin|end)|function|invoke|parameter)[^>]*>/gi, '')
+    .replace(/<\/\|\s*(DSML|tool[\s_]*calls?|tool[\s_]*call[\s_]*(?:begin|end)|function|invoke|parameter)\s*\|?>/gi, '')
     .replace(/<\s*\/?\s*\|?\s*DSML\s*\|?\s*>/gi, '')
+    .replace(/^\s*function\s+[A-Za-z0-9_.:-]+\s*$/gim, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
@@ -155,4 +220,25 @@ export function stripTitleArtifacts(raw: string): string {
     .replace(/\s*<\|\s*[^|]{0,40}\s*\|>/g, ' ')
     .replace(/\s*<\|?\s*\/?\s*(?:DSML|tool_calls?|function|invoke|parameter|end|thinking)\s*\|?>/gi, ' ');
   return t.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Split streamed text into what is safe to paint now and a tail that might be
+ * the beginning of a tool-call tag. A per-delta regex paints the opening
+ * bracket of a tag and then has to erase it, which reads as flicker; holding
+ * the tail until the tag closes (or is proven to be prose) never shows it.
+ */
+export function splitStreamSafe(input: string): { safe: string; hold: string } {
+  const text = String(input || '');
+  const lastOpen = Math.max(text.lastIndexOf('<'), text.lastIndexOf('\uFF1C'));
+  if (lastOpen < 0) return { safe: text, hold: '' };
+  const tail = text.slice(lastOpen);
+  if (/[>\uFF1E]/.test(tail)) return { safe: text, hold: '' };
+  // "a < b" is prose: only a bracket followed by a marker character can start
+  // a tag, so anything else is released at once.
+  if (!/[|\uFF5C/!A-Za-z]/.test(tail.slice(1, 2))) return { safe: text, hold: '' };
+  // A lone '<' that never closes is prose (math, an arrow), not a tag: holding
+  // it forever would stall the stream.
+  if (tail.length > 200) return { safe: text, hold: '' };
+  return { safe: text.slice(0, lastOpen), hold: tail };
 }

@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentTool, ToolRuntime } from './types';
+import { toolImage, type AgentTool, type ToolRuntime } from './types';
 
 export type PhoneJobKind =
   | 'phone_shot'
@@ -83,7 +83,11 @@ export function createPhoneTools(deps: PhoneToolDeps): AgentTool[] {
       const bytes = Buffer.from(result.image, 'base64');
       fs.writeFileSync(path.join(dir, name), bytes);
       const url = `/api/device/shots/${encodeURIComponent(name)}`;
-      return { output: `${result.output}\nScreenshot: ${url}`, attachments: [{ kind: 'image' as const, url, mimeType: 'image/png', name, size: bytes.length }] };
+      return {
+        output: `${result.output}\nScreenshot: ${url}`,
+        data: { url, bytes: bytes.length },
+        image: toolImage(bytes, 'image/png', 'screenshot of the paired phone screen', url),
+      };
     },
   };
 

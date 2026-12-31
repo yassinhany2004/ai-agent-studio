@@ -22,6 +22,12 @@ import { ResponsesAdapter } from './responses';
 import { ProviderError, errorCodeToMessages, truncateDetail } from './errors';
 import type { ChatResult, ProviderAdapter, ProviderChatRequest, ProviderConfig, StreamChunk } from './types';
 import { collectStream } from './types';
+import type { FreeProviderConfig } from '../config';
+import {
+  STUDIO_FREE_PROVIDER_ID,
+  isStudioFreeProvider,
+  studioFreeStatus,
+} from '../studioFree';
 
 export const PROTOCOLS: Protocol[] = ['openai', 'openai-responses', 'anthropic', 'gemini'];
 /** Protocols whose endpoint may legitimately run without a key (local servers). */
@@ -58,10 +64,13 @@ export class ProviderService {
   readonly adapters: Record<Protocol, ProviderAdapter>;
   private readonly db: StudioDB;
   private readonly vault: Vault;
+  /** The studio's own free option, when the environment configures one. */
+  private readonly freeProvider?: FreeProviderConfig;
 
-  constructor(db: StudioDB, vault: Vault) {
+  constructor(db: StudioDB, vault: Vault, freeProvider?: FreeProviderConfig) {
     this.db = db;
     this.vault = vault;
+    this.freeProvider = freeProvider;
     this.adapters = {
       openai: new OpenAIAdapter(),
       'openai-responses': new ResponsesAdapter(),
@@ -87,6 +96,18 @@ export class ProviderService {
   }
 
   resolveConfig(row: ProviderRow): ProviderConfig {
+    // The studio's own free provider carries no key in the database: its key is
+    // read from the environment on every call and its endpoint comes from there
+    // too, so nothing in the panel can point the shared key somewhere else.
+    if (isStudioFreeProvider(row)) {
+      return {
+        id: row.id,
+        name: row.name,
+        baseUrl: this.freeProvider?.baseUrl || row.base_url,
+        protocol: (this.freeProvider?.protocol as Protocol) || row.protocol,
+        apiKey: this.freeProvider?.key || '',
+      };
+    }
     return {
       id: row.id,
       name: row.name,
@@ -96,8 +117,24 @@ export class ProviderService {
     };
   }
 
+  /**
+   * The public shape of a provider. The studio free row reports that a key is
+   * configured without ever naming it, and its hint is empty on purpose.
+   */
+  private toPublic(row: ProviderRow): ProviderPublic {
+    const pub = toProviderPublic(row);
+    if (isStudioFreeProvider(row)) {
+      return { ...pub, hasKey: !!this.freeProvider?.key, keyHint: '' };
+    }
+    return pub;
+  }
+
   async listProviders(ownerId?: string | null): Promise<ProviderPublic[]> {
-    return (await this.db.listProviderRows(ownerId)).map(toProviderPublic);
+    const rows = await this.db.listProviderRows(ownerId);
+    const showFree = (await studioFreeStatus(this.db, { freeProvider: this.freeProvider })).available;
+    return rows
+      .filter((row) => showFree || !isStudioFreeProvider(row))
+      .map((row) => this.toPublic(row));
   }
 
   /**
@@ -131,7 +168,11 @@ export class ProviderService {
   async getProvider(id: string): Promise<ProviderPublic> {
     const row = await this.db.getProviderRow(id);
     if (!row) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
-    return toProviderPublic(row);
+    if (isStudioFreeProvider(row)) {
+      const status = await studioFreeStatus(this.db, { freeProvider: this.freeProvider });
+      if (!status.available) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+    }
+    return this.toPublic(row);
   }
 
   async createProvider(input: ProviderInput & { ownerId?: string | null }): Promise<ProviderPublic> {
@@ -152,6 +193,13 @@ export class ProviderService {
 
   async updateProvider(id: string, patch: Partial<ProviderInput> & { fetchModels?: boolean }, ownerId?: string | null): Promise<ProviderFetchResult & { provider: ProviderPublic }> {
     const row = await this.assertOwned(id, ownerId);
+    if (isStudioFreeProvider(row)) {
+      throw badRequest(
+        'The studio free provider is managed by the server environment, not from the panel.',
+        'STUDIO_FREE_MANAGED',
+        'المزوّد المجاني بتاع الاستوديو بيتظبط من إعدادات السيرفر، مش من اللوحة.',
+      );
+    }
     const existingKey = this.vault.decrypt(row.api_key_enc);
     const merged: ProviderInput = {
       name: patch.name !== undefined ? patch.name : row.name,
@@ -180,7 +228,14 @@ export class ProviderService {
   }
 
   async deleteProvider(id: string, ownerId?: string | null): Promise<void> {
-    await this.assertOwned(id, ownerId);
+    const row = await this.assertOwned(id, ownerId);
+    if (isStudioFreeProvider(row)) {
+      throw badRequest(
+        'The studio free provider is managed by the server environment, not from the panel.',
+        'STUDIO_FREE_MANAGED',
+        'المزوّد المجاني بتاع الاستوديو بيتظبط من إعدادات السيرفر، مش من اللوحة.',
+      );
+    }
     if (!await this.db.deleteProvider(id)) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
   }
 
@@ -252,6 +307,13 @@ export class ProviderService {
 
   async fetchAndStoreModelsAsync(id: string, ownerId?: string | null): Promise<ProviderFetchResult & { provider: ProviderPublic }> {
     const row = await this.assertOwned(id, ownerId);
+    if (isStudioFreeProvider(row)) {
+      throw badRequest(
+        'The studio free provider takes its models from the server environment.',
+        'STUDIO_FREE_MANAGED',
+        'موديلات المزوّد المجاني بتتحدد من إعدادات السيرفر.',
+      );
+    }
     const started = Date.now();
     try {
       const { models, latencyMs } = await this.fetchModelsForRow(row);
@@ -284,9 +346,16 @@ export class ProviderService {
   async listModels(providerId?: string, ownerId?: string | null): Promise<ModelPublic[]> {
     if (providerId) {
       await this.assertUsable(providerId, ownerId);
+      if (providerId === STUDIO_FREE_PROVIDER_ID) {
+        const status = await studioFreeStatus(this.db, { freeProvider: this.freeProvider });
+        if (!status.available) throw notFound('Provider not found.', 'PROVIDER_NOT_FOUND', 'المزوّد غير موجود.');
+      }
       return (await this.db.listModels(providerId)).map(toModelPublic);
     }
-    return (await this.db.listModelsForOwner(ownerId)).map(toModelPublic);
+    const showFree = (await studioFreeStatus(this.db, { freeProvider: this.freeProvider })).available;
+    return (await this.db.listModelsForOwner(ownerId))
+      .filter((row) => showFree || row.provider_id !== STUDIO_FREE_PROVIDER_ID)
+      .map(toModelPublic);
   }
 
   async addManualModel(providerId: string, modelId: string, displayName?: string, ownerId?: string | null): Promise<ModelPublic> {
@@ -378,6 +447,16 @@ export class ProviderService {
     // anything. Without this, an id alone would be enough to spend someone
     // else's key.
     if (ownerId && row.owner_id !== ownerId && !row.shared) throw new ProviderError('NOT_FOUND', 'The selected provider no longer exists.');
+    // The studio free option is checked on every call, not only when the picker
+    // was drawn: switching it off has to stop a chat that is already open.
+    if (isStudioFreeProvider(row)) {
+      const status = await studioFreeStatus(this.db, { freeProvider: this.freeProvider });
+      if (!status.available) {
+        throw status.configured
+          ? new ProviderError('BLOCKED', 'The studio free option is turned off on this server. Pick another model or add your own provider key.')
+          : new ProviderError('NO_KEY', 'The studio free option is not configured on this server. Add your own provider key to keep going.');
+      }
+    }
     const model = await this.db.getModelByProviderModel(providerId, modelId);
     if (!model) throw new ProviderError('NOT_FOUND', `Model "${modelId}" is not configured for provider "${row.name}". Fetch models or add it manually.`);
     return { row, model, config: this.resolveConfig(row) };

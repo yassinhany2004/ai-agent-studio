@@ -993,18 +993,12 @@ function DevicesSection() {
 
       {pairing && (
         <div className="device-pairing">
-          <div className="device-pairing-head">
-            <span className="device-code-tag">{t('settings.devices.codeLabel')}</span>
-            <span className="device-code">{pairing.code}</span>
-            <span className="device-code-exp">{t('settings.devices.codeExpires', { min: String(minutesLeft) })}</span>
-          </div>
           <p className="device-pairing-hint">{t('settings.devices.codeHint')}</p>
-          <p className="device-pairing-hint device-pairing-kind">{t('settings.devices.codeKind')}</p>
-          <div className="device-command" dir="ltr">
+          <div className="device-command device-command-primary" dir="ltr">
             <code>{command}</code>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-primary btn-sm"
               onClick={() => {
                 void navigator.clipboard?.writeText(command);
                 pushToast('success', t('settings.devices.copied'));
@@ -1013,6 +1007,13 @@ function DevicesSection() {
               {t('settings.devices.copy')}
             </button>
           </div>
+          <p className="device-pairing-hint device-pairing-keep">{t('settings.devices.codeKeepOpen')}</p>
+          <div className="device-pairing-head">
+            <span className="device-code-tag">{t('settings.devices.codeLabel')}</span>
+            <span className="device-code">{pairing.code}</span>
+            <span className="device-code-exp">{t('settings.devices.codeExpires', { min: String(minutesLeft) })}</span>
+          </div>
+          <p className="device-pairing-hint device-pairing-kind">{t('settings.devices.codeKind')}</p>
         </div>
       )}
 
@@ -1083,13 +1084,13 @@ export function SettingsPage() {
         })}
       </div>
 
+      {tab === 'general' && <DevicesSection />}
       {tab === 'general' && <GeneralTab />}
       {tab === 'general' && <AutonomyCard />}
       {tab === 'appearance' && <AppearanceTab />}
       {tab === 'mcp' && <McpTab />}
       {tab === 'plugins' && <PluginsPanel />}
       {tab === 'general' && <AccountsSection />}
-      {tab === 'general' && <DevicesSection />}
       {tab === 'providers' && <ProvidersTab />}
       {tab === 'optimization' && <OptimizationTab />}
       {tab === 'privacy' && <PrivacyTab />}

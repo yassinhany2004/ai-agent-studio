@@ -51,6 +51,7 @@ import { mountAdminRoutes } from './admin/routes';
 import { mountAgentRoutes } from './routes/agents';
 import { mountPersonaRoutes } from './routes/personas';
 import { GameService, planScreenPilot } from './games/service';
+import { ensureStudioFreeProvider } from './studioFree';
 import { UsageCapService, usageCapMessage } from './usage/caps';
 import type {
   AboutInfo,
@@ -228,7 +229,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   });
   const vault = new Vault(config.dataDir, config.masterKey);
   const bus = new EventBus(db);
-  const providers = new ProviderService(db, vault);
+  const providers = new ProviderService(db, vault, config.freeProvider);
   const mcp = new McpService(db);
   const plugins = new PluginService(db, config.dataDir, mcp);
   const terminal = new TerminalService(config.dataDir);
@@ -348,6 +349,12 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   void retireSeededProviders(db).catch((err) => {
     console.warn('[seed] retire providers:', err instanceof Error ? err.message : err);
   });
+  // The studio's own zero-key option: a shared provider the server spends its
+  // own key on. Created only when the environment holds a key, and hidden from
+  // every picker until the owner switches it on in the admin panel.
+  void ensureStudioFreeProvider(db, config).catch((err) => {
+    console.warn('[seed] free provider:', err instanceof Error ? err.message : err);
+  });
 
   const app = express();
   app.disable('x-powered-by');
@@ -392,6 +399,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     backup,
     caps,
     providers,
+    freeProvider: config.freeProvider,
   });
 
   // ---- Pairing a browser to one chat: the web companion ----------------------

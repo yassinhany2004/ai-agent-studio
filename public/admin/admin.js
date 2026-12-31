@@ -173,6 +173,8 @@
         renderLimits(limits.users || []);
         var reg = await api('/api/admin/registration');
         renderRegistration(reg.mode);
+        var free = await api('/api/admin/free-provider');
+        renderFreeProvider(free);
       } else if (tab === 'logs') {
         await loadLogs();
       }
@@ -666,6 +668,62 @@
           var out = await api('/api/admin/registration', { method: 'PUT', body: { mode: value } });
           renderRegistration(out.mode);
         } catch (err) {
+          alert(err && err.message ? err.message : 'تعذر الحفظ');
+        }
+      };
+    }
+  }
+
+  // The studio's own zero-key option. Off until the owner turns it on; without
+  // a key in the environment there is nothing to turn on, and the card says so.
+  function renderFreeProvider(info) {
+    var el = $('free-provider-card');
+    if (!el) return;
+    var on = !!info.available;
+    var badge = !info.configured
+      ? '<span class="badge off">مفيش مفتاح</span>'
+      : on
+        ? '<span class="badge ok">مفتوح للزوار</span>'
+        : '<span class="badge">مقفول</span>';
+    var head =
+      '<div class="row" style="padding:14px 16px 0;gap:10px;align-items:center">' +
+      '<strong>المزوّد المجاني بتاع الاستوديو</strong>' +
+      badge +
+      '<span class="spacer"></span>' +
+      (info.configured
+        ? '<label class="row" style="gap:6px;align-items:center"><input type="checkbox" id="free-provider-toggle"' +
+          (info.enabled ? ' checked' : '') +
+          ' /> مفعّل</label>'
+        : '') +
+      '</div>';
+    var body = !info.configured
+      ? '<div class="hint" style="padding:6px 16px 14px">مفيش مفتاح متظبط على السيرفر، فالمزوّد مش ظاهر في القائمة خالص. ظبط <code>AI_AGENT_STUDIO_FREE_PROVIDER_KEY</code> في بيئة السيرفر وأعد التشغيل، وبعدها تقدر تفتحه من هنا.</div>'
+      : '<div class="hint" style="padding:6px 16px 14px">' +
+        'الزائر بيستخدم مفتاح الاستوديو من غير ما يدخل مفتاح، ومش بيشوفه أبداً. الحد ' +
+        esc(String(info.perAccountDaily || 0)) +
+        ' رد لكل حساب في اليوم، وسقف الخادم كله ' +
+        esc(String(info.serverDaily || 0)) +
+        ' رد في اليوم. استُهلك النهاردة: ' +
+        esc(String(info.usedToday || 0)) +
+        ' (يوم UTC: ' +
+        esc(String(info.day || '')) +
+        ').' +
+        (info.models && info.models.length ? ' الموديلات: ' + esc(info.models.join('، ')) + '.' : '') +
+        '</div>';
+    el.innerHTML = head + body;
+    var toggle = $('free-provider-toggle');
+    if (toggle) {
+      toggle.onchange = async function () {
+        try {
+          var out = await api('/api/admin/free-provider', { method: 'PUT', body: { enabled: !!toggle.checked } });
+          out.perAccountDaily = info.perAccountDaily;
+          out.serverDaily = info.serverDaily;
+          out.usedToday = info.usedToday;
+          out.day = info.day;
+          out.models = info.models;
+          renderFreeProvider(out);
+        } catch (err) {
+          toggle.checked = !toggle.checked;
           alert(err && err.message ? err.message : 'تعذر الحفظ');
         }
       };

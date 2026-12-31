@@ -53,14 +53,10 @@
     try { s.removeItem(KEY); } catch (e) { /* private mode */ }
   }
 
-  // #root is never empty: index.html paints a boot placeholder into it so a slow
-  // first load shows a real state instead of a black screen. The app has mounted
-  // only when that placeholder is gone - otherwise the splash alone would count
-  // as a working page and the guard would never fire on a dead bundle.
+  // The app has mounted when #root holds something that is not our own card.
   function mounted() {
     var el = document.getElementById('root');
     if (!el || !el.children.length) return false;
-    if (document.getElementById('boot-placeholder')) return false;
     // Our own card is not the app either: counting it would clear the stage the
     // moment the guard painted, and the next load would start the sequence again.
     if (document.getElementById('boot-guard-card')) return false;
@@ -72,39 +68,21 @@
     if (watch) { clearInterval(watch); watch = null; }
   }
 
-  function card(title, body, button) {
-    return (
-      '<div id="boot-guard-card" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;' +
-      'font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0C130F;color:#E8F2EC;direction:rtl">' +
-      '<div style="max-width:420px;text-align:center">' +
-      '<div style="font-size:18px;font-weight:700;margin-bottom:8px">' + title + '</div>' +
-      '<div style="font-size:14px;line-height:1.7;opacity:.8;margin-bottom:18px">' + body + '</div>' +
-      (button
-        ? '<button id="boot-guard-reload" style="font:inherit;font-weight:700;padding:12px 22px;border-radius:12px;' +
-          'border:0;background:#7CE3AE;color:#06251A;cursor:pointer">' + button + '</button>'
-        : '<div style="font-size:13px;opacity:.6">لحظة واحدة…</div>') +
-      '<div style="font-size:12px;opacity:.5;margin-top:14px" id="boot-guard-note">AI Agent Studio</div>' +
-      '</div></div>'
-    );
-  }
-
-  function paint(kind, reason) {
+  // The only screen this file may ever paint: one plain reload button, after every
+  // automatic stage is spent. No explanation, no progress, nothing else.
+  function paintManual() {
     if (done || mounted()) return;
     var el = document.getElementById('root');
     if (!el) return;
-    if (kind === 'offline') {
-      el.innerHTML = card('مفيش اتصال بالإنترنت', 'الصفحة محتاجة اتصال عشان تفتح. اتأكد من الشبكة وجرب تاني.', 'تحديث الصفحة');
-    } else if (kind === 'fixing') {
-      el.innerHTML = card('بصلّح الصفحة…', 'في مشكلة في تحميل التطبيق، وبحاول أصلحها تلقائيًا. استنى لحظة.', '');
-    } else {
-      el.innerHTML = card('الصفحة لم تفتح صح', 'حصلت مشكلة في تحميل التطبيق. اضغط الزر لتحديث الصفحة وتنضيف النسخة القديمة المحفوظة.', 'تحديث الصفحة');
-    }
-    var note = document.getElementById('boot-guard-note');
-    if (note) note.textContent = reason || 'AI Agent Studio';
+    el.innerHTML =
+      '<div id="boot-guard-card" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#0C130F;direction:rtl">' +
+      '<button id="boot-guard-reload" type="button" style="font:inherit;font-weight:700;padding:14px 26px;border-radius:12px;' +
+      'border:0;background:#7CE3AE;color:#06251A;cursor:pointer">تحديث الصفحة</button>' +
+      '</div>';
     var b = document.getElementById('boot-guard-reload');
     if (b) {
       b.addEventListener('click', function () {
-        b.textContent = '...';
+        b.disabled = true;
         setStage(3);
         hardReset(false);
       });
@@ -208,7 +186,7 @@
       })
       .catch(function () {
         // The server did not answer at all. Nothing cached is at fault, so keep
-        // the offline shell and let the worker show its waking page on one reload.
+        // the offline shell and let the worker show it on one reload.
         setStage(2);
         hardReset(true);
       });
@@ -217,7 +195,7 @@
   function recover(reason) {
     if (done || busy || mounted()) return;
     if (navigator.onLine === false) {
-      paint('offline', 'Offline — ' + reason);
+      paintManual();
       stop();
       return;
     }
@@ -225,20 +203,19 @@
     var stage = readStage();
     if (stage >= 2) {
       setStage(3);
-      paint('manual', 'Reload — ' + reason);
+      paintManual();
       busy = false;
       return;
     }
     if (stage === 1) {
       // A previous load already spent the cache-busted retry.
       setStage(2);
-      paint('fixing', 'Clearing the cached copy — ' + reason);
       hardReset(false);
       return;
     }
     setStage(1);
-    paint('fixing', 'Retrying with a fresh copy — ' + reason);
     retryFresh();
+    void reason;
   }
 
   window.addEventListener(
@@ -248,7 +225,11 @@
       if (t && t.tagName === 'SCRIPT') {
         if (t.src) failedSrc = t.src;
         recover('script failed to load');
+        return;
       }
+      // Anything thrown while the page is still booting is a failed mount too.
+      // Waiting for the mount timeout turns a one-line throw into six extra seconds.
+      if (!mounted()) recover('startup error');
     },
     true,
   );

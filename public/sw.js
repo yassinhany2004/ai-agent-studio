@@ -5,7 +5,7 @@
  *  - Hashed static assets under /assets/: cache-first.
  *  - Other same-origin GET static files: stale-while-revalidate.
  */
-const VERSION = 'aias-v8';
+const VERSION = 'aias-v9';
 // Everything is resolved against the registration scope so the app works from a
 // sub-path (GitHub Pages project sites) as well as from the domain root.
 const APP_SHELL = new URL('./', self.registration.scope).href;
@@ -13,8 +13,7 @@ const API_PREFIX = new URL('api/', self.registration.scope).pathname;
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const OFFLINE_URL = new URL('offline.html', APP_SHELL).href;
-const WAKING_URL = new URL('waking.html', APP_SHELL).href;
-const SHELL_URLS = [APP_SHELL, OFFLINE_URL, WAKING_URL, new URL('manifest.webmanifest', APP_SHELL).href, new URL('icons/favicon.svg', APP_SHELL).href, new URL('icons/icon-192.png', APP_SHELL).href, new URL('icons/icon-512.png', APP_SHELL).href];
+const SHELL_URLS = [APP_SHELL, OFFLINE_URL, new URL('manifest.webmanifest', APP_SHELL).href, new URL('icons/favicon.svg', APP_SHELL).href, new URL('icons/icon-192.png', APP_SHELL).href, new URL('icons/icon-512.png', APP_SHELL).href];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -58,8 +57,8 @@ self.addEventListener('fetch', (event) => {
     // A slow answer is not a failure. While the request is in flight the browser is
     // already showing its own progress, and drawing our own screen over a request
     // that is still going to succeed is what made an ordinary mobile open look like
-    // a dead site. Only a request that actually fails gets a page of ours, and that
-    // page polls until the origin answers again and then moves on by itself.
+    // a dead site. A request that fails gets the offline shell or a bare 503 - never
+    // a screen of ours that pretends the server is still starting up.
     event.respondWith(
       (async () => {
         try {
@@ -70,8 +69,6 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         } catch (err) {
-          const waking = await caches.match(WAKING_URL);
-          if (waking) return waking;
           const offline = await caches.match(OFFLINE_URL);
           if (offline) return offline;
           return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });

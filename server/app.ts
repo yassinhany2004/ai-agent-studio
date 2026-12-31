@@ -602,7 +602,26 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
 
   app.post('/api/device/pair', ah(async (req, res) => {
     const body = req.body || {};
-    const paired = await devices.pair({ code: String(body.code || ''), name: body.name, platform: body.platform });
+    const code = String(body.code || '');
+    // A code belongs to the account that generated it. A signed-in client may
+    // only redeem its own: B holding A's six digits gets nowhere. A request
+    // with no session is the worker path (a fresh machine has no account yet),
+    // so there the code stays the credential it was designed to be.
+    const who = await auth.resolve(req);
+    if (who.via === 'account' || who.via === 'access_code') {
+      const owned = await devices.codeBelongsTo(code, who.userId || '');
+      if (!owned) {
+        res.status(403).json({
+          error: {
+            code: 'CODE_NOT_YOURS',
+            message: 'That pairing code belongs to another account.',
+            messageAr: 'كود الربط ده بتاع حساب تاني.',
+          },
+        });
+        return;
+      }
+    }
+    const paired = await devices.pair({ code, name: body.name, platform: body.platform });
     if (!paired) {
       res.status(400).json({ error: { code: 'PAIR_FAILED', message: 'That pairing code is wrong or expired. Generate a new one in Settings → Devices.', messageAr: 'كود الربط غلط أو انتهت صلاحيته. اعمل كود جديد من الإعدادات ← الأجهزة.' } });
       return;

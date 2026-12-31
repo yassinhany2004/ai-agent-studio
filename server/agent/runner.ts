@@ -8,6 +8,7 @@ import type { Vault } from '../crypto';
 import type { ProviderService } from '../providers/service';
 import { ProviderError, errorCodeToMessages } from '../providers/errors';
 import { FREE_TIER_PER_ACCOUNT_DAILY, FREE_TIER_SERVER_CEILING, FREE_TIER_SHARED_DAILY, consumeFreeTierReply, isFreeTierProvider } from '../freeTier';
+import { consumeStudioFreeReply, isStudioFreeProvider, studioFreeLimits, studioFreeStatus } from '../studioFree';
 import type { ChatResult, ProviderChatRequest, ToolDefinition } from '../providers/types';
 import type { SkillEngine } from '../skills/engine';
 import { buildAgentContext, getAllowedSkills, resolveLanguage, type LoadedSkillInfo } from './context';
@@ -720,29 +721,57 @@ export class AgentRunner {
         let requestSystem = context.system;
         let requestMessages = context.messages;
         let requestTools: ToolDefinition[] | undefined = toolSchemas.length ? toolSchemas : undefined;
-        if (isFreeTierProvider(provider as any)) {
-          // One shared endpoint, open registration: count the reply per account
-          // and per UTC day before spending the server's shared allowance.
-          const quota = await consumeFreeTierReply(db, session.ownerId ?? null);
+        // Free paths: the legacy shared endpoint and the studio's own provider
+        // both spend an allowance the owner is paying for. Both are counted per
+        // account and per UTC day before the call, and both run trimmed with no
+        // agent tools.
+        const studioFree = isStudioFreeProvider(provider as any);
+        if (studioFree || isFreeTierProvider(provider as any)) {
+          const limits = studioFreeLimits(this.deps.config);
+          let quota: { allowed: boolean; reason: 'account' | 'server' | null; used: number; limit: number };
+          if (studioFree) {
+            // Read on every round, not only when the picker was drawn: the owner
+            // switching the option off has to stop a chat that is already open.
+            const status = await studioFreeStatus(db, this.deps.config);
+            if (!status.available) {
+              throw new RunnerError(
+                status.configured
+                  ? 'The studio free option is turned off on this server. Pick another model or add your own provider key.'
+                  : 'The studio free option is not configured on this server. Add your own provider key to keep going.',
+                'STUDIO_FREE_UNAVAILABLE',
+              );
+            }
+            quota = await consumeStudioFreeReply(db, session.ownerId ?? null, limits);
+          } else {
+            // One shared endpoint, open registration: count the reply per account
+            // and per UTC day before spending the server's shared allowance.
+            quota = await consumeFreeTierReply(db, session.ownerId ?? null);
+          }
           if (!quota.allowed) {
             const accountCap = quota.reason === 'account';
+            const code = studioFree ? 'STUDIO_FREE_CAP' : 'FREE_TIER_CAP';
+            const messageAr = studioFree
+              ? accountCap
+                ? `النسخة المجانية من الاستوديو بتسمح بـ ${limits.perAccountDaily} رد يومياً لكل حساب، وحسابك استهلكهم. تتجدد الساعة 12 منتصف الليل UTC. أضف مفتاح مزوّد من عندك للمتابعة من غير حد.`
+                : `المزوّد المجاني بتاع الاستوديو خلص النهاردة على مستوى الخادم (${quota.used} من ${limits.serverDaily} رد). يتجدد الساعة 12 منتصف الليل UTC. أضف مفتاح مزوّد من عندك.`
+              : accountCap
+                ? `الخطة المجانية تسمح بـ ${FREE_TIER_PER_ACCOUNT_DAILY} ردود يومياً لكل حساب، وحسابك استهلكها. تتجدد الساعة 12 منتصف الليل UTC. للنموذج الكامل أضف مفتاح مزوّد من عندك.`
+                : `الخطة المجانية المشتركة خلصت النهاردة: استُهلك ${FREE_TIER_SERVER_CEILING} من ${FREE_TIER_SHARED_DAILY} رد على مستوى الخادم. تتجدد الساعة 12 منتصف الليل UTC. أضف مفتاح مزوّد من عندك.`;
+            const messageEn = studioFree
+              ? accountCap
+                ? `The studio free option allows ${limits.perAccountDaily} replies a day per account, and this account has used them. It resets at 00:00 UTC. Add your own provider key for unlimited replies.`
+                : `The studio free option is out of replies for today: ${quota.used} of its ${limits.serverDaily} daily replies are already used across this server. It resets at 00:00 UTC. Add your own provider key to keep going.`
+              : accountCap
+                ? `The free trial allows ${FREE_TIER_PER_ACCOUNT_DAILY} replies a day per account, and this account has used them.`
+                : `The shared free trial is used up for today (${FREE_TIER_SERVER_CEILING} of ${FREE_TIER_SHARED_DAILY} replies across this server).`;
             await this.emit(run, 'notice', {
-              code: 'FREE_TIER_CAP',
+              code,
               limit: quota.limit,
               used: quota.used,
-              messageAr: accountCap
-                ? `الخطة المجانية تسمح بـ ${FREE_TIER_PER_ACCOUNT_DAILY} ردود يومياً لكل حساب، وحسابك استهلكها. تتجدد الساعة 12 منتصف الليل UTC. للنموذج الكامل أضف مفتاح مزوّد من عندك.`
-                : `الخطة المجانية المشتركة خلصت النهاردة: استُهلك ${FREE_TIER_SERVER_CEILING} من ${FREE_TIER_SHARED_DAILY} رد على مستوى الخادم. تتجدد الساعة 12 منتصف الليل UTC. أضف مفتاح مزوّد من عندك.`,
-              messageEn: accountCap
-                ? `The free trial allows ${FREE_TIER_PER_ACCOUNT_DAILY} replies a day per account, and this account has used them.`
-                : `The shared free trial is used up for today (${FREE_TIER_SERVER_CEILING} of ${FREE_TIER_SHARED_DAILY} replies across this server).`,
+              messageAr,
+              messageEn,
             });
-            throw new RunnerError(
-              accountCap
-                ? `The free trial allows ${FREE_TIER_PER_ACCOUNT_DAILY} replies a day per account, and this account has used them. It resets at 00:00 UTC. Add your own provider key for unlimited replies.`
-                : `The shared free trial is out of replies for today: ${FREE_TIER_SERVER_CEILING} of its ${FREE_TIER_SHARED_DAILY} daily replies are already used across this server. It resets at 00:00 UTC. Add your own provider key to keep going.`,
-              'FREE_TIER_CAP',
-            );
+            throw new RunnerError(messageEn, code);
           }
           const trimmed = trimForFreeTier(context.system, context.messages as any, toolSchemas);
           requestSystem = trimmed.system;
@@ -750,14 +779,24 @@ export class AgentRunner {
           requestTools = undefined;
           if (!freeTierNoticeSent) {
             freeTierNoticeSent = true;
-            await this.emit(run, 'notice', {
-              code: 'FREE_TIER_TRIMMED',
-              dropped: trimmed.dropped,
-              messageAr:
-                `الخطة المجانية (تجربة): نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، وبحد أقصى ${FREE_TIER_PER_ACCOUNT_DAILY} لكل حساب، وأدوات الوكيل معطّلة، والسياق مختصر. للنموذج الكامل أضف مفتاح مزوّد من عندك.`,
-              messageEn:
-                `Free trial: about 100 replies a day shared by everyone on this server, at most ${FREE_TIER_PER_ACCOUNT_DAILY} per account, agent tools off, context trimmed. For the full experience, add your own provider key.`,
-            });
+            await this.emit(
+              run,
+              'notice',
+              studioFree
+                ? {
+                    code: 'STUDIO_FREE_NOTICE',
+                    limit: limits.perAccountDaily,
+                    used: quota.used,
+                    messageAr: `انت على المزوّد المجاني بتاع الاستوديو: مفتاح الاستوديو المشترك، ومن غير مفتاح من عندك. ${limits.perAccountDaily} رد يومياً لكل حساب، وأدوات الوكيل معطّلة، والسياق مختصر. للنموذج الكامل أضف مفتاح مزوّد من عندك.`,
+                    messageEn: `You are on the studio free option: the studio's shared key, no key of your own. ${limits.perAccountDaily} replies a day per account, agent tools off, context trimmed. For the full experience, add your own provider key.`,
+                  }
+                : {
+                    code: 'FREE_TIER_TRIMMED',
+                    dropped: trimmed.dropped,
+                    messageAr: `الخطة المجانية (تجربة): نحو ١٠٠ رد يومياً مشتركة بين كل من يستخدم هذا الخادم، وبحد أقصى ${FREE_TIER_PER_ACCOUNT_DAILY} لكل حساب، وأدوات الوكيل معطّلة، والسياق مختصر. للنموذج الكامل أضف مفتاح مزوّد من عندك.`,
+                    messageEn: `Free trial: about 100 replies a day shared by everyone on this server, at most ${FREE_TIER_PER_ACCOUNT_DAILY} per account, agent tools off, context trimmed. For the full experience, add your own provider key.`,
+                  },
+            );
           }
         }
 

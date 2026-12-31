@@ -31,6 +31,10 @@ export interface LeakResult {
  */
 function normalizeMarkup(input: string): string {
   return input
+    // A spaced form of the same tokens shows up too: "< | DSML | calls>".
+    .replace(/<\s+\|/g, '<|')
+    .replace(/<\/\s+\|/g, '</|')
+    .replace(/\|\s+>/g, '|>')
     .replace(/\uFF5C/g, '|')
     .replace(/\u2581/g, ' ')
     .replace(/\uFF1C/g, '<')

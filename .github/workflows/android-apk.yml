@@ -67,7 +67,10 @@ jobs:
 
       - name: Build signed APK
         env:
-          AIAS_APP_URL: https://ai-agent-studio-fbws.onrender.com/
+          # The address the app opens. Overridable from Settings -> Variables so a
+          # hostname change does not need a new commit; the value below is the one
+          # his phone can actually resolve.
+          AIAS_APP_URL: ${{ vars.AIAS_APP_URL || 'https://ai-agent-studio.216-24-57-1.sslip.io/' }}
         run: |
           SHA="${{ steps.stamp.outputs.sha }}"
           command -v aapt2
@@ -88,9 +91,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.stamp.outputs.sha }}
+          AIAS_APP_URL: ${{ vars.AIAS_APP_URL || 'https://ai-agent-studio.216-24-57-1.sslip.io/' }}
         run: |
           TAG="apk-latest"
-          NOTES="Android APK built from commit $SHA. Live URL: https://ai-agent-studio-fbws.onrender.com/"
+          NOTES="Android APK built from commit $SHA. Live URL: ${AIAS_APP_URL:-https://ai-agent-studio.216-24-57-1.sslip.io/}"
           gh release delete "$TAG" --yes --cleanup-tag || true
           gh release create "$TAG" /tmp/ai-agent-studio.apk \
             --title "Android APK (latest)" \

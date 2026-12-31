@@ -112,6 +112,8 @@ export interface AgentRunnerDeps {
   schedules?: unknown;
   /** Per-account daily caps; when present, a run cannot start or continue past them. */
   caps?: UsageCapService;
+  /** Devices: used only to target a chat at the account's single device. */
+  devices?: { soleDevice(ownerId: string): Promise<string | null> };
 }
 
 /**
@@ -1433,7 +1435,10 @@ export class AgentRunner {
       callId: call.id,
       ownerId: session.ownerId ?? null,
       workspaceDir: session.workspaceDir,
-      deviceId: session.deviceId ?? null,
+      // The chat's own choice wins. Otherwise, an account with exactly one device
+      // gets it, so the first tool call in a new chat runs instead of asking.
+      deviceId: session.deviceId
+        ?? (session.ownerId && this.deps.devices ? await this.deps.devices.soleDevice(session.ownerId) : null),
       dataDir: config.dataDir,
       signal: run.controller.signal,
       emit: (type, data) => {

@@ -155,13 +155,14 @@ function ToolCallCard({ call, result, liveTool, hasMessage }: ToolCallViewProps)
   const info = toolInfo(call.name);
   const Icon = info.icon;
   const meta = result?.meta || {};
-  let status: 'ok' | 'error' | 'denied' | 'cancelled' | 'running' | 'pending' = 'running';
+  let status: 'ok' | 'error' | 'denied' | 'cancelled' | 'limited' | 'running' | 'pending' = 'running';
   if (result) {
-    status = meta.cancelled ? 'cancelled' : meta.denied ? 'denied' : meta.isError ? 'error' : 'ok';
+    status = meta.limited ? 'limited' : meta.cancelled ? 'cancelled' : meta.denied ? 'denied' : meta.isError ? 'error' : 'ok';
   } else if (liveTool) {
     if (liveTool.status === 'pending_approval') status = 'pending';
     else if (liveTool.status === 'denied') status = 'denied';
     else if (liveTool.status === 'cancelled') status = 'cancelled';
+    else if (liveTool.status === 'limited') status = 'limited';
     else if (liveTool.status === 'error') status = 'error';
     else if (liveTool.status === 'ok') status = 'ok';
     else status = 'running';
@@ -186,6 +187,10 @@ function ToolCallCard({ call, result, liveTool, hasMessage }: ToolCallViewProps)
     ) : status === 'denied' ? (
       <span className="tool-status err">
         <XCircle size={14} /> {t('message.denied')}
+      </span>
+    ) : status === 'limited' ? (
+      <span className="tool-status muted" title={t('message.limited')}>
+        <AlertTriangle size={14} /> {t('message.limited')}
       </span>
     ) : status === 'cancelled' ? (
       <span className="tool-status muted">
@@ -345,52 +350,6 @@ function DeviceMenu() {
   const [open, setOpen] = useState(false);
   const [devices, setDevices] = useState<DevicePublic[]>([]);
   const ref = useRef<HTMLDivElement>(null);
-  const [linking, setLinking] = useState(false);
-
-  const deviceLabel = () => {
-    const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent || '';
-    if (/Android/i.test(ua)) return 'Android';
-    if (/iPhone|iPad|iPod/i.test(ua)) return 'iPhone';
-    if (/Mac/i.test(ua)) return 'Mac';
-    if (/Windows/i.test(ua)) return 'Windows';
-    if (/Linux/i.test(ua)) return 'Linux';
-    return 'This device';
-  };
-
-  // One tap: this client registers itself against the account and the chat is
-  // pointed at it. The key it keeps means the next visit needs no tap at all.
-  const linkSelf = async () => {
-    if (!activeSession) return;
-    const key = window.localStorage.getItem('aias-device-key') || '';
-    if (!key) {
-      // This browser has never registered a device. Do not invent one here: a
-      // row with no worker behind it is a target that can only fail. Show what
-      // the account actually has, or say how to add one.
-      if (!devices.length) {
-        pushToast('error', t('chat.noDevices'));
-        return;
-      }
-      setOpen(true);
-      return;
-    }
-    setLinking(true);
-    try {
-      const res = await api.linkDeviceSelf({
-        key,
-        name: deviceLabel(),
-        platform: typeof navigator === 'undefined' ? '' : navigator.platform,
-        kind: 'computer',
-      });
-      window.localStorage.setItem('aias-device-key', res.key);
-      await updateSession({ deviceId: res.deviceId });
-      pushToast('success', t('chat.deviceLinked', { name: res.name }));
-      setOpen(false);
-    } catch (err) {
-      pushToast('error', (err as Error).message);
-    } finally {
-      setLinking(false);
-    }
-  };
 
   useEffect(() => {
     if (!open) return;
@@ -419,28 +378,6 @@ function DeviceMenu() {
     };
   }, []);
 
-  // A device this browser linked before is chosen as soon as a chat opens with
-  // no target, so a known device never asks again.
-  useEffect(() => {
-    if (!activeSession || activeSession.deviceId) return;
-    const key = window.localStorage.getItem('aias-device-key');
-    if (!key) return;
-    let alive = true;
-    void (async () => {
-      try {
-        const res = await api.linkDeviceSelf({ key });
-        if (!alive) return;
-        window.localStorage.setItem('aias-device-key', res.key);
-        await updateSession({ deviceId: res.deviceId });
-      } catch {
-        /* the button stays there to do it by hand */
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [activeSession?.id, activeSession?.deviceId]);
-
   const current = devices.find((d) => d.id === activeSession?.deviceId) || null;
   const panic = async () => {
     if (!current) return;
@@ -466,18 +403,6 @@ function DeviceMenu() {
 
   return (
     <div className="persona-menu" ref={ref}>
-      {!current && (
-        <button
-          type="button"
-          className="control-btn device-btn link-self-btn"
-          onClick={() => void linkSelf()}
-          disabled={!activeSession || linking || liveActive}
-          title={t('chat.linkThisDeviceHint')}
-        >
-          <MonitorSmartphone size={15} />
-          <span className="control-label">{linking ? t('chat.linkingDevice') : t('chat.linkThisDevice')}</span>
-        </button>
-      )}
       <button
         type="button"
         className={cx('control-btn device-btn', current && 'on-device')}

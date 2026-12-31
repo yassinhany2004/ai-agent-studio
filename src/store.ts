@@ -1231,6 +1231,7 @@ export const useApp = create<AppState>()((set, get) => {
                 durationMs: ev.data?.durationMs,
                 truncated: !!ev.data?.truncated,
                 originalChars: ev.data?.originalChars,
+                ...(ev.data?.imageUrl ? { imageUrl: String(ev.data.imageUrl) } : {}),
               },
               createdAt: ev.ts,
             };

@@ -1014,6 +1014,13 @@ function DevicesSection() {
             <span className="device-code-exp">{t('settings.devices.codeExpires', { min: String(minutesLeft) })}</span>
           </div>
           <p className="device-pairing-hint device-pairing-kind">{t('settings.devices.codeKind')}</p>
+          <div className="device-windows-download">
+            <a className="btn btn-secondary btn-sm" href={`${origin}/api/device/worker-windows.cmd`} download>
+              <Laptop size={14} /> {t('settings.devices.downloadWindows')}
+            </a>
+            <span className="device-pairing-hint">{t('settings.devices.downloadWindowsHint')}</span>
+          </div>
+          <p className="device-pairing-hint device-pairing-note">{t('settings.devices.downloadWindowsNote')}</p>
         </div>
       )}
 

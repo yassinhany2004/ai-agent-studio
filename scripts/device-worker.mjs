@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, readdirSync, unlinkSync, mkdirSync } from 'node:fs';
 import { homedir, hostname, platform } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
 const MAX_OUTPUT = 20_000;
@@ -25,6 +26,12 @@ function arg(name, fallback = '') {
 }
 
 const server = (arg('server') || process.env.AIAS_SERVER || '').replace(/\/+$/, '');
+/** Seconds of microphone audio one spoken command records. */
+const VOICE_SECONDS = Math.max(2, Math.min(20, Number(arg('voice-seconds', '6')) || 6));
+/** The global hotkey that starts a spoken command, in Windows form: CTRL+ALT+SPACE. */
+const HOTKEY = arg('hotkey', 'CTRL+ALT+SPACE');
+/** Presence is on by default on Windows; --no-presence keeps the worker headless. */
+const PRESENCE_WANTED = process.argv.includes('--no-presence') ? false : process.platform === 'win32';
 if (!server) {
   console.error('Missing --server. Example: node device-worker.mjs --server https://your-studio.onrender.com');
   process.exit(1);
@@ -115,10 +122,12 @@ function refuseInput(what) {
 function panic(reason) {
   PANIC = true;
   INPUT_OFF_REASON = reason || 'stopped';
-  // Release anything a drag may have left pressed.
+  // Release anything a drag may have left pressed, and any modifier the agent
+  // was holding: a stuck Ctrl after a stop is the difference between a machine
+  // the user can use and one that behaves like it is broken.
   try {
     if (process.platform === 'win32') {
-      spawn('powershell', ['-NoProfile', '-Command', 'Add-Type -MemberDefinition "[DllImport(\"user32.dll\")]public static extern void mouse_event(int f,int x,int y,int d,int e);" -Name M -Namespace W; [W.M]::mouse_event(4,0,0,0,0)'], { stdio: 'ignore' });
+      spawn('powershell', ['-NoProfile', '-Command', 'Add-Type -MemberDefinition "[DllImport(\"user32.dll\")]public static extern void mouse_event(int f,int x,int y,int d,int e); [DllImport(\"user32.dll\")]public static extern void keybd_event(byte k,byte s,uint f,int e);" -Name M -Namespace W; [W.M]::mouse_event(4,0,0,0,0); [W.M]::mouse_event(16,0,0,0,0); foreach ($k in 0x10,0x11,0x12,0x5B,0x5C,0x0D,0x09) { [W.M]::keybd_event($k,0,2,0) }'], { stdio: 'ignore' });
     } else {
       spawn('xdotool', ['mouseup', '1'], { stdio: 'ignore' });
       spawn('xdotool', ['mouseup', '3'], { stdio: 'ignore' });
@@ -620,6 +629,270 @@ function handleJob(job) {
   return { ok: false, output: `Unknown job kind: ${kind}`, exitCode: null };
 }
 
+
+/* ------------------------------------------------------------------ *
+ * Presence on the machine
+ *
+ * The agent is only useful if reaching it does not mean finding a browser tab.
+ * On Windows the worker starts a small helper (device-presence.ps1) that owns
+ * a tray icon, a global hotkey and the Esc-Esc stop gesture, and prints one
+ * line per event. This side does the work: it records, resamples, posts and
+ * tells the studio to stop. The helper holds no token and decides nothing.
+ *
+ * Everything here is Windows-only for now; on other platforms the worker is
+ * exactly what it was.
+ * ------------------------------------------------------------------ */
+
+const PRESENCE_HELPER = 'device-presence.ps1';
+const PRESENCE_LOCAL = join(homedir(), '.aias-presence.ps1');
+let PRESENCE = null;
+let VOICE_BUSY = false;
+
+/**
+ * The helper next to this file when the repo is checked out, or the copy the
+ * studio serves when the worker was downloaded on its own (the one-line start).
+ */
+async function presenceScriptPath() {
+  const beside = join(fileURLToPath(new URL('.', import.meta.url)), PRESENCE_HELPER);
+  if (existsSync(beside)) return beside;
+  if (existsSync(PRESENCE_LOCAL)) return PRESENCE_LOCAL;
+  try {
+    const res = await fetch(`${server}/api/device/presence.ps1`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (!/param\s*\(/i.test(text)) throw new Error('the studio did not return the helper');
+    writeFileSync(PRESENCE_LOCAL, text, 'utf8');
+    return PRESENCE_LOCAL;
+  } catch (err) {
+    console.log(`[presence] could not fetch the helper (${String(err?.message || err)}). Hotkey and tray stay off.`);
+    return '';
+  }
+}
+
+/** RIFF/WAVE -> format plus the raw sample bytes. Null when it is not a WAV. */
+function decodeWav(buf) {
+  if (!buf || buf.length < 44) return null;
+  if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null;
+  let off = 12;
+  let fmt = null;
+  let data = null;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString('ascii', off, off + 4);
+    const size = buf.readUInt32LE(off + 4);
+    const start = off + 8;
+    if (id === 'fmt ' && size >= 16) {
+      fmt = {
+        format: buf.readUInt16LE(start),
+        channels: buf.readUInt16LE(start + 2),
+        sampleRate: buf.readUInt32LE(start + 4),
+        bits: buf.readUInt16LE(start + 14),
+      };
+      // WAVE_FORMAT_EXTENSIBLE: the real format is the first two bytes of the GUID.
+      if (fmt.format === 0xFFFE && size >= 26) fmt.format = buf.readUInt16LE(start + 24);
+    } else if (id === 'data') {
+      data = buf.subarray(start, Math.min(buf.length, start + size));
+    }
+    off = start + size + (size % 2);
+  }
+  if (!fmt || !data || !fmt.channels || !fmt.sampleRate || !fmt.bits) return null;
+  return { ...fmt, data };
+}
+
+/** Any PCM WAV -> mono float samples in -1..1. */
+function toMonoFloat(wav) {
+  const { data, bits, format, channels } = wav;
+  const bytes = Math.max(1, Math.round(bits / 8));
+  const frames = Math.floor(data.length / bytes / channels);
+  const out = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    let sum = 0;
+    for (let c = 0; c < channels; c++) {
+      const o = (i * channels + c) * bytes;
+      let v = 0;
+      if (format === 3 && bits === 32) v = data.readFloatLE(o);
+      else if (bits === 16) v = data.readInt16LE(o) / 32768;
+      else if (bits === 8) v = (data[o] - 128) / 128;
+      else if (bits === 24) v = (((data[o] | (data[o + 1] << 8) | (data[o + 2] << 16)) << 8) >> 8) / 8388608;
+      else if (bits === 32) v = data.readInt32LE(o) / 2147483648;
+      sum += v;
+    }
+    out[i] = sum / channels;
+  }
+  return out;
+}
+
+/** Linear-interpolation resample. Speech at 16 kHz is what the studio's STT takes. */
+function resample(samples, fromRate, toRate = 16000) {
+  if (!samples.length) return samples;
+  if (!fromRate || fromRate === toRate) return samples;
+  const ratio = fromRate / toRate;
+  const outLen = Math.max(1, Math.floor(samples.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(samples.length - 1, i0 + 1);
+    const t = pos - i0;
+    out[i] = samples[i0] * (1 - t) + samples[i1] * t;
+  }
+  return out;
+}
+
+/**
+ * Drop the silence a push-to-talk recording always carries at both ends. A
+ * recording with no speech in it comes back empty, and an empty command is not
+ * sent: transcribing room noise only produces a run nobody asked for.
+ */
+function trimSilence(samples, rate = 16000, threshold = 0.012) {
+  const frame = Math.max(1, Math.round(rate * 0.02));
+  const frames = Math.floor(samples.length / frame);
+  let first = -1;
+  let last = -1;
+  for (let f = 0; f < frames; f++) {
+    let sum = 0;
+    for (let i = 0; i < frame; i++) {
+      const v = samples[f * frame + i];
+      sum += v * v;
+    }
+    if (Math.sqrt(sum / frame) > threshold) {
+      if (first < 0) first = f;
+      last = f;
+    }
+  }
+  if (first < 0) return new Float32Array(0);
+  // Keep 150 ms of room either side so the first and last syllable survive.
+  const pad = Math.round(rate * 0.15);
+  const from = Math.max(0, first * frame - pad);
+  const to = Math.min(samples.length, (last + 1) * frame + pad);
+  return samples.subarray(from, to);
+}
+
+/** Mono float samples -> the base64 PCM16 the studio's transcribe endpoint takes. */
+function pcm16Base64(samples) {
+  const buf = Buffer.alloc(samples.length * 2);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    buf.writeInt16LE(Math.round(v * 32767), i * 2);
+  }
+  return buf.toString('base64');
+}
+
+/** Record one spoken command and hand it to the studio as a new run. */
+async function voiceCommand() {
+  if (VOICE_BUSY) {
+    console.log('[voice] still sending the last command.');
+    return;
+  }
+  if (!TOKEN) {
+    console.log('[voice] the worker is not connected yet, so there is nothing to send to.');
+    return;
+  }
+  VOICE_BUSY = true;
+  const wav = join(process.env.TEMP || homedir(), `aias-voice-${Date.now()}.wav`);
+  try {
+    const script = await presenceScriptPath();
+    if (!script) return;
+    console.log(`[voice] recording ${VOICE_SECONDS}s - speak now`);
+    const rec = await run(
+      'powershell',
+      ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', script, '-Mode', 'record', '-Out', wav, '-Seconds', String(VOICE_SECONDS)],
+      (VOICE_SECONDS + 25) * 1000,
+    );
+    if (rec.code !== 0 || !existsSync(wav)) {
+      console.log(`[voice] recording failed: ${(rec.err || rec.out || `exit ${rec.code}`).trim()}`);
+      return;
+    }
+    const bytes = readFileSync(wav);
+    try { unlinkSync(wav); } catch { /* temp */ }
+    const wavInfo = decodeWav(bytes);
+    if (!wavInfo) {
+      console.log('[voice] the recorder wrote a file this worker cannot read.');
+      return;
+    }
+    const mono = trimSilence(resample(toMonoFloat(wavInfo), wavInfo.sampleRate));
+    if (mono.length < 16000 * 0.35) {
+      console.log('[voice] heard nothing, so nothing was sent.');
+      return;
+    }
+    const res = await fetch(`${server}/api/device/voice`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ audio: pcm16Base64(mono) }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      console.log(`[voice] the studio refused it: ${body?.error?.message || `HTTP ${res.status}`}`);
+      return;
+    }
+    console.log(body.started
+      ? `[voice] "${body.text}" -> run started in chat ${body.sessionId}`
+      : `[voice] "${body.text || '(nothing heard)'}" - no run started`);
+  } catch (err) {
+    console.log(`[voice] ${String(err?.message || err)}`);
+  } finally {
+    VOICE_BUSY = false;
+  }
+}
+
+/** Stop input now: locally first, so a dead network cannot leave keys held. */
+async function stopInput(reason) {
+  panic(reason);
+  if (!TOKEN) return;
+  try {
+    const res = await fetch(`${server}/api/device/panic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ reason }),
+    });
+    if (res.ok) console.log('[stop] the studio was told to stop this device.');
+  } catch {
+    /* the local stop already happened, which is the part that matters */
+  }
+}
+
+/** Start the tray/hotkey helper. It is a convenience, never a dependency. */
+async function startPresence() {
+  if (!PRESENCE_WANTED || PRESENCE) return;
+  const script = await presenceScriptPath();
+  if (!script) return;
+  try {
+    PRESENCE = spawn(
+      'powershell',
+      ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', script, '-Mode', 'presence', '-Hotkey', HOTKEY],
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+    );
+  } catch (err) {
+    console.log(`[presence] could not start: ${String(err?.message || err)}`);
+    PRESENCE = null;
+    return;
+  }
+  let buf = '';
+  PRESENCE.stdout.on('data', (chunk) => {
+    buf += chunk.toString();
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (!line) continue;
+      if (line === 'hotkey' || line === 'voice') void voiceCommand();
+      else if (line === 'esc2') void stopInput('Esc pressed twice on the keyboard');
+      else if (line === 'stop') void stopInput('Stop from the tray');
+      else if (line === 'ready') console.log(`[presence] tray is live. ${HOTKEY} records a command, Esc Esc stops input.`);
+      else if (line === 'ready-nohotkey') console.log(`[presence] tray is live, but ${HOTKEY} is taken by another app. Use the tray item.`);
+      else if (line === 'quit') console.log('[presence] closed from the tray. The worker keeps running.');
+      else console.log(`[presence] ${line}`);
+    }
+  });
+  PRESENCE.stderr.on('data', (chunk) => {
+    const text = chunk.toString().trim();
+    if (text) console.log(`[presence] ${text}`);
+  });
+  PRESENCE.on('exit', (code) => {
+    PRESENCE = null;
+    console.log(`[presence] helper exited (${code ?? 'signal'}). Input control still works; the hotkey and tray do not.`);
+  });
+}
+
 async function connect(token) {
   TOKEN = token;
   const res = await fetch(`${server}/api/device/stream`, {
@@ -750,6 +1023,9 @@ async function main() {
     saveState({ server, token, deviceId: paired.deviceId, name: paired.name });
     console.log(`Paired as "${paired.name}". Token saved to ${STATE_FILE} (keep it private).`);
   }
+  // The tray and the hotkey come up with the worker, so the machine is one
+  // keystroke away from the agent from the moment the worker is running.
+  void startPresence();
   for (;;) {
     try {
       await connect(token);
@@ -774,6 +1050,10 @@ async function main() {
     }
   }
 }
+
+process.on('exit', () => {
+  try { PRESENCE?.kill(); } catch { /* already gone */ }
+});
 
 main().catch((err) => {
   console.error(String(err?.message || err));

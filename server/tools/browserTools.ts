@@ -9,8 +9,9 @@
  * Every call has a timeout inside BrowserService and surfaces its error text to
  * the model, so a broken selector becomes a readable message rather than a hang.
  */
-import type { AgentTool, ToolRuntime } from './types';
+import { toolImage, type AgentTool, type ToolRuntime } from './types';
 import type { BrowserService } from '../browser/service';
+import fs from 'node:fs';
 
 function need(ctx: ToolRuntime): BrowserService {
   const svc = (ctx as any).browser as BrowserService | undefined;
@@ -77,7 +78,7 @@ export function createBrowserTools(browser: BrowserService): AgentTool[] {
   const screenshot: AgentTool = {
     name: 'browser_screenshot',
     description:
-      'Take a PNG screenshot of the page currently open in the agent browser and return a link to it. Read-only. Use it when the user needs to see what the page looks like.',
+      'Take a PNG screenshot of the page currently open in the agent browser and return it as a picture you can see, plus a link to it. Read-only. Use it to check what the page really shows before you click or type.',
     parameters: { type: 'object', properties: {} },
     kind: 'read',
     modes: ['plan', 'build'],
@@ -85,9 +86,18 @@ export function createBrowserTools(browser: BrowserService): AgentTool[] {
     execute: async (_args, ctx) => {
       const svc = need(ctx);
       const shot = await svc.screenshot(ctx.sessionId, ctx.ownerId ?? null);
+      // The PNG is on disk, so the model gets the page as a picture instead of
+      // a link it cannot open. A read failure is not fatal: the link still works.
+      let image;
+      try {
+        image = toolImage(fs.readFileSync(shot.file), 'image/png', 'screenshot of the page in the agent browser', shot.url);
+      } catch {
+        image = undefined;
+      }
       return {
         output: `Screenshot saved (${Math.round(shot.bytes / 1024)} KB): ![screenshot](${shot.url})\nOpen it at ${shot.url}`,
         data: { url: shot.url },
+        image,
       };
     },
   };

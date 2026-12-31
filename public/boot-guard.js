@@ -61,6 +61,9 @@
     var el = document.getElementById('root');
     if (!el || !el.children.length) return false;
     if (document.getElementById('boot-placeholder')) return false;
+    // Our own card is not the app either: counting it would clear the stage the
+    // moment the guard painted, and the next load would start the sequence again.
+    if (document.getElementById('boot-guard-card')) return false;
     return true;
   }
   function stop() {
@@ -71,7 +74,7 @@
 
   function card(title, body, button) {
     return (
-      '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;' +
+      '<div id="boot-guard-card" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;' +
       'font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0C130F;color:#E8F2EC;direction:rtl">' +
       '<div style="max-width:420px;text-align:center">' +
       '<div style="font-size:18px;font-weight:700;margin-bottom:8px">' + title + '</div>' +

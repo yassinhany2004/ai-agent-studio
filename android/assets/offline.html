@@ -88,12 +88,34 @@
         <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>
       </svg>
     </div>
-    <h1>الخادم المحلي غير متصل</h1>
-    <p class="en">Local server is not running on 127.0.0.1:8787</p>
-    <p>شغّل خادم <strong>AI Agent Studio</strong> من تطبيق الطرفية (Termux / NovaTerm) ثم اضغط إعادة المحاولة:</p>
-    <code>cd /home/AI-AGENT-STUDIO &amp;&amp; npm start</code>
-    <button type="button" onclick="location.href='http://127.0.0.1:8787/'">إعادة المحاولة / Retry</button>
-    <p class="hint">التطبيق يحتاج الخادم المحلي لتشغيل الذكاء الاصطناعي، قاعدة البيانات، ومختبر الهندسة العكسية (jadx / apktool).</p>
+    <h1>مش قادر يوصل للسيرفر</h1>
+    <p class="en">Could not reach the server</p>
+    <p id="off-host" dir="ltr" class="hint"></p>
+    <button type="button" id="off-retry">جرّب تاني / Retry</button>
+    <p id="off-version" class="hint" hidden>الإصدار <span id="off-version-num" dir="ltr"></span></p>
+    <div id="off-local" hidden>
+      <p>شغّل خادم <strong>AI Agent Studio</strong> من تطبيق الطرفية (Termux / NovaTerm) ثم اضغط إعادة المحاولة:</p>
+      <code>cd /home/AI-AGENT-STUDIO &amp;&amp; npm start</code>
+      <p class="hint">التطبيق يحتاج الخادم المحلي لتشغيل الذكاء الاصطناعي، قاعدة البيانات، ومختبر الهندسة العكسية (jadx / apktool).</p>
+    </div>
   </main>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var tried = q.get('url') || '';
+      var version = q.get('v') || '';
+      var host = '';
+      try { host = tried ? new URL(tried).host : ''; } catch (e) { host = tried; }
+      if (host) document.getElementById('off-host').textContent = 'العنوان اللي جرّبناه: ' + host;
+      if (version) {
+        document.getElementById('off-version-num').textContent = version;
+        document.getElementById('off-version').hidden = false;
+      }
+      if (!host) document.getElementById('off-local').hidden = false;
+      document.getElementById('off-retry').addEventListener('click', function () {
+        location.replace(tried || 'http://127.0.0.1:8787/');
+      });
+    })();
+  </script>
 </body>
 </html>

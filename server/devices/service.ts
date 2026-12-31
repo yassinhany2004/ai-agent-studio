@@ -119,10 +119,13 @@ function uid(prefix: string): string {
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
+/**
+ * Six digits, because that is what the phone app asks for and types. A code is
+ * read off a screen and entered on a phone, so the shorter numeric form wins;
+ * uniqueness is checked against live rows before it is handed out.
+ */
 function pairingCode(): string {
-  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const part = () => Array.from({ length: 4 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
-  return `${part()}-${part()}`;
+  return String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 }
 
 export class DeviceService {
@@ -137,6 +140,7 @@ export class DeviceService {
       "ALTER TABLE devices ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'computer'",
       "ALTER TABLE devices ADD COLUMN IF NOT EXISTS target TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE devices ADD COLUMN IF NOT EXISTS parent_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE devices ADD COLUMN IF NOT EXISTS device_key TEXT NOT NULL DEFAULT ''",
     ]) {
       await this.db.sql.prepare(ddl).run().catch(() => undefined);
     }
@@ -155,7 +159,16 @@ export class DeviceService {
   async createPairingCode(ownerId: string): Promise<{ code: string; expiresAt: number }> {
     const id = uid('dev');
     const now = Date.now();
-    const value = pairingCode();
+    // Six digits is a small space: never hand out one that a live row already
+    // holds, or two people could pair to the same code.
+    let value = pairingCode();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const clash = (await this.db.sql
+        .prepare('SELECT 1 AS hit FROM devices WHERE pairing_code = ? AND revoked_at IS NULL')
+        .get(value)) as { hit?: number } | undefined;
+      if (!clash) break;
+      value = pairingCode();
+    }
     const expiresAt = now + 10 * 60 * 1000;
     await this.db.sql
       .prepare('INSERT INTO devices (id, owner_id, name, platform, token_hash, pairing_code, code_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -164,7 +177,7 @@ export class DeviceService {
   }
 
   async pair(input: { code: string; name?: string; platform?: string }): Promise<{ deviceId: string; token: string; name: string } | null> {
-    const normalized = String(input.code || '').trim().toUpperCase().replace(/\s+/g, '');
+    const normalized = String(input.code || '').trim().toUpperCase().replace(/[\s-]+/g, '');
     if (!normalized) return null;
     const row = (await this.db.sql
       .prepare('SELECT * FROM devices WHERE pairing_code = ? AND revoked_at IS NULL')
@@ -172,10 +185,69 @@ export class DeviceService {
     if (!row || !row.code_expires_at || row.code_expires_at < Date.now()) return null;
     const token = crypto.randomBytes(32).toString('hex');
     const name = (input.name || '').trim().slice(0, 60) || 'My machine';
+    const platform = (input.platform || '').slice(0, 60);
+    // A phone is not a computer: it answers the phone_* jobs and nothing else.
+    // Classifying it here is what lets the phone tools find it at all.
+    const kind = /android|ios|iphone|phone/i.test(platform) ? 'phone' : 'computer';
     await this.db.sql
-      .prepare('UPDATE devices SET token_hash = ?, pairing_code = NULL, code_expires_at = NULL, name = ?, platform = ?, last_seen_at = ? WHERE id = ?')
-      .run(hashToken(token), name, (input.platform || '').slice(0, 60), Date.now(), row.id);
+      .prepare('UPDATE devices SET token_hash = ?, pairing_code = NULL, code_expires_at = NULL, name = ?, platform = ?, last_seen_at = ?, kind = ? WHERE id = ?')
+      .run(hashToken(token), name, platform, Date.now(), kind, row.id);
     return { deviceId: row.id, token, name };
+  }
+
+  /**
+   * A device that links itself instead of waiting for a pairing code.
+   *
+   * The client keeps the key it gets back, so the next call from the same client
+   * is a lookup, not a second row. Scoped to the owner, and a revoked row is
+   * never revived: the lookup only matches rows with revoked_at NULL.
+   */
+  async ensureSelf(
+    ownerId: string,
+    input: { key?: string; name?: string; platform?: string; kind?: 'computer' | 'phone' },
+  ): Promise<{ deviceId: string; key: string; token: string | null; name: string; created: boolean }> {
+    const key = String(input.key || '').trim().slice(0, 64);
+    const now = Date.now();
+    const platform = String(input.platform || '').slice(0, 60);
+    if (key) {
+      const existing = (await this.db.sql
+        .prepare('SELECT * FROM devices WHERE owner_id = ? AND device_key = ? AND revoked_at IS NULL')
+        .get(ownerId, key)) as DeviceRow | undefined;
+      if (existing) {
+        const name = String(input.name || '').trim().slice(0, 60) || existing.name;
+        await this.db.sql
+          .prepare('UPDATE devices SET last_seen_at = ?, name = ?, platform = ? WHERE id = ?')
+          .run(now, name, platform || existing.platform || '', existing.id);
+        return { deviceId: existing.id, key, token: null, name, created: false };
+      }
+    }
+    const id = uid('dev');
+    const freshKey = key || crypto.randomBytes(18).toString('hex');
+    const token = crypto.randomBytes(32).toString('hex');
+    const kind = input.kind === 'phone' ? 'phone' : 'computer';
+    const name = String(input.name || '').trim().slice(0, 60) || (kind === 'phone' ? 'My phone' : 'My machine');
+    await this.db.sql
+      .prepare(
+        'INSERT INTO devices (id, owner_id, name, platform, token_hash, pairing_code, code_expires_at, created_at, last_seen_at, kind, device_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(id, ownerId, name, platform, hashToken(token), null, null, now, now, kind, freshKey);
+    return { deviceId: id, key: freshKey, token, name, created: true };
+  }
+
+  /**
+   * The account's only device, when it has exactly one.
+   *
+   * This is what lets a chat target a device with no tap. It is deliberately
+   * silent as soon as there is a choice to make: pointing a run at a machine
+   * the user is not holding is worse than asking, so with two or more devices
+   * the session stays unlinked until someone picks one.
+   */
+  async soleDevice(ownerId: string): Promise<string | null> {
+    if (!ownerId) return null;
+    const rows = (await this.db.sql
+      .prepare("SELECT id FROM devices WHERE owner_id = ? AND revoked_at IS NULL AND (token_hash <> '' OR kind = 'phone')")
+      .all(ownerId)) as { id: string }[];
+    return rows.length === 1 ? rows[0].id : null;
   }
 
   async list(ownerId: string): Promise<DevicePublic[]> {

@@ -713,8 +713,9 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
 
     private void pairDevice() {
         final String code = codeInput.getText() == null ? "" : codeInput.getText().toString().trim();
-        if (code.length() != 6) {
-            toast("الكود ٦ أرقام من الموقع");
+        final String cleaned = code.toUpperCase().replaceAll("[\\s-]+", "");
+        if (!cleaned.matches("\\d{6}") && !cleaned.matches("[A-Z0-9]{8}")) {
+            toast("اكتب الكود اللي على الموقع: ٦ أرقام");
             return;
         }
         codeInput.setEnabled(false);

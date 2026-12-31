@@ -999,6 +999,7 @@ function DevicesSection() {
             <span className="device-code-exp">{t('settings.devices.codeExpires', { min: String(minutesLeft) })}</span>
           </div>
           <p className="device-pairing-hint">{t('settings.devices.codeHint')}</p>
+          <p className="device-pairing-hint device-pairing-kind">{t('settings.devices.codeKind')}</p>
           <div className="device-command" dir="ltr">
             <code>{command}</code>
             <button

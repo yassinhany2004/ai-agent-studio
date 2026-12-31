@@ -94,6 +94,20 @@ interface ActiveRun {
   pending: Map<string, PendingEntry>;
   startedAt: number;
   options: RunOptions;
+  /**
+   * Pictures the tools of the current round took. They ride on the very next
+   * model message and are dropped after it: an old screenshot is a stale map of
+   * a screen that has moved on, and it would cost tokens on every later turn.
+   */
+  pendingImages: PendingToolImage[];
+}
+
+/** One picture waiting for the next model message, with where it came from. */
+interface PendingToolImage {
+  callId: string;
+  tool: string;
+  alt: string;
+  dataUrl: string;
 }
 
 import type { McpService } from '../mcp/service';
@@ -176,6 +190,73 @@ const LOOP_GUARD_NOTE =
   'The agent repeated the same call three times without changing anything, so this turn was stopped. '
   + 'كرر الوكيل نفس الأمر ثلاث مرات دون تغيير، فأوقفت الدور. اطلب منه خطوة مختلفة أو وضّح له ما تريده.';
 const MAX_TOOL_OUTPUT_MODEL_CHARS = 7000;
+/**
+ * A screenshot rides to the model as base64, so its size is the size of the
+ * request. Providers refuse or bill hard for a huge one, and a picture that
+ * would fail the whole call is worse than no picture at all: past this many
+ * characters the runner leaves the image out and says so in the text.
+ */
+const MAX_TOOL_IMAGE_CHARS = 3_500_000;
+/**
+ * The checker a bounded tool asks after each of its own steps. It is a judge,
+ * not a planner: one question, one picture, a yes or a no.
+ */
+const PILOT_CHECK_SYSTEM = [
+  'You check one step of a computer-use task from a screenshot of the screen.',
+  'Answer in exactly this form: YES or NO on the first line, then one short sentence saying what you actually see.',
+  'Say YES only if the screenshot shows the thing that was expected. If the screen is unchanged, blank, or shows something else, say NO.',
+  'Do not guess and do not explain at length.',
+].join(' ');
+
+/** How many pictures one turn hands over; a round that took ten shots needs the last few. */
+const MAX_TOOL_IMAGES_PER_MESSAGE = 3;
+
+/**
+ * The message that puts what a tool saw in front of the model.
+ *
+ * It is a user turn because that is the only turn every provider carries image
+ * parts on, and it lands after the tool results it belongs to, so the model
+ * reads the output first and then looks at the picture.
+ */
+function toolImageMessage(images: PendingToolImage[]): ChatMessage | null {
+  if (!images.length) return null;
+  const sized = images.filter((img) => img.dataUrl.length <= MAX_TOOL_IMAGE_CHARS);
+  const usable = sized.slice(-MAX_TOOL_IMAGES_PER_MESSAGE);
+  const dropped = images.length - usable.length;
+  if (!usable.length) {
+    return {
+      role: 'user',
+      content:
+        'The tool results above took a picture, but it was too large to send to the model. '
+        + 'Take the screenshot again at a smaller size, or read the text output instead.',
+    };
+  }
+  const lines = usable.map((img, i) => `- Picture ${i + 1}: from ${img.tool}, ${img.alt}.`);
+  const content = [
+    'The tool results above came with pictures of the screen as it is right now. Look at them before your next step:',
+    ...lines,
+    'Coordinates you pass to the device tools are real screen pixels, the same pixels these pictures are made of.',
+    dropped > 0
+      ? `${dropped} older picture${dropped === 1 ? ' was' : 's were'} left out of this message to keep the request small.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return {
+    role: 'user',
+    content,
+    attachments: usable.map((img, i) => {
+      const mime = /^data:([^;,]+)/.exec(img.dataUrl)?.[1] || 'image/png';
+      return {
+        type: 'image' as const,
+        name: `${img.tool}-${i + 1}.png`,
+        mime,
+        size: Math.round((img.dataUrl.length * 3) / 4),
+        dataUrl: img.dataUrl,
+      };
+    }),
+  };
+}
 const MAX_TOOL_OUTPUT_LIVE_CHARS = 12_000;
 
 class RunnerError extends Error {
@@ -322,6 +403,7 @@ export class AgentRunner {
       pending: new Map(),
       startedAt: Date.now(),
       options,
+      pendingImages: [],
     };
     this.active.set(sessionId, run);
     void this.execute(run).catch((err) => {
@@ -807,6 +889,14 @@ export class AgentRunner {
                   },
             );
           }
+        }
+
+        // Whatever the tools of the last round saw goes on this message and
+        // nowhere else: it is the picture of the state the model is deciding on.
+        if (run.pendingImages.length) {
+          const pictureMessage = toolImageMessage(run.pendingImages);
+          run.pendingImages = [];
+          if (pictureMessage) requestMessages = [...requestMessages, pictureMessage];
         }
 
         const request: Omit<ProviderChatRequest, 'model'> = {
@@ -1357,6 +1447,7 @@ export class AgentRunner {
         durationMs: meta.durationMs ?? 0,
         truncated: !!meta.truncated,
         originalChars: meta.originalChars,
+        ...(meta.imageUrl ? { imageUrl: meta.imageUrl } : {}),
         messageId: row?.id,
       });
     } catch {
@@ -1573,6 +1664,53 @@ export class AgentRunner {
       browser: this.deps.browser,
       schedules: this.deps.schedules,
       webSearchKey: await this.getWebSearchKey(),
+      // A bounded tool (device_pilot) asks this after every step, so a sequence
+      // of clicks does not cost a planning turn each: one cheap question with
+      // the screenshot attached, answered by the utility model.
+      check: async (input) => {
+        const utility = await this.resolveUtilityModel(session.ownerId);
+        if (!utility) return null;
+        try {
+          const res = await this.deps.providers.completeUtility({
+            providerId: utility.providerId,
+            modelId: utility.modelId,
+            system: PILOT_CHECK_SYSTEM,
+            messages: [
+              {
+                role: 'user',
+                content: input.context ? `${input.question}\n\n${input.context}` : input.question,
+                attachments: input.imageDataUrl
+                  ? [{
+                      type: 'image' as const,
+                      name: 'screen.png',
+                      mime: 'image/png',
+                      size: Math.round((input.imageDataUrl.length * 3) / 4),
+                      dataUrl: input.imageDataUrl,
+                    }]
+                  : undefined,
+              },
+            ],
+            maxTokens: 90,
+            temperature: 0,
+            purpose: 'pilot_check',
+            // Never cached: two identical-looking screenshots are different steps.
+            cache: false,
+            signal: run.controller.signal,
+          });
+          const text = String(res.text || '').trim();
+          if (!text) return null;
+          if (res.usage.totalTokens > 0 || res.usage.cost > 0) {
+            await db.logUsage({ sessionId, providerId: utility.providerId, modelId: utility.modelId, purpose: 'pilot_check', usage: res.usage });
+          }
+          const yes = /^\s*(?:yes|yep|yeah|true|correct|نعم|أيوه|ايوه)\b/i.test(text);
+          const no = /^\s*(?:no|nope|false|incorrect|لا)\b/i.test(text);
+          return { yes: yes && !no, answer: text };
+        } catch {
+          // A checker that cannot answer is not a failed step: the tool treats
+          // a null verdict as "unverified" and carries on.
+          return null;
+        }
+      },
     };
 
     // 4. Validate/preview arguments. Models often send wrong args; return the error
@@ -1736,11 +1874,22 @@ export class AgentRunner {
     let rawOutput = '';
     let isError = false;
     let data: any;
+    /** Set when the tool returned a picture the user can open after a reload. */
+    let imageUrl: string | undefined;
     try {
       if (run.controller.signal.aborted) throw new ToolError('The run was stopped before the tool executed.');
       const res = await tool.execute(args, runtime);
       rawOutput = String(res.output ?? '');
       data = res.data;
+      if (res.image?.dataUrl) {
+        run.pendingImages.push({
+          callId: call.id,
+          tool: call.name,
+          alt: res.image.alt || 'the screen the tool returned',
+          dataUrl: res.image.dataUrl,
+        });
+        imageUrl = res.image.url;
+      }
       if (call.name === 'run_command' && data && ((data.exitCode ?? 0) !== 0 || data.timedOut || data.aborted)) isError = true;
     } catch (err) {
       isError = true;
@@ -1782,6 +1931,7 @@ export class AgentRunner {
         includedChars: optimized.includedChars,
         ...(data && data.exitCode !== undefined ? { exitCode: data.exitCode } : {}),
         ...(data?.timedOut ? { timedOut: true } : {}),
+        ...(imageUrl ? { imageUrl } : {}),
       },
       rawOutput,
     );

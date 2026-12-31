@@ -144,7 +144,7 @@ aapt2 link -o "$STAGE/base.apk" \
   "$STAGE/res.zip" \
   --min-sdk-version 24 \
   --target-sdk-version 31 \
-  --version-code 3 \
+  --version-code 4 \
   --version-name "$VERSION"
 
 # ---------------------------------------------------------------------------
@@ -164,6 +164,17 @@ if not url.endswith("/"):
 parsed = urlparse(url)
 origin = "%s://%s" % (parsed.scheme, parsed.netloc)
 
+# A second address, tried only when the first cannot be reached at all (a
+# blocked hostname, a dead domain). One build can then survive a hostname
+# change instead of forcing a new APK on the phone.
+fallback = os.environ.get("AIAS_FALLBACK_URL", "https://ai-agent-studio-fbws.onrender.com/").strip()
+fallback_origin = ""
+if fallback:
+    if not fallback.endswith("/"):
+        fallback += "/"
+    fb = urlparse(fallback)
+    fallback_origin = "%s://%s" % (fb.scheme, fb.netloc)
+
 def java_str(value):
     return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
@@ -173,8 +184,11 @@ out = (
     "public final class AppConfig {\n"
     '    public static final String START_URL = "%s";\n'
     '    public static final String APP_ORIGIN = "%s";\n'
+    '    /** Tried only when the first address cannot be reached at all. */\n'
+    '    public static final String FALLBACK_URL = "%s";\n'
+    '    public static final String FALLBACK_ORIGIN = "%s";\n'
     "}\n"
-) % (java_str(url), java_str(origin))
+) % (java_str(url), java_str(origin), java_str(fallback), java_str(fallback_origin))
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write(out)
 PY

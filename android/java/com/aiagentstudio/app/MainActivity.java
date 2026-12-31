@@ -967,7 +967,7 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
                         }
                         showingOffline = true;
                         view.stopLoading();
-                        view.loadUrl(OFFLINE_URL);
+                        view.loadUrl(offlineUrlFor(failed));
                     }
                 }
             }
@@ -1021,6 +1021,23 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         });
 
         webView.loadUrl(AppConfig.START_URL);
+    }
+
+    /**
+     * The offline page, told what it is standing in for: the address that failed
+     * and the version of the app doing the failing. Without those two the screen
+     * is a guess, and a guess is what has cost us two rounds of this already.
+     */
+    private String offlineUrlFor(String failedUrl) {
+        String version = "";
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            version = String.valueOf(info.versionName) + " (" + info.versionCode + ")";
+        } catch (Exception ignored) {
+            /* no version to show is better than no offline page */
+        }
+        return OFFLINE_URL + "?url=" + Uri.encode(failedUrl == null ? "" : failedUrl)
+                + "&v=" + Uri.encode(version);
     }
 
     private boolean isLocalAppUrl(String url) {

@@ -257,6 +257,8 @@ export type LiveEventType =
   | 'browser_active'
   | 'browser_closed'
   | 'subagent'
+  /** One step of a device_pilot sequence finished: what it did, and whether it worked. */
+  | 'pilot_step'
   | 'error';
 
 export interface LiveEvent {

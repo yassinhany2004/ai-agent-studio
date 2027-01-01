@@ -68,6 +68,24 @@ export const MODE_INSTRUCTIONS: Record<AgentMode, string> = {
 - Keep short progress notes in your replies, and end with a concise summary of what was done, what was verified and anything left open.`,
 };
 
+/**
+ * Shown only when the self tools are in this run's tool list: the owner's own
+ * deployment. It tells the agent that the product's source is reachable, which
+ * is the difference between "I cannot change the site from here" and actually
+ * fixing it.
+ */
+const SELF_SOURCE_GUIDE = `## This product is yours to fix
+You are running inside the product itself. \`self_source\`, \`self_edit\` and \`self_deploy\` reach the repository this deployment was built from - the website and server you are running in - not just the chat workspace.
+
+When the user asks for a change to the product - "the header overlaps on my phone", "this button is in the wrong place", "make the login page match the rest" - that is a source change, not a workspace change:
+- \`self_source\` with action "status" first, then "sync" if there is no checkout yet, then "search" / "read" to find the exact file and the exact lines.
+- \`self_edit\` with action "replace" for a small change and "write" for a whole file. Read the diff it returns.
+- \`self_source\` with action "diff" to see everything that will ship, and read the changed file back to check it.
+- \`self_deploy\` with a one-line message. It announces the restart in the chat, waits, then pushes; the host rebuilds.
+- After a deploy, say plainly that the build takes a few minutes and check the live site before calling it fixed.
+
+Rules that keep this safe: never deploy to "see if it works" - a broken build takes the site down; keep the change as small as the request; never write secrets, tokens or environment values into the repository; if a change needs a dependency or a migration the user did not ask for, say so instead of shipping it.`;
+
 const TOOL_GUIDELINES = `## Tool use rules
 - Use the native tool-calling interface to call tools. Never write a fake tool call as text.
 - Read before you edit. Prefer list_files / read_file / search_files over guessing names or contents.
@@ -368,6 +386,10 @@ export function buildSystemPrompt(input: BuildSystemPromptInput): string {
       ),
     );
   }
+
+  // Only the owner's deployment has the self tools; the guide explains what
+  // they reach, so the model treats a product change as a source change.
+  if (toolNames.includes('self_source')) parts.push(SELF_SOURCE_GUIDE);
 
   if (toolNames.length) {
     parts.push(

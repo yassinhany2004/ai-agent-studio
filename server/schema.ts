@@ -195,7 +195,12 @@ export const SQLITE_SCHEMA = `
     user_id TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
-    last_seen INTEGER NOT NULL
+    last_seen INTEGER NOT NULL,
+    -- How this session came to exist: 'password' for the sign-in form, 'device'
+    -- for a phone that traded its paired device token for a session, so a phone
+    -- session can be told apart from a browser one and revoked with its device.
+    source TEXT,
+    device_id TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 `;
@@ -388,7 +393,9 @@ export const POSTGRES_SCHEMA = `
     user_id TEXT NOT NULL,
     created_at BIGINT NOT NULL,
     expires_at BIGINT NOT NULL,
-    last_seen BIGINT NOT NULL
+    last_seen BIGINT NOT NULL,
+    source TEXT,
+    device_id TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 `;

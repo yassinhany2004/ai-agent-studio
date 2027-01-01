@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { scheduleLiveRecovery } from './store';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { applyLangToDocument, detectInitialLang } from './lib/dom';
 import './sukoon/sukoon.css';
@@ -74,6 +75,11 @@ createRoot(rootEl).render(
     </ErrorBoundary>
   </React.StrictMode>,
 );
+
+// A run lives on the server; this tab only watches it. Wire up the moments a
+// phone or a laptop comes back - visible again, online again, restored from the
+// back/forward cache - so the tab catches up instead of showing a stale screen.
+scheduleLiveRecovery();
 
 // Progressive Web App: register the app-shell service worker in production builds only.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

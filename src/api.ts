@@ -67,11 +67,37 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Provider failures come back as a 502 with the provider's own English message
+ * and no Arabic one (server/errors.ts turns every ProviderError into that shape),
+ * so an Arabic session used to read "invalid api key" in English. These name the
+ * fault in Arabic and keep the provider's wording after it, because that wording
+ * is what tells him which key or which model to fix.
+ */
+const PROVIDER_ERROR_AR: Record<string, string> = {
+  AUTH: 'المزوّد رفض المفتاح. راجع مفتاح API في الإعدادات.',
+  RATE_LIMIT: 'المزوّد رفض الطلب لأنه وصل حد المعدل. استنى شوية وجرّب تاني.',
+  FREE_QUOTA: 'خلصت الحصة المجانية عند المزوّد.',
+  NO_KEY: 'مفيش مفتاح API محفوظ للمزوّد ده. ضيفه من الإعدادات.',
+  NOT_FOUND: 'المزوّد مش لاقي الموديل المطلوب.',
+  NETWORK: 'مش قادر أوصل للمزوّد. راجع الشبكة.',
+  SERVER: 'المزوّد رجّع خطأ من عنده. جرّب تاني.',
+  PARSE: 'رد المزوّد مش مفهوم.',
+  BLOCKED: 'المزوّد حجب الطلب.',
+  BAD_REQUEST: 'المزوّد رفض الطلب.',
+};
+
 export function apiErrorText(err: unknown, lang: 'en' | 'ar'): string {
   if (err instanceof ApiError) {
     if (lang === 'ar' && err.messageAr) return err.messageAr;
     if (lang === 'ar' && err.code === 'NO_MODEL') {
       return 'لا يوجد نموذج ذكاء اصطناعي مُعدّ. أضف مزوّداً من الإعدادات ثم أعد المحاولة.';
+    }
+    // 502 is the provider path (server/errors.ts); a 404 from a missing session
+    // must not borrow the provider's wording.
+    if (lang === 'ar' && err.status === 502) {
+      const arabic = PROVIDER_ERROR_AR[err.code];
+      if (arabic) return err.message ? `${arabic} — ${err.message}` : arabic;
     }
     return err.message;
   }

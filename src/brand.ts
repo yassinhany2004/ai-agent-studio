@@ -2,7 +2,7 @@ import type { AboutInfo } from '../shared/types';
 
 /** Fallback branding shown before /api/about resolves (and if the server is offline). */
 export const BRAND_FALLBACK: AboutInfo = {
-  appName: 'AI Agent Studio',
+  appName: 'Nool',
   version: '1.0.0',
   developer: 'Yassin Hany',
   developerUrl: '',

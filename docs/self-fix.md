@@ -27,6 +27,24 @@ for the shell (its only writable path is the chat workspace, the app directory i
 read-only, `data/` is denied), but it is not the same boundary as the owner gate,
 and anything reasoning about what the agent can reach has to account for both.
 
+## Seeing the product, and reading it without being told where it is
+
+Two gaps the first review found, and what closes them:
+
+- **Its own signed-in screens.** The chat browser starts on a blank profile, so
+  every page of the product looked like a login form to the agent reviewing it.
+  `product_browse` mints a session for the agent's own account - hashed in the
+  database like any other, marked `source: agent`, fifteen minutes by default
+  and thirty at most - and writes it into the browser's cookie jar over CDP.
+  The cookie is HttpOnly, Secure on https, SameSite=Strict and bound to the
+  deployment's host. The token is never returned to the model, and the owner's
+  password is not stored anywhere.
+- **A workspace with the code in it.** The owner's new chats are seeded with a
+  read-only copy of the source at `product-source/` (no `node_modules`, no build
+  output, no git metadata, 40 MB ceiling), stamped with the commit it came from.
+  `self_source` action "workspace" refreshes it. The agent is never asked to
+  review code it cannot open.
+
 ## What it needs
 
 | Variable | Required | What it is |

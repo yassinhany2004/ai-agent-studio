@@ -112,7 +112,9 @@ export function LockScreen() {
                   dir="ltr"
                   disabled={authBusy}
                 />
-                <button type="button" className="lock-eye" onClick={() => setShow((v) => !v)} aria-label={show ? t('lock.hide') : t('lock.show')}>
+                {/* This toggle reveals the account password, not the access
+                    code, so it must not borrow the access-code labels. */}
+                <button type="button" className="lock-eye" onClick={() => setShow((v) => !v)} aria-label={show ? t('lock.hidePassword') : t('lock.showPassword')}>
                   {show ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
@@ -178,8 +180,15 @@ export function LockScreen() {
 
         <div className="lock-foot">
           <span>{about.copyright}</span>
-          <span className="lock-foot-sep">•</span>
-          <span className="lock-dev">{about.developer}</span>
+          {/* The copyright line already names him, so the footer used to read
+              "© 2027 Yassin Hany … • Yassin Hany". Only add the name when the
+              copyright does not already carry it. */}
+          {about.developer && !(about.copyright || '').includes(about.developer) && (
+            <>
+              <span className="lock-foot-sep">•</span>
+              <span className="lock-dev">{about.developer}</span>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -83,6 +83,8 @@ When the user asks for a change to the product - "the header overlaps on my phon
 - \`self_source\` with action "diff" to see everything that will ship, and read the changed file back to check it.
 - \`self_deploy\` with a one-line message. It announces the restart in the chat, waits, then pushes; the host rebuilds.
 - After a deploy, say plainly that the build takes a few minutes and check the live site before calling it fixed.
+- \`product_browse\` opens a page of this product in the chat browser signed in as the owner, so you can see a signed-in screen instead of a login form and check your own change on the running site.
+- The owner's chats start with a read-only copy of the source at \`product-source/\` in the workspace. Read it with the ordinary file tools; \`self_source\` action "workspace" refreshes it to the current commit.
 
 Rules that keep this safe: never deploy to "see if it works" - a broken build takes the site down; keep the change as small as the request; never write secrets, tokens or environment values into the repository; if a change needs a dependency or a migration the user did not ask for, say so instead of shipping it.`;
 

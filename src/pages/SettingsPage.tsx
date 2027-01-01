@@ -11,6 +11,7 @@ import { NotificationsCard } from '../components/Notifications';
 import { cx, formatDateTime } from '../lib/format';
 import { PROTOCOL_LABELS, type ModelPublic, type ProviderPublic, type ReToolStatus, type TestConnectionResult } from '../../shared/types';
 import type { I18nKey } from '../i18n';
+import { toolLabel } from '../i18n';
 import { ACCENT_CHOICES, BACKDROP_CHOICES } from '../../shared/appearance';
 import { PrivacyTab } from './PrivacyPage';
 
@@ -191,7 +192,7 @@ function GeneralTab() {
               {reTools.map((tool) => (
                 <div key={tool.name} className={cx('re-tool-chip', tool.available ? 'ok' : 'missing')} title={tool.purpose}>
                   {tool.available ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-                  <span className="re-tool-name">{(t as any)(`re.tools.${tool.name}`)}</span>
+                  <span className="re-tool-name">{toolLabel(t, tool.name)}</span>
                   <span className="re-tool-ver">{tool.available ? tool.version : t('re.tools.missing')}</span>
                 </div>
               ))}

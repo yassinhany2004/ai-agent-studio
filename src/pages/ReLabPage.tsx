@@ -34,6 +34,7 @@ import { ReLabReportView } from '../components/ReLabReport';
 import { cx, downloadText } from '../lib/format';
 import type { ReScanReport, ReToolStatus } from '../../shared/types';
 import type { I18nKey } from '../i18n';
+import { toolLabel } from '../i18n';
 
 const ACCEPT = '.apk,.xapk,.apks,.apkm,.jar,.aar,.ipa,.zip,.dex';
 
@@ -270,7 +271,7 @@ export function ReLabPage() {
           {(tools || []).map((tool) => (
             <div key={tool.name} className={cx('re-tool-chip', tool.available ? 'ok' : 'missing')} title={`${tool.purpose}${tool.version ? ` · ${tool.version}` : ''}`}>
               {tool.available ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-              <span className="re-tool-name">{(t as any)(`re.tools.${tool.name}`)}</span>
+              <span className="re-tool-name">{toolLabel(t, tool.name)}</span>
               <span className="re-tool-ver">{tool.available ? tool.version : t('re.tools.missing')}</span>
             </div>
           ))}

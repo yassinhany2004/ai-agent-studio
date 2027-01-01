@@ -604,6 +604,8 @@ const en = {
   're.tools.aapt': 'Manifest & badging inspector',
   're.tools.keytool': 'Certificate inspector',
   're.tools.java': 'Java runtime',
+  're.tools.frida': 'Runtime instrumentation',
+  're.tools.aapt2': 'Resource compiler',
 
   'skills.title': 'Skills Library',
   'skills.subtitle': 'Reusable instruction packs. Progressive disclosure keeps tokens low: only names and descriptions are in the prompt until a skill is used.',
@@ -1765,6 +1767,8 @@ const ar: Record<I18nKey, string> = {
   're.tools.aapt': 'فاحص البيان والبيانات الوصفية',
   're.tools.keytool': 'فاحص الشهادات',
   're.tools.java': 'بيئة تشغيل Java',
+  're.tools.frida': 'فحص التطبيقات وقت التشغيل',
+  're.tools.aapt2': 'مترجم الموارد',
 
   'skills.title': 'مكتبة المهارات',
   'skills.subtitle': 'حزم تعليمات قابلة لإعادة الاستخدام. الكشف التدريجي يوفّر الرموز: يُدرج في الموجّه الأسماء والأوصاف فقط حتى تُستخدم المهارة.',
@@ -2344,4 +2348,16 @@ export function dirOf(lang: Lang): 'rtl' | 'ltr' {
 
 export function makeT(lang: Lang): TFunction {
   return (key, vars) => translate(lang, key, vars);
+}
+
+/**
+ * Tool names come from the server's own list (GET /api/re/tools), so the
+ * dictionary can be one release behind a tool that ships later. A name with no
+ * label has to read as the tool's own name - printing `re.tools.frida` at a
+ * user is worse than printing "frida".
+ */
+export function toolLabel(t: TFunction, name: string): string {
+  const key = `re.tools.${name}` as I18nKey;
+  const text = t(key);
+  return text === key ? name : text;
 }

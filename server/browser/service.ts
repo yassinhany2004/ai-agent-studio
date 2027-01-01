@@ -154,6 +154,43 @@ export class BrowserService {
     return { url: currentUrl, title: browser.title, text };
   }
 
+  /**
+   * Put a cookie in this chat's browser before the next navigation. The value
+   * is passed straight to CDP and never returned, logged or shown to the model:
+   * the caller (the product's own self tools) mints it server-side for the
+   * agent's own account.
+   */
+  async signInWithCookie(
+    sessionId: string,
+    ownerId: string | null,
+    cookie: { name: string; value: string; domain: string; path?: string; httpOnly?: boolean; secure?: boolean; sameSite?: string; expires?: number },
+  ): Promise<boolean> {
+    const browser = await this.ensure(sessionId, ownerId);
+    await browser.cdp.send('Network.enable').catch(() => undefined);
+    const res = await withTimeout(
+      browser.cdp.send('Network.setCookie', {
+        name: cookie.name,
+        value: cookie.value,
+        domain: cookie.domain,
+        path: cookie.path || '/',
+        httpOnly: cookie.httpOnly !== false,
+        secure: cookie.secure !== false,
+        sameSite: cookie.sameSite || 'Strict',
+        ...(cookie.expires ? { expires: cookie.expires } : {}),
+      }),
+      CALL_TIMEOUT_MS,
+      'Setting the session cookie timed out.',
+    );
+    return !!(res as { success?: boolean })?.success;
+  }
+
+  /** Run an expression in the page and return its value, for checks like /api/auth/status. */
+  async evaluate(sessionId: string, ownerId: string | null, expression: string): Promise<any> {
+    const browser = await this.ensure(sessionId, ownerId);
+    const res = await withTimeout(evalExpr(browser.cdp, expression), CALL_TIMEOUT_MS, 'Evaluating in the page timed out.');
+    return res?.result?.value ?? null;
+  }
+
   async read(sessionId: string, ownerId: string | null, limit = 8000): Promise<string> {
     const browser = await this.ensure(sessionId, ownerId);
     const res = await withTimeout(

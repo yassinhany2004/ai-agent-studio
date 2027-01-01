@@ -92,6 +92,48 @@ describe('device session (the app login)', () => {
       .expect(401);
   });
 
+  it('registers the handset from the account itself, so signing in pairs the phone', async () => {
+    const app = await setup();
+    const client = request.agent(app.app);
+    const signup = await client
+      .post('/api/auth/signup')
+      .send({ email: 'self@example.com', password: 'correct-horse-9', name: 'Self' })
+      .expect(201);
+    const cookie = cookieFrom(signup.headers['set-cookie'] as unknown as string[]);
+
+    // What the app does straight after a successful sign-in.
+    const registered = await request(app.app)
+      .post('/api/devices/self')
+      .set('Cookie', cookie)
+      .send({ key: 'handset-key-1', name: 'Pixel 7', platform: 'android 14', kind: 'phone' })
+      .expect(200);
+    const device = registered.body;
+    expect(device).toMatchObject({ name: 'Pixel 7', created: true });
+    expect(String(device.token).length).toBeGreaterThan(20);
+
+    // That token is a device token like any other: it mints the session.
+    const minted = await request(app.app)
+      .post('/api/device/session')
+      .set('Authorization', `Bearer ${device.token}`)
+      .expect(200);
+    expect(minted.body).toMatchObject({ ok: true, session: { source: 'device', deviceId: device.deviceId } });
+
+    // A second start with the same key updates the row instead of adding one,
+    // and does not hand the token out again.
+    const again = await request(app.app)
+      .post('/api/devices/self')
+      .set('Cookie', cookie)
+      .send({ key: 'handset-key-1', name: 'Pixel 7', platform: 'android 14', kind: 'phone' })
+      .expect(200);
+    expect(again.body.deviceId).toBe(device.deviceId);
+    expect(again.body.token).toBeNull();
+
+    const list = await client.get('/api/devices').expect(200);
+    const rows = (list.body.devices as Array<{ id: string; selfRegistered: boolean }>).filter((d) => d.id === device.deviceId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].selfRegistered).toBe(true);
+  });
+
   it('refuses to mint without a device token, and rate-limits a device that keeps asking', async () => {
     const app = await setup();
     await request(app.app).post('/api/device/session').expect(401);

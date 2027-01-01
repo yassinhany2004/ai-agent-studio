@@ -10,6 +10,7 @@ import { SessionSettingsModal } from './components/SessionSettingsModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { Toasts, ConfirmHost } from './components/Toasts';
 import { LockScreen } from './components/LockScreen';
+import { NoolMark } from './components/NoolMark';
 import { AboutModal, BrandCredit } from './components/BrandCredit';
 import { ChatPage } from './pages/ChatPage';
 import { AutonomyStopBar } from './components/Autonomy';
@@ -103,6 +104,7 @@ function Splash({ error, onRetry }: { error?: string | null; onRetry?: () => voi
           <span className={cx('splash-eyebrow-dot', error ? 'is-offline' : '')} />
           {ar ? 'مساحة عمل محلية' : 'Local-first workspace'}
         </span>
+        <NoolMark size={76} animated className="splash-mark" />
         <h1>{t('appName')}</h1>
         {error ? (
           <>

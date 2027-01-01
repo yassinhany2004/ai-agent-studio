@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Users, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Laptop, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
+import { AlertTriangle, Users, BarChart3, CheckCircle2, Cog, Database, Download, Eye, EyeOff, Globe, Info, KeyRound, Keyboard, Laptop, Languages, Loader2, Monitor, Moon, Pencil, PlugZap, Plus, Puzzle, RefreshCw, Search, Server, Settings as SettingsIcon, ShieldCheck, ShieldOff, Smartphone, Sparkles, Sun, Trash2, XCircle, Zap, UserPlus, LogOut, Palette, Plug } from 'lucide-react';
 import { api, apiErrorText, type DevicePublic } from '../api';
 import { useApp } from '../store';
 import type { AuthUser } from '../../shared/types';
@@ -416,6 +416,8 @@ function ProvidersTab() {
   const isAdmin = !!useApp((s) => s.auth.user?.isOwner);
   const t = useApp((s) => s.t);
   const lang = useApp((s) => s.lang);
+  const settings = useApp((s) => s.settings);
+  const refreshSettings = useApp((s) => s.refreshSettings);
   const providers = useApp((s) => s.providers);
   const models = useApp((s) => s.models);
   const refreshModels = useApp((s) => s.refreshModels);
@@ -429,6 +431,23 @@ function ProvidersTab() {
   const [manualProvider, setManualProvider] = useState('');
   const [manualModelId, setManualModelId] = useState('');
   const [adding, setAdding] = useState(false);
+
+  // Only Gemini has a filter this app can reach: OpenAI's and Anthropic's live on
+  // those accounts, so the switch appears only where it would do something.
+  const hasGemini = providers.some((p) => p.protocol === 'gemini');
+  const [savingGemini, setSavingGemini] = useState(false);
+  const setGeminiFilters = async (next: boolean) => {
+    setSavingGemini(true);
+    try {
+      await api.patchSettings({ geminiFiltersOff: next });
+      await refreshSettings();
+      pushToast('success', t('settings.opt.saved'));
+    } catch (err) {
+      pushToast('error', apiErrorText(err, lang));
+    } finally {
+      setSavingGemini(false);
+    }
+  };
 
   const modelCount = (pid: string) => models.filter((m) => m.providerId === pid).length;
   const providerName = (pid: string) => providers.find((p) => p.id === pid)?.name || pid;
@@ -485,6 +504,33 @@ function ProvidersTab() {
 
   return (
     <div className="settings-tab-body">
+      {hasGemini && (
+        <section className="card settings-card">
+          <div className="settings-card-head">
+            <div>
+              <h2 className="settings-card-title">
+                <ShieldOff size={17} /> {t('settings.gemini.title')}
+              </h2>
+              <p className="hint">{t('settings.gemini.hint')}</p>
+            </div>
+            <div className="row-inline">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={!!settings?.geminiFiltersOff}
+                  disabled={savingGemini}
+                  onChange={(e) => void setGeminiFilters(e.target.checked)}
+                />
+                <span>{settings?.geminiFiltersOff ? t('settings.gemini.on') : t('settings.gemini.off')}</span>
+              </label>
+              <span className={cx('pill-soft', settings?.geminiFiltersOff && 'pill-warn')}>
+                {settings?.geminiFiltersOff ? t('settings.gemini.badgeOn') : t('settings.gemini.badgeOff')}
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="card settings-card">
         <div className="settings-card-head">
           <div>

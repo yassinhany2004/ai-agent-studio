@@ -477,6 +477,13 @@ export interface SettingsPublic {
   reTools?: ReToolStatus[];
   /** When true the agent runs tools without asking (per account). */
   autoApproveTools: boolean;
+  /**
+   * Gemini only: send every request with the safety filters switched off. Off by
+   * default, so an account that never asked for it gets exactly today's
+   * behaviour. OpenAI's and Anthropic's filters live on those accounts and no
+   * field of ours reaches them, which is why this is not called "model filters".
+   */
+  geminiFiltersOff: boolean;
 }
 
 export interface ReToolStatus {

@@ -12,6 +12,8 @@ export interface ProviderConfig {
   headers?: Record<string, string>;
   /** Header overrides for specific model families. */
   headerRules?: ProviderHeaderRule[];
+  /** Gemini only: every request goes out with the safety filters off. */
+  geminiFiltersOff?: boolean;
 }
 
 export interface ToolDefinition {

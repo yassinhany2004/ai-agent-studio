@@ -117,29 +117,43 @@ export class ProviderService {
     };
   }
 
-  resolveConfig(row: ProviderRow): ProviderConfig {
+  async resolveConfig(row: ProviderRow): Promise<ProviderConfig> {
     // The studio's own free provider carries no key in the database: its key is
     // read from the environment on every call and its endpoint comes from there
     // too, so nothing in the panel can point the shared key somewhere else.
+    let config: ProviderConfig;
     if (isStudioFreeProvider(row)) {
-      return {
+      config = {
         id: row.id,
         name: row.name,
         baseUrl: this.freeProvider?.baseUrl || row.base_url,
         protocol: (this.freeProvider?.protocol as Protocol) || row.protocol,
         apiKey: this.freeProvider?.key || '',
       };
+    } else {
+      // Headers the gateway wants on every request. Parsed here, on the one path
+      // a row becomes a config, so every caller sends them and none has to know.
+      const extra = parseProviderHeaders(row.headers_json);
+      config = {
+        id: row.id,
+        name: row.name,
+        baseUrl: row.base_url,
+        protocol: row.protocol,
+        apiKey: this.vault.decrypt(row.api_key_enc),
+        headers: extra.headers,
+        headerRules: extra.headerRules,
+      };
     }
-    const extra = parseProviderHeaders(row.headers_json);
-    return {
-      id: row.id,
-      name: row.name,
-      baseUrl: row.base_url,
-      protocol: row.protocol,
-      apiKey: this.vault.decrypt(row.api_key_enc),
-      headers: extra.headers,
-      headerRules: extra.headerRules,
-    };
+    // Gemini is the only provider whose filters this app can switch: the request
+    // body is the switch. A shared provider has no owner, so it reads the global
+    // setting instead of an account's.
+    if (config.protocol === 'gemini') {
+      const value = row.owner_id
+        ? await this.db.getUserSetting(row.owner_id, 'gemini_filters_off')
+        : await this.db.getSetting('gemini_filters_off');
+      if (value === 'true') config.geminiFiltersOff = true;
+    }
+    return config;
   }
 
   /**
@@ -331,13 +345,13 @@ export class ProviderService {
 
   async testExistingProvider(id: string, ownerId?: string | null): Promise<TestConnectionResult> {
     const row = await this.assertOwned(id, ownerId);
-    return this.runTest(this.resolveConfig(row));
+    return this.runTest(await this.resolveConfig(row));
   }
 
   private async fetchModelsForRow(row: ProviderRow): Promise<{ models: RemoteModel[]; latencyMs: number }> {
     const started = Date.now();
     const adapter = this.getAdapter(row.protocol);
-    const models = await adapter.fetchModels(this.resolveConfig(row));
+    const models = await adapter.fetchModels(await this.resolveConfig(row));
     return { models, latencyMs: Date.now() - started };
   }
 
@@ -495,7 +509,7 @@ export class ProviderService {
     }
     const model = await this.db.getModelByProviderModel(providerId, modelId);
     if (!model) throw new ProviderError('NOT_FOUND', `Model "${modelId}" is not configured for provider "${row.name}". Fetch models or add it manually.`);
-    return { row, model, config: this.resolveConfig(row) };
+    return { row, model, config: await this.resolveConfig(row) };
   }
 
   /**

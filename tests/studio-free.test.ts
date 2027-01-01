@@ -108,8 +108,8 @@ describe('studio free provider: configuration', () => {
     const { db, svc, config } = await setup();
     await ensureStudioFreeProvider(db, { freeProvider: config });
     const row = (await db.getProviderRow(STUDIO_FREE_PROVIDER_ID))!;
-    expect(svc.resolveConfig(row).apiKey).toBe('sk-studio-secret-value');
-    expect(svc.resolveConfig(row).baseUrl).toBe('https://api.example.test/v1');
+    expect((await svc.resolveConfig(row)).apiKey).toBe('sk-studio-secret-value');
+    expect((await svc.resolveConfig(row)).baseUrl).toBe('https://api.example.test/v1');
 
     await expect(svc.resolveModelForRun(STUDIO_FREE_PROVIDER_ID, 'free-mini', null)).rejects.toThrow(/turned off/i);
 

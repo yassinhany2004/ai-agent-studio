@@ -329,6 +329,7 @@ export const api = {
     webSearchApiKey: string;
     cacheEnabled: boolean;
     autoApproveTools: boolean;
+    geminiFiltersOff: boolean;
   }>) => request<SettingsPublic>('/api/settings', { method: 'PATCH', body: JSON.stringify(body) }),
   clearCache: () => request<{ ok: boolean; cacheEntries: number }>('/api/settings/cache/clear', { method: 'POST' }),
 

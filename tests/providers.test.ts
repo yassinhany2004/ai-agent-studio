@@ -112,7 +112,7 @@ describe('ProviderService', () => {
     const row = (await db.getProviderRow(created.id))!;
     expect(row.api_key_enc).toMatch(/^v1\./);
     expect(row.api_key_enc).not.toContain('sk-plaintext');
-    expect(await svc.resolveConfig(row).apiKey).toBe('sk-plaintext-abcdef123456');
+    expect((await svc.resolveConfig(row)).apiKey).toBe('sk-plaintext-abcdef123456');
   });
 
   it('requires a key for anthropic/gemini but allows keyless OpenAI-compatible endpoints', async () => {
@@ -131,10 +131,10 @@ describe('ProviderService', () => {
     const res1 = await svc.updateProvider(p.id, { name: 'One Renamed', baseUrl: 'http://127.0.0.1:2/v1' });
     expect(res1.provider.name).toBe('One Renamed');
     expect((await db.getProviderRow(p.id))!.api_key_enc).toBe(before);
-    expect(await svc.resolveConfig((await db.getProviderRow(p.id))!).apiKey).toBe('sk-first-key-111111');
+    expect((await svc.resolveConfig((await db.getProviderRow(p.id))!)).apiKey).toBe('sk-first-key-111111');
     const res2 = await svc.updateProvider(p.id, { apiKey: 'sk-second-key-222222' });
     expect(res2.provider.keyHint).toBe('••••••••2222');
-    expect(await svc.resolveConfig((await db.getProviderRow(p.id))!).apiKey).toBe('sk-second-key-222222');
+    expect((await svc.resolveConfig((await db.getProviderRow(p.id))!)).apiKey).toBe('sk-second-key-222222');
   });
 
   it('fetches models from the provider, stores them, and reports connection status', async () => {

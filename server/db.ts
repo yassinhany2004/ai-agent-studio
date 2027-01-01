@@ -360,6 +360,7 @@ export class StudioDB {
     await this.ensureBigIntTimestamps();
     await this.ensureSubAgentColumns();
     await this.ensureAgentColumns();
+    await this.seedGeminiFiltersForOwner();
     const now = Date.now();
     const existing = await this.sql.prepare('SELECT id FROM projects WHERE id = ?').get(DEFAULT_PROJECT_ID);
     if (!existing) {
@@ -1415,6 +1416,26 @@ export class StudioDB {
       } catch {
         /* table not created yet, or already BIGINT */
       }
+    }
+  }
+
+  /**
+   * The owner asked for Gemini's filters off on his own account, so the switch
+   * starts on there and stays off everywhere else (a missing row reads as off).
+   * Written once: an explicit "off" from him is never overwritten.
+   */
+  private async seedGeminiFiltersForOwner(): Promise<void> {
+    try {
+      await this.sql
+        .prepare(
+          `INSERT INTO user_settings (user_id, key, value)
+           SELECT id, 'gemini_filters_off', 'true' FROM users
+           WHERE is_owner = 1
+             AND NOT EXISTS (SELECT 1 FROM user_settings s WHERE s.user_id = users.id AND s.key = 'gemini_filters_off')`,
+        )
+        .run();
+    } catch {
+      /* older store without users, or the row already exists */
     }
   }
 

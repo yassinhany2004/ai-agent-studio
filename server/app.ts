@@ -1678,6 +1678,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       userName: (await scope.get('user_name')) || 'User',
       language: (await scope.get('language')) === 'ar' ? 'ar' : 'en',
       autoApproveTools: (await scope.get('auto_approve_tools')) !== 'false',
+      // Absent reads as off, which is what every account that never asked for it
+      // must keep: Gemini's body stays exactly as it is today.
+      geminiFiltersOff: (await scope.get('gemini_filters_off')) === 'true',
       utilityProviderId,
       utilityModelId,
       defaultProviderId,
@@ -3675,6 +3678,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       }
       if (body.autoApproveTools !== undefined) {
         await scope.set('auto_approve_tools', body.autoApproveTools ? 'true' : 'false');
+      }
+      if (body.geminiFiltersOff !== undefined) {
+        await scope.set('gemini_filters_off', body.geminiFiltersOff ? 'true' : 'false');
       }
       if ('webSearchApiKey' in body) {
         const raw = typeof body.webSearchApiKey === 'string' ? body.webSearchApiKey.trim() : '';

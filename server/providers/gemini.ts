@@ -99,7 +99,45 @@ export function toGeminiContents(messages: ChatMessage[]): any[] {
   return contents;
 }
 
-function buildBody(req: ProviderChatRequest): Record<string, any> {
+/** The categories every Gemini model accepts. */
+export const GEMINI_HARM_CATEGORIES = [
+  'HARM_CATEGORY_HARASSMENT',
+  'HARM_CATEGORY_HATE_SPEECH',
+  'HARM_CATEGORY_SEXUALLY_EXPLICIT',
+  'HARM_CATEGORY_DANGEROUS_CONTENT',
+];
+
+/**
+ * CIVIC_INTEGRITY arrived with Gemini 1.5. Sending it to a 1.0 model is a 400 on
+ * the whole request, so the switch would break every call on an old model rather
+ * than loosen its filters. The model name is known before the request is built,
+ * so this is decided here - not by retrying a rejected request, which would hide
+ * the failure and double the latency.
+ */
+export function geminiSupportsCivicIntegrity(model: string): boolean {
+  const name = modelName(model).toLowerCase();
+  const version = /(\d+)\.(\d+)/.exec(name);
+  if (version) {
+    const major = Number(version[1]);
+    const minor = Number(version[2]);
+    return major > 1 || (major === 1 && minor >= 5);
+  }
+  // No dotted version in the id: gemini-pro and gemini-pro-vision are the 1.0
+  // pair and reject the category; the unversioned ids still in circulation
+  // (gemini-exp-*, preview builds) are newer and accept it.
+  return !/^gemini-pro(-vision)?$/.test(name);
+}
+
+/** The safetySettings list for a model, or null when the model accepts none. */
+export function geminiSafetySettings(model: string): Array<{ category: string; threshold: string }> {
+  const categories = geminiSupportsCivicIntegrity(model)
+    ? [...GEMINI_HARM_CATEGORIES, 'HARM_CATEGORY_CIVIC_INTEGRITY']
+    : [...GEMINI_HARM_CATEGORIES];
+  return categories.map((category) => ({ category, threshold: 'BLOCK_NONE' }));
+}
+
+/** Exported so a test can assert what actually goes on the wire. */
+export function buildBody(req: ProviderChatRequest, cfg?: ProviderConfig): Record<string, any> {
   // Gemini's API has no per-request retention switch: whether a prompt is kept or
   // used for training is decided by the account and tier, not by the body. The
   // request therefore carries nothing beyond the model, the turns and the
@@ -113,6 +151,11 @@ function buildBody(req: ProviderChatRequest): Record<string, any> {
   };
   if (typeof req.topP === 'number' && Number.isFinite(req.topP)) body.generationConfig.topP = req.topP;
   if (req.system) body.systemInstruction = { parts: [{ text: req.system }] };
+  // Only when the account asked for it: with the switch off the body is byte for
+  // byte what it was before this setting existed.
+  if (cfg?.geminiFiltersOff) {
+    body.safetySettings = geminiSafetySettings(req.model);
+  }
   if (req.tools?.length) {
     body.tools = [
       {
@@ -200,7 +243,7 @@ export class GeminiAdapter implements ProviderAdapter {
     const url = `${geminiBase(cfg.baseUrl)}/models/${encodeURIComponent(modelName(req.model))}:generateContent`;
     const res = await providerFetch(
       url,
-      { method: 'POST', headers: h, body: JSON.stringify(buildBody(req)), signal: req.signal, apiKey: cfg.apiKey },
+      { method: 'POST', headers: h, body: JSON.stringify(buildBody(req, cfg)), signal: req.signal, apiKey: cfg.apiKey },
       180_000,
     );
     if (!res.ok) throw await readErrorBody(res, cfg.apiKey);
@@ -228,7 +271,7 @@ export class GeminiAdapter implements ProviderAdapter {
     const url = `${geminiBase(cfg.baseUrl)}/models/${encodeURIComponent(modelName(req.model))}:streamGenerateContent?alt=sse`;
     const res = await providerFetch(
       url,
-      { method: 'POST', headers: h, body: JSON.stringify(buildBody(req)), signal: req.signal, apiKey: cfg.apiKey },
+      { method: 'POST', headers: h, body: JSON.stringify(buildBody(req, cfg)), signal: req.signal, apiKey: cfg.apiKey },
       180_000,
     );
     if (!res.ok) throw await readErrorBody(res, cfg.apiKey);

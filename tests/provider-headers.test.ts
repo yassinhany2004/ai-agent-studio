@@ -157,7 +157,7 @@ describe('provider headers in storage', () => {
     expect(created.headerRules).toEqual([{ modelPrefix: ['gpt-'], headers: { 'User-Agent': 'codex_cli_rs/0.178.0' } }]);
 
     const row = await db.getProviderRow(created.id);
-    const cfg = svc.resolveConfig(row!);
+    const cfg = await svc.resolveConfig(row!);
     expect(cfg.headers).toEqual({ 'User-Agent': 'opencode/2.5.0' });
     expect(cfg.headerRules).toEqual([{ modelPrefix: ['gpt-'], headers: { 'User-Agent': 'codex_cli_rs/0.178.0' } }]);
 

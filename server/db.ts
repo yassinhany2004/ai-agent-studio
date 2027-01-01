@@ -1621,6 +1621,13 @@ export class StudioDB {
     await this.sql.prepare('UPDATE auth_sessions SET last_seen = ? WHERE token_hash = ?').run(now, tokenHash);
   }
 
+  /** Slides a session's expiry forward (see AuthService.resolve). */
+  async extendAuthSession(tokenHash: string, expiresAt: number, lastSeen: number = Date.now()): Promise<void> {
+    await this.sql
+      .prepare('UPDATE auth_sessions SET expires_at = ?, last_seen = ? WHERE token_hash = ?')
+      .run(expiresAt, lastSeen, tokenHash);
+  }
+
   async deleteAuthSession(tokenHash: string): Promise<void> {
     await this.sql.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
   }

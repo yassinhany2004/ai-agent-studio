@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#070C09" />
+    <meta name="theme-color" content="#F6F3F0" />
     <title>نول — وكيل ذكاء اصطناعي شغّال قدامك</title>
     <meta name="description" content="مساحة شغل للوكلاء: بتحط مفتاح المزوّد اللي تحبه، بتديه مهمة، وبتشوف كل خطوة على الشاشة المباشرة — من المتصفح أو من موبايلك." />
     <link rel="canonical" href="https://ai-agent-studio-fbws.onrender.com/" />
@@ -30,44 +30,52 @@
       @font-face{font-family:"Plex Arabic";src:url("/fonts/IBMPlexSansArabic-400.woff2") format("woff2");font-weight:400;font-display:swap}
       @font-face{font-family:"Plex Arabic";src:url("/fonts/IBMPlexSansArabic-600.woff2") format("woff2");font-weight:600;font-display:swap}
       :root{
-        --bg:#070C09; --panel:#0D1512; --line:#1A2A22; --text:#E9F6EF; --muted:#9BB3A7;
-        --accent:#7FE7B4; --accent-ink:#062116;
+        --bg:#F6F3F0; --panel:#FFFFFF; --line:rgba(60,30,10,.10); --line-strong:rgba(60,30,10,.16);
+        --text:#1C1612; --muted:#6B6058; --soft:#8A7C70;
+        --accent:#DC6C30; --accent-strong:#C4571F; --accent-ink:#FFFAF6;
+        color-scheme: light;
       }
       *{box-sizing:border-box}
       html,body{margin:0;padding:0}
       body{
-        background:var(--bg); color:var(--text);
+        background:
+          radial-gradient(120% 60% at 100% 0%, rgba(220,108,48,.08), transparent 58%),
+          var(--bg);
+        color:var(--text);
         font-family:"Plex Arabic",system-ui,-apple-system,"Segoe UI",sans-serif;
-        font-size:17px; line-height:1.65; -webkit-font-smoothing:antialiased;
+        font-size:17px; line-height:1.7; -webkit-font-smoothing:antialiased;
       }
       a{color:inherit}
       .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
-      header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0}
+      header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 0}
       .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:16px;text-decoration:none}
-      .brand img{width:28px;height:28px;border-radius:8px;background:#0F1A15}
+      .brand img{width:30px;height:30px;border-radius:9px}
       .top-actions{display:flex;align-items:center;gap:10px}
-      .lang{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
-      .lang:hover{color:var(--text);border-color:#2A4438}
+      .lang{border:1px solid var(--line-strong);background:#fff;color:var(--muted);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
+      .lang:hover{color:var(--text);border-color:rgba(220,108,48,.4)}
       .link{color:var(--muted);text-decoration:none;font-size:15px}
-      .link:hover{color:var(--text)}
+      .link:hover{color:var(--accent-strong)}
       .hero{padding:26px 0 8px}
-      h1{font-size:clamp(30px,6.4vw,54px);line-height:1.2;margin:0 0 14px;font-weight:600;letter-spacing:-.01em}
-      .lede{font-size:clamp(17px,2.4vw,20px);color:#CBE0D5;margin:0 0 10px;max-width:44ch}
-      .hint{color:var(--muted);font-size:16px;margin:0 0 22px;max-width:46ch}
+      h1{font-size:clamp(30px,6.4vw,56px);line-height:1.12;margin:0 0 16px;font-weight:600;letter-spacing:-.03em;text-wrap:balance}
+      .lede{font-size:clamp(17px,2.4vw,20px);color:#4A3F36;margin:0 0 10px;max-width:44ch;line-height:1.75}
+      .hint{color:var(--muted);font-size:16px;margin:0 0 24px;max-width:46ch}
       .ctas{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 26px}
-      .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;padding:14px 24px;font-weight:600;text-decoration:none;font-size:17px;border:1px solid transparent;min-height:52px}
-      .btn-primary{background:var(--accent);color:var(--accent-ink)}
-      .btn-primary:hover{background:#93f0c3}
-      .btn-ghost{border-color:var(--line);color:var(--text);background:transparent}
-      .btn-ghost:hover{border-color:#2A4438}
-      .shot{margin:0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--panel)}
+      .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:14px;padding:14px 24px;font-weight:600;text-decoration:none;font-size:17px;border:1px solid transparent;min-height:52px}
+      .btn-primary{background:var(--accent);color:var(--accent-ink);box-shadow:0 10px 24px rgba(196,87,31,.22)}
+      .btn-primary:hover{background:var(--accent-strong)}
+      .btn-ghost{border-color:var(--line-strong);color:var(--text);background:#fff}
+      .btn-ghost:hover{border-color:rgba(220,108,48,.45);color:var(--accent-strong)}
+      .shot{margin:0;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--panel);box-shadow:0 14px 34px rgba(60,30,10,.08)}
       .shot img{display:block;width:100%;height:auto}
+      .shot-term{padding-top:12px;background:#05060F}
       section{padding:34px 0}
-      h2{font-size:clamp(21px,3.4vw,28px);margin:0 0 6px;font-weight:600}
+      h2{font-size:clamp(21px,3.4vw,28px);margin:0 0 6px;font-weight:600;letter-spacing:-.01em}
       .feature{display:grid;gap:18px;align-items:start;border-top:1px solid var(--line);padding:26px 0}
       .feature-solo{grid-template-columns:1fr}
+      .feature-text{grid-template-columns:1fr}
+      .feature-text p{max-width:62ch}
       .feature-solo p{max-width:62ch}
-      .feature p{margin:0;color:#C4D8CD;max-width:56ch}
+      .feature p{margin:0;color:var(--muted);max-width:56ch}
       .feature .shot{order:2}
       @media (min-width:820px){
         .feature{grid-template-columns:1fr 1fr;gap:34px;align-items:center}
@@ -75,21 +83,31 @@
         .feature:nth-child(even) .shot{order:2}
       }
       .chips{display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0;list-style:none}
-      .chips li{border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:#C4D8CD;font-size:15px;background:var(--panel)}
-      .honest{border:1px solid #3A2E1A;background:#151009;border-radius:14px;padding:16px 18px;color:#E8D6B4;font-size:15.5px;margin:8px 0 0}
-      .honest strong{color:#F6E4BF;font-weight:600}
+      .chips li{border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:#4A3F36;font-size:15px;background:#fff}
+      .honest{border:1px solid rgba(220,108,48,.22);background:rgba(220,108,48,.07);border-radius:16px;padding:16px 18px;color:#6B4A2F;font-size:15.5px;margin:8px 0 0}
+      .honest strong{color:#8F3F14;font-weight:600}
       .final{text-align:center;padding:44px 0 30px;border-top:1px solid var(--line);margin-top:30px}
       .final h2{margin-bottom:16px}
-      footer{border-top:1px solid var(--line);padding:22px 0 34px;color:#7E948A;font-size:14px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}
+      footer{border-top:1px solid var(--line);padding:22px 0 34px;color:var(--soft);font-size:14px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}
       html[data-lang="ar"] [lang="en"],html[data-lang="en"] [lang="ar"]{display:none !important}
       html[data-lang="en"] body{font-family:"Plex Arabic",system-ui,-apple-system,"Segoe UI",sans-serif}
+      @media (max-width:560px){
+        .wrap{padding:0 18px}
+        header{padding:16px 0}
+        .hero{padding:18px 0 4px}
+        .lede{font-size:16.5px}
+        .hint{font-size:15px;margin-bottom:20px}
+        .ctas{gap:10px}
+        .btn{width:100%;min-height:54px}
+        section{padding:26px 0}
+      }
     </style>
   </head>
   <body>
     <div class="wrap">
       <header>
         <a class="brand" href="/">
-          <img src="/icons/icon-192.png" alt="" width="28" height="28" />
+          <img src="/icons/nool.svg" alt="" width="30" height="30" />
           <span>Nool</span>
         </a>
         <div class="top-actions">
@@ -123,7 +141,7 @@
             </a>
           </div>
           <figure class="shot">
-            <img src="/landing/hero.webp" width="1000" height="720" fetchpriority="high" alt="نول: الشاشة المباشرة بتعرض خطوات الوكيل — ls، كتابة ملف، قراءة ملف" />
+            <img src="/landing/hero.webp" width="1000" height="720" fetchpriority="high" alt="نول: محادثة فيها كروت أدوات — قراءة ملفين وأمر قراءة فقط — وملخص بالعربي للنتيجة" />
           </figure>
         </section>
 
@@ -148,12 +166,12 @@
                 <span lang="en">Pair your phone with a code from Settings, see the same session from there, and the tools run on the device in your hand.</span>
               </p>
             </div>
-            <figure class="shot">
-              <img src="/landing/terminal.webp" width="1000" height="330" decoding="async" alt="الطرفية داخل مساحة العمل: صدفة حقيقية معزولة، وقائمة ملفات وقراءة ملف" />
+            <figure class="shot shot-term">
+              <img src="/landing/terminal.webp" width="1000" height="308" decoding="async" alt="الطرفية داخل مساحة العمل: أمر حقيقي ومخرجاته" />
             </figure>
           </div>
 
-          <div class="feature">
+          <div class="feature feature-text">
             <div>
               <h2><span lang="ar">مختبر الهندسة العكسية (APK)</span><span lang="en">Reverse-engineering lab (APK)</span></h2>
               <p>
@@ -161,9 +179,7 @@
                 <span lang="en">Upload APK, XAPK, APKS, JAR, AAR or IPA up to 300 MB and inspect it locally: endpoints, SDKs and secrets before you run it.</span>
               </p>
             </div>
-            <figure class="shot">
-              <img src="/landing/relab.webp" width="622" height="720" decoding="async" alt="تقرير فحص APK: الحجم، ملفات DEX، عناصر ZIP، الأذونات، وبصمة SHA-256" />
-            </figure>
+
           </div>
 
           <ul class="chips">
@@ -192,12 +208,14 @@
       </main>
 
       <footer>
-        <span>© 2026 Yassin Hany</span>
+        <span>© <span id="yr">2027</span> Yassin Hany</span>
         <a class="link" href="/app"><span lang="ar">افتح الاستوديو</span><span lang="en">Open the studio</span></a>
       </footer>
     </div>
     <script>
       (function () {
+        var yr = document.getElementById('yr');
+        if (yr) yr.textContent = String(new Date().getFullYear());
         var root = document.documentElement;
         var saved = null;
         try { saved = new URLSearchParams(location.search).get('lang') || localStorage.getItem('landing-lang'); } catch (e) {}

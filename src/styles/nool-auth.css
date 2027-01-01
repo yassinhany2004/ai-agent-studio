@@ -126,3 +126,26 @@
 .lock-page-foot strong {
   color: #6b6058 !important;
 }
+
+/* One mark, one treatment: the ink tile the landing page uses, not an ember
+   tile with a violet halo behind it. */
+.lock-card .brand-mark {
+  background: #1c1612 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 10px 26px rgba(60, 30, 10, 0.16) !important;
+}
+
+.lock-card .brand-mark-lg {
+  box-shadow: 0 12px 30px rgba(60, 30, 10, 0.18) !important;
+}
+
+.lock-card .brand-mark-ring {
+  display: none !important;
+}
+
+/* the badge is a quiet label, not a second ember accent competing with the action */
+.lock-badge {
+  color: #6b6058 !important;
+  background: rgba(60, 30, 10, 0.045) !important;
+  border: 1px solid rgba(60, 30, 10, 0.10) !important;
+}

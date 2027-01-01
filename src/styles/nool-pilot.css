@@ -1,0 +1,585 @@
+/* ==========================================================================
+   Nool Screen Pilot.
+   The page had three children in a two column grid with nothing assigning
+   them, so the screen landed in the narrow column and the console dropped
+   under the pair card. Explicit areas now: the screen owns the wide column,
+   the controls sit beside it, and on a phone the screen comes first.
+   Existing classes only.
+   ========================================================================== */
+
+.pilot-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.85fr);
+  grid-template-areas:
+    'stage console'
+    'pair  console';
+  grid-template-rows: auto 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.pilot-stage {
+  grid-area: stage;
+  min-width: 0;
+}
+
+.pilot-console {
+  grid-area: console;
+  min-width: 0;
+  align-self: start;
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.phone-pair-card {
+  grid-area: pair;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------- hero */
+
+.pilot-hero {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.08) !important;
+  box-shadow: none !important;
+  border-radius: 18px !important;
+  padding: 14px 16px !important;
+}
+
+.pilot-hero .feature-hero-orb {
+  display: none !important;
+}
+
+.pilot-hero .feature-title {
+  font-size: 19px !important;
+  letter-spacing: -0.2px;
+}
+
+.pilot-hero .feature-subtitle {
+  font-size: 12.5px !important;
+  color: #6b6058 !important;
+  line-height: 1.6;
+  margin-top: 4px;
+}
+
+.pilot-hero .feature-kicker {
+  color: #b4501e !important;
+  font-size: 11px !important;
+}
+
+/* ------------------------------------------------------------------ stage */
+
+.pilot-stage {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.09) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 12px 30px rgba(60, 30, 10, 0.05) !important;
+  padding: 14px !important;
+}
+
+.pilot-panel-title {
+  font-size: 12.5px !important;
+  color: #1c1612 !important;
+}
+
+.pilot-panel-title svg {
+  color: #b4501e !important;
+}
+
+.pilot-platform-chip {
+  border-radius: 999px !important;
+  font-size: 9.5px !important;
+  font-weight: 700 !important;
+  border: 1px solid rgba(60, 30, 10, 0.10) !important;
+  background: #f7f3ef !important;
+  color: #6b6058 !important;
+}
+
+.pilot-platform-chip.native {
+  border-color: rgba(220, 108, 48, 0.35) !important;
+  background: rgba(220, 108, 48, 0.08) !important;
+  color: #b4501e !important;
+}
+
+/* the screen itself: an ink matte so the frame reads as a device */
+.pilot-viewport {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(220, 108, 48, 0.07), transparent 62%),
+    #1c1612 !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  min-height: 220px !important;
+  overflow: hidden;
+}
+
+.pilot-viewport.has-frame {
+  background: #0f0b09 !important;
+}
+
+.pilot-empty {
+  color: #b3a294 !important;
+}
+
+.pilot-empty strong {
+  color: #fdfaf7 !important;
+  font-size: 13px !important;
+}
+
+.pilot-empty p {
+  color: #b3a294 !important;
+  font-size: 11.5px !important;
+}
+
+.pilot-empty-icon {
+  background: rgba(220, 108, 48, 0.14) !important;
+  color: #e8834a !important;
+  width: 48px !important;
+  height: 48px !important;
+  border-radius: 15px !important;
+}
+
+.pilot-live-hint {
+  background: rgba(28, 22, 18, 0.72) !important;
+  color: #fdfaf7 !important;
+  border-radius: 999px !important;
+  padding: 4px 10px !important;
+  font-size: 10.5px !important;
+}
+
+.pilot-frame-img,
+.pilot-video {
+  border-radius: 12px !important;
+}
+
+/* markers and swipe lines were pink, cyan and indigo */
+.pilot-overlay-lines line {
+  stroke: #dc6c30 !important;
+}
+
+.pilot-marker {
+  background: #dc6c30 !important;
+  color: #fff !important;
+  border: 0 !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
+  font-size: 10px !important;
+}
+
+.pilot-marker.swipe {
+  background: #1c1612 !important;
+  color: #fdfaf7 !important;
+}
+
+/* status pills: emerald meant "on", ember means it now */
+.pilot-status-pill {
+  border-radius: 999px !important;
+  border: 1px solid rgba(60, 30, 10, 0.10) !important;
+  background: #f7f3ef !important;
+  color: #6b6058 !important;
+  font-size: 10px !important;
+  padding: 4px 9px !important;
+}
+
+.pilot-status-pill.ok {
+  color: #b4501e !important;
+  border-color: rgba(220, 108, 48, 0.32) !important;
+  background: rgba(220, 108, 48, 0.09) !important;
+}
+
+.pilot-status-pill.muted {
+  color: #8a7c70 !important;
+}
+
+/* plan strip */
+.pilot-plan-strip {
+  border: 1px solid rgba(220, 108, 48, 0.22) !important;
+  background: rgba(220, 108, 48, 0.06) !important;
+  border-radius: 14px !important;
+}
+
+.pilot-plan-strip-head {
+  color: #b4501e !important;
+  font-size: 11px !important;
+}
+
+.pilot-plan-summary {
+  color: #3d3229 !important;
+  font-size: 11.5px !important;
+}
+
+.pilot-action-chip {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.10) !important;
+  border-radius: 9px !important;
+  color: #3d3229 !important;
+  font-size: 10.5px !important;
+}
+
+.pilot-action-chip b {
+  color: #b4501e !important;
+}
+
+.pilot-action-chip.auto {
+  border-color: rgba(220, 108, 48, 0.32) !important;
+}
+
+.pilot-done-chip {
+  background: rgba(220, 108, 48, 0.12) !important;
+  color: #b4501e !important;
+  border-radius: 999px !important;
+}
+
+/* ----------------------------------------------------------------- console */
+
+.pilot-console-card,
+.pilot-log-card,
+.pilot-safety-card {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.09) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 12px 30px rgba(60, 30, 10, 0.05) !important;
+}
+
+.pilot-run-state {
+  font-size: 10px !important;
+  color: #8a7c70 !important;
+}
+
+.pilot-run-state.running {
+  color: #b4501e !important;
+}
+
+.pilot-idle-dot {
+  background: #c9bcae !important;
+}
+
+.pilot-info-banner {
+  background: rgba(220, 108, 48, 0.07) !important;
+  border: 1px solid rgba(220, 108, 48, 0.18) !important;
+  border-radius: 12px !important;
+  color: #6b6058 !important;
+  font-size: 11px !important;
+}
+
+.pilot-info-banner svg {
+  color: #b4501e !important;
+}
+
+.pilot-example-chip {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.10) !important;
+  color: #5b4a3d !important;
+  border-radius: 999px !important;
+  font-size: 10.5px !important;
+}
+
+.pilot-example-chip:hover:not(:disabled) {
+  border-color: rgba(220, 108, 48, 0.4) !important;
+  color: #b4501e !important;
+}
+
+.pilot-field-hint,
+.pilot-guide-note,
+.pilot-examples {
+  color: #8a7c70 !important;
+}
+
+.pilot-run-btn {
+  border-radius: 12px !important;
+}
+
+/* the selected segment was flush with the track's rounded end and read as
+   sitting a hair outside it: give the track more inset than the pill's radius */
+.pilot-console-card .seg-control {
+  padding: 5px !important;
+  overflow: hidden;
+}
+
+.pilot-console-card .seg-control button {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 12px !important;
+}
+
+/* log */
+.pilot-log-entry.kind-plan .pilot-log-dot { background: #b4501e !important; }
+.pilot-log-entry.kind-action .pilot-log-dot { background: #1c1612 !important; }
+.pilot-log-entry.kind-error .pilot-log-dot,
+.pilot-log-entry.failed .pilot-log-dot { background: #b23a2a !important; }
+
+.pilot-log-entry.failed .pilot-log-title svg { color: #b23a2a !important; }
+.pilot-log-entry.kind-action .pilot-log-title svg { color: #1c1612 !important; }
+.pilot-log-entry.kind-plan .pilot-log-title svg { color: #b4501e !important; }
+
+.pilot-log-title {
+  color: #1c1612 !important;
+  font-size: 11.5px !important;
+}
+
+.pilot-log-text,
+.pilot-log-meta,
+.pilot-log-title time,
+.pilot-log-empty {
+  color: #8a7c70 !important;
+}
+
+.pilot-log-list {
+  max-height: 320px;
+}
+
+.pilot-log-action {
+  background: #f7f3ef !important;
+  color: #5b4a3d !important;
+  border-radius: 7px !important;
+}
+
+.pilot-safety-card ul {
+  color: #6b6058 !important;
+  font-size: 10.5px !important;
+}
+
+.pil-log-clear {
+  color: #8a7c70 !important;
+  font-size: 10.5px !important;
+}
+
+/* ------------------------------------------------------------------- phone */
+
+/* Under a wide column the screen comes first, then whatever makes the screen do
+   something. Until a phone is paired that is the pairing card: the stage says
+   there is no screen shared, so the card that fixes that belongs directly under
+   it. Once paired the card is one line and drops to the end. */
+@media (max-width: 1040px) {
+  .pilot-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .pilot-layout > * {
+    width: 100%;
+  }
+
+  .pilot-stage {
+    order: 1;
+  }
+
+  .phone-pair-card {
+    order: 2;
+  }
+
+  .pilot-console {
+    order: 3;
+    position: static;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .pilot-layout:has(.phone-pair-badge.st-connected) .phone-pair-card {
+    order: 9;
+  }
+}
+
+@media (max-width: 720px) {
+  .pilot-hero {
+    padding: 12px 14px !important;
+    border-radius: 16px !important;
+  }
+
+  .pilot-hero .feature-title {
+    font-size: 17px !important;
+  }
+
+  .pilot-hero .feature-hero-badges {
+    display: none;
+  }
+
+  .pilot-viewport {
+    min-height: 190px !important;
+  }
+
+  .pilot-stage,
+  .pilot-console-card,
+  .pilot-log-card,
+  .pilot-safety-card {
+    padding: 12px !important;
+    border-radius: 16px !important;
+  }
+}
+
+/* Once a phone is paired the card is one line: the head and its badge. */
+.phone-pair-card:has(.phone-pair-badge.st-connected) .phone-pair-note,
+.phone-pair-card:has(.phone-pair-badge.st-connected) .phone-pair-row,
+.phone-pair-card:has(.phone-pair-badge.st-connected) .phone-pair-error {
+  display: none !important;
+}
+
+.phone-pair-card:has(.phone-pair-badge.st-connected) {
+  padding: 9px 14px !important;
+}
+
+.phone-pair-card:has(.phone-pair-badge.st-connected) .phone-pair-head {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  min-height: 0 !important;
+  flex-wrap: nowrap;
+}
+
+.phone-pair-card:has(.phone-pair-badge.st-connected) .phone-pair-title {
+  margin: 0 !important;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* one line means the subtitle goes: the badge already says it is connected */
+.phone-pair-card:has(.phone-pair-badge.st-connected) .phone-pair-title small {
+  display: none !important;
+}
+
+.phone-pair-card:has(.phone-pair-badge.st-connected) .phone-pair-title strong {
+  display: block;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-pair-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(60, 30, 10, 0.05);
+  color: #6b6058;
+  white-space: nowrap;
+}
+
+.phone-pair-badge.st-connected {
+  background: rgba(220, 108, 48, 0.10);
+  color: #b4501e;
+}
+
+.phone-pair-badge .conn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor !important;
+  box-shadow: none !important;
+  opacity: 0.5;
+}
+
+.phone-pair-badge.st-connected .conn-dot {
+  background: #b4501e !important;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pilot-console {
+    position: static;
+  }
+}
+
+/* ------------------------------------------------------- pairing card controls
+   The card's input and buttons are styled by the shared warm-state sheet on
+   main, which leaves them cramped and grey inside this card. */
+
+.phone-pair-card .phone-pair-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.phone-pair-card .phone-pair-id {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(60, 30, 10, 0.10);
+  background: #fdfbf9;
+  color: #1c1612;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-pair-card .phone-pair-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(60, 30, 10, 0.14);
+  background: #fdfbf9;
+  color: #1c1612;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  box-shadow: none;
+}
+
+.phone-pair-card .phone-pair-input::placeholder {
+  color: #a2917f;
+  opacity: 1;
+}
+
+.phone-pair-card .phone-pair-input:focus {
+  outline: none;
+  border-color: rgba(220, 108, 48, 0.55);
+  box-shadow: 0 0 0 3px rgba(220, 108, 48, 0.14);
+}
+
+.phone-pair-card .btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.phone-pair-card .btn-primary {
+  background: #dc6c30;
+  border-color: #dc6c30;
+  color: #fffaf6;
+}
+
+.phone-pair-card .btn-primary:hover:not(:disabled) {
+  background: #c4571f;
+  border-color: #c4571f;
+}
+
+.phone-pair-card .btn-primary:disabled {
+  background: rgba(60, 30, 10, 0.10);
+  border-color: transparent;
+  color: #8a7c70;
+}
+
+.phone-pair-card .btn-ghost {
+  background: #fff;
+  border-color: rgba(60, 30, 10, 0.14);
+  color: #3d3229;
+}
+
+.phone-pair-card .btn-ghost:hover:not(:disabled) {
+  border-color: rgba(220, 108, 48, 0.45);
+  color: #b4501e;
+}

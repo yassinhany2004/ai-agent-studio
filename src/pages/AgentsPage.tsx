@@ -26,6 +26,7 @@ interface AgentRow {
   workspaceDir: string;
   sessionId: string | null;
   unrestricted: boolean;
+  dailyTokenCap: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -393,6 +394,29 @@ export function AgentsPage() {
                 </section>
 
                 <AgentScreen agentId={a.id} agentName={a.name} />
+
+                <section>
+                  <h3 style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, ...dim, margin: '0 0 8px' }}>
+                    {L('Daily ceiling', 'سقف يومي')}
+                  </h3>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      className="input"
+                      type="number"
+                      min={0}
+                      step={1000}
+                      defaultValue={a.dailyTokenCap || 0}
+                      style={{ width: 130 }}
+                      onBlur={(e) => {
+                        const next = Math.max(0, Math.round(Number(e.target.value) || 0));
+                        if (next !== (a.dailyTokenCap || 0)) void patch(a.id, { dailyTokenCap: next });
+                      }}
+                    />
+                    <span style={{ fontSize: 12, ...dim }}>
+                      {L('tokens per day, 0 = no ceiling', 'توكن في اليوم، 0 = بدون سقف')}
+                    </span>
+                  </div>
+                </section>
 
                 <AgentChannels agentId={a.id} />
 

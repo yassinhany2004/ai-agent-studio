@@ -18,6 +18,7 @@ export const AGENTS_SCHEMA = `
     workspace_dir TEXT NOT NULL DEFAULT '',
     session_id TEXT,
     unrestricted INTEGER NOT NULL DEFAULT 0,
+    daily_token_cap INTEGER NOT NULL DEFAULT 0,
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL
   );

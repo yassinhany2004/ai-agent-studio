@@ -13,6 +13,7 @@ import type { ChatResult, ProviderChatRequest, ToolDefinition } from '../provide
 import type { SkillEngine } from '../skills/engine';
 import { buildAgentContext, getAllowedSkills, resolveLanguage, type LoadedSkillInfo } from './context';
 import { agentMemoryFor, writeRunMemory } from '../agents/memory';
+import { agentBudgetFor, budgetMessage } from '../agents/budget';
 import {
   COMPACTION_SYSTEM_PROMPT,
   buildCompactionPrompt,
@@ -649,6 +650,23 @@ export class AgentRunner {
           status = 'capped';
           return;
         }
+      }
+
+      // Per-agent daily ceiling, if its owner set one. The account cap above is
+      // about the whole studio; this one is about a single agent eating the day
+      // on its own, which is what an agent that wakes itself at night can do.
+      const agentBudget = await agentBudgetFor(db, sessionId).catch(() => null);
+      if (agentBudget?.exhausted) {
+        const notice = budgetMessage(agentBudget, false);
+        errorInfo = { message: notice, code: 'AGENT_BUDGET' };
+        try {
+          const stored = await db.addMessage({ sessionId, role: 'assistant', content: notice, meta: { budget: true } });
+          await this.emit(run, 'assistant_message', { messageId: stored.id, content: notice, budget: true });
+        } catch {
+          /* the run stops either way */
+        }
+        status = 'budget';
+        return;
       }
 
       // Loop guard: the model repeating the exact same call burns the round

@@ -1431,8 +1431,10 @@ export class StudioDB {
     try {
       if (this.dialect === 'postgres') {
         await this.sql.exec('ALTER TABLE agents ADD COLUMN IF NOT EXISTS session_id TEXT');
+        await this.sql.exec('ALTER TABLE agents ADD COLUMN IF NOT EXISTS daily_token_cap INTEGER NOT NULL DEFAULT 0');
       } else {
         await this.sql.exec('ALTER TABLE agents ADD COLUMN session_id TEXT');
+        await this.sql.exec('ALTER TABLE agents ADD COLUMN daily_token_cap INTEGER NOT NULL DEFAULT 0');
       }
     } catch {
       /* column already present */

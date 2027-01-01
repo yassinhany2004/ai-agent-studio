@@ -2124,6 +2124,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
           glyph: body.glyph,
           harness: body.harness,
           unrestricted: body.unrestricted,
+          dailyTokenCap: body.dailyTokenCap,
         }),
       );
     }),

@@ -22,6 +22,7 @@ export interface AgentRow {
   workspace_dir: string;
   session_id?: string | null;
   unrestricted: number;
+  daily_token_cap?: number;
   created_at: number;
   updated_at: number;
 }
@@ -35,6 +36,8 @@ export interface AgentPublic {
   workspaceDir: string;
   sessionId: string | null;
   unrestricted: boolean;
+  /** Tokens per UTC day this agent may spend. Zero means no ceiling. */
+  dailyTokenCap: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -49,6 +52,7 @@ function toPublic(row: AgentRow): AgentPublic {
     workspaceDir: row.workspace_dir,
     sessionId: row.session_id ?? null,
     unrestricted: !!row.unrestricted,
+    dailyTokenCap: Number(row.daily_token_cap || 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -104,15 +108,31 @@ export class AgentService {
     return toPublic(await this.get(input.ownerId, id));
   }
 
-  async update(ownerId: string, id: string, patch: Partial<{ name: string; glyph: string; harness: AgentHarness; unrestricted: boolean }>): Promise<AgentPublic> {
+  async update(ownerId: string, id: string, patch: Partial<{ name: string; glyph: string; harness: AgentHarness; unrestricted: boolean; dailyTokenCap: number }>): Promise<AgentPublic> {
     const row = await this.get(ownerId, id);
     const name = patch.name !== undefined ? String(patch.name).trim() || row.name : row.name;
     const glyph = patch.glyph !== undefined ? String(patch.glyph).slice(0, 24) : row.glyph;
     const harness = patch.harness && ['none', 'codex', 'opencode'].includes(patch.harness) ? patch.harness : row.harness;
     const unrestricted = patch.unrestricted !== undefined ? (patch.unrestricted ? 1 : 0) : row.unrestricted;
+    // A ceiling is a number the owner sets, in tokens per UTC day. Zero means
+    // none; anything negative is nonsense and is stored as none.
+    const cap =
+      patch.dailyTokenCap !== undefined
+        ? Math.max(0, Math.min(100_000_000, Math.round(Number(patch.dailyTokenCap) || 0)))
+        : Number(row.daily_token_cap || 0);
     await this.db.sql
-      .prepare('UPDATE agents SET name = ?, glyph = ?, harness = ?, unrestricted = ?, updated_at = ? WHERE id = ? AND owner_id = ?')
-      .run(name, glyph, harness, unrestricted, Date.now(), id, ownerId);
+      .prepare(
+        'UPDATE agents SET name = ?, glyph = ?, harness = ?, unrestricted = ?, daily_token_cap = ?, updated_at = ? WHERE id = ? AND owner_id = ?',
+      )
+      .run(name, glyph, harness, unrestricted, cap, Date.now(), id, ownerId);
+    if (cap !== Number(row.daily_token_cap || 0)) {
+      await this.addMemory(
+        ownerId,
+        id,
+        'audit',
+        cap > 0 ? `Daily token ceiling set to ${cap}` : 'Daily token ceiling removed',
+      );
+    }
     // Flipping the switch is a visible, auditable action, not a silent setting.
     if (unrestricted !== row.unrestricted) {
       await this.addMemory(ownerId, id, 'audit', `Unrestricted mode turned ${unrestricted ? 'ON' : 'OFF'}`);

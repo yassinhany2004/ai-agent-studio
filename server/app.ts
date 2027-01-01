@@ -268,6 +268,20 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // needs the tool, the tool needs the orchestrator, and the orchestrator needs
   // the runner - so the callback resolves the orchestrator on first use.
   let subAgents: SubAgentOrchestrator | null = null;
+  // Who owns this deployment, for the self tools. The owner's own sessions carry
+  // the account id like anyone else's, so the answer comes from the account row
+  // (or the configured owner addresses), never from the session looking special.
+  const isDeploymentOwnerSession = async (ownerId: string | null): Promise<boolean> => {
+    if (!ownerId) return true;
+    try {
+      const user = await db.getUserById(ownerId);
+      if (!user) return false;
+      if (user.is_owner) return true;
+      return config.adminEmails.includes(String(user.email || '').trim().toLowerCase());
+    } catch {
+      return false;
+    }
+  };
   const tools = createToolRegistry({
     skills,
     analyzer,
@@ -275,6 +289,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     browser,
     schedules,
     devices,
+    isOwner: isDeploymentOwnerSession,
     subAgents: (input) => {
       if (!subAgents) throw new Error('Sub-agents are not available on this instance.');
       return subAgents.runBatch(input);

@@ -1,0 +1,155 @@
+name: Android test APK
+
+# A build a person can install *next to* the released app and try before it
+# ships. Two deliberate differences from android-apk.yml:
+#
+# 1. Its own application id (com.aiagentstudio.app.test) and its own key. The
+#    released app is signed with a key that is not in this repo, so a build with
+#    another key can never install over it - it would fail with
+#    INSTALL_FAILED_UPDATE_INCOMPATIBLE. A separate id installs alongside it, so
+#    nothing on the phone is lost while a new version is being tested.
+# 2. No keystore secret. A test build has nothing to protect: the key is made on
+#    the runner for this run only.
+#
+# The release build stays where it was: android-apk.yml, on main, with the pinned
+# key and the signature check.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'android/**'
+      - 'scripts/build_apk.sh'
+      - '.github/workflows/android-test-apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-test-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Build stamp
+        id: stamp
+        run: echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends android-framework-res unzip zip python3-pip
+          pip3 install --quiet pillow
+          if ! command -v aapt2 >/dev/null 2>&1; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" > /dev/null
+            echo "$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_PATH"
+          fi
+          test -f /usr/share/android-framework-res/framework-res.apk
+
+      - name: Make a throwaway signing key
+        run: |
+          mkdir -p android/build/signing
+          keytool -genkeypair -keystore android/build/signing/aias-test.p12 -storetype PKCS12 \
+            -storepass aias-test -keypass aias-test -alias aias-test \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=AI Agent Studio (test), OU=Test, O=AI Agent Studio, C=EG"
+          keytool -list -v -keystore android/build/signing/aias-test.p12 -storepass aias-test \
+            | grep -i 'SHA256:' | head -1
+
+      - name: Build the test APK
+        env:
+          AIAS_APP_URL: ${{ vars.AIAS_APP_URL || 'https://ai-agent-studio.216-24-57-1.sslip.io/' }}
+          AIAS_APP_ID: com.aiagentstudio.app.test
+          AIAS_APP_LABEL: AI Agent Studio (test)
+          AIAS_APK_SUFFIX: test
+          AIAS_VERSION_CODE: ${{ github.run_number }}
+          AIAS_KEYSTORE: android/build/signing/aias-test.p12
+          AIAS_KEYSTORE_PASS: aias-test
+          AIAS_KEY_ALIAS: aias-test
+        run: |
+          bash scripts/build_apk.sh 2>&1 | tee /tmp/build.log
+          APK="$(ls android/build/output/*-test-*.apk | head -1)"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          cp "$APK" /tmp/ai-agent-studio-test.apk
+
+      - name: Prove what the APK is
+        run: |
+          set -euo pipefail
+          APK=/tmp/ai-agent-studio-test.apk
+          aapt2 dump badging "$APK" | grep -E "^(package|application-label:|launchable-activity:)"
+          # The screen stream needs its own permission and a service declared with
+          # the mediaProjection type, or Android refuses to start the capture.
+          aapt2 dump xmltree --file AndroidManifest.xml "$APK" > /tmp/manifest.txt
+          # foregroundServiceType is an integer flag in the binary manifest:
+          # 0x20 is mediaProjection, 0x1 is dataSync.
+          for need in 'com.aiagentstudio.app.test' 'com.aiagentstudio.app.ScreenShareService' \
+                      'FOREGROUND_SERVICE_MEDIA_PROJECTION' 'PilotAccessibilityService' \
+                      '0x00000020'; do
+            grep -q "$need" /tmp/manifest.txt || { echo "manifest is missing $need"; exit 1; }
+            echo "manifest ok: $need"
+          done
+          # The code that talks to the studio has to be in the dex, not just on disk.
+          rm -rf /tmp/apkx && mkdir -p /tmp/apkx && unzip -o -q "$APK" classes.dex -d /tmp/apkx
+          strings /tmp/apkx/classes.dex > /tmp/dex.txt
+          for marker in 'api/device/frames' 'aias-screen' 'ScreenShareService' 'api/device/pair' 'api/device/stream'; do
+            grep -q "$marker" /tmp/dex.txt || { echo "missing build marker: $marker"; exit 1; }
+            echo "marker ok: $marker"
+          done
+          sha256sum "$APK" | tee /tmp/apk.sha256
+
+      - name: Publish the test release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.stamp.outputs.sha }}
+          AIAS_APP_URL: ${{ vars.AIAS_APP_URL || 'https://ai-agent-studio.216-24-57-1.sslip.io/' }}
+        run: |
+          TAG="apk-test"
+          NOTES="Test build from ${SHA} on ${GITHUB_REF_NAME}. Application id com.aiagentstudio.app.test, so it installs next to the released app. Studio: ${AIAS_APP_URL}"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" /tmp/ai-agent-studio-test.apk \
+            --title "Android test APK (${GITHUB_REF_NAME})" \
+            --notes "$NOTES"
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size) bytes"'
+          echo "download: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/ai-agent-studio-test.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-agent-studio-test-apk
+          path: |
+            /tmp/ai-agent-studio-test.apk
+            /tmp/apk.sha256
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: /tmp/build.log
+          if-no-files-found: ignore
+
+  protocol:
+    # The server half of the same feature, exercised the way the phone exercises
+    # it: a six-digit code, a device token, frames, and a panel watching them.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run tests/phone-screen.test.ts

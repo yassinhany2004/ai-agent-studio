@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.Manifest;
@@ -92,6 +93,8 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
     private final List<TextView> navItems = new ArrayList<TextView>();
 
     private static final int VOICE_MIC_REQUEST = 2002;
+    /** The system's own "start capturing your screen" dialog. */
+    private static final int SCREEN_CAPTURE_REQUEST = 3003;
     private static final String JS_SEND = "(function(t){var a=document.querySelector('textarea');if(!a)return 'no-input';var d=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value');d.set.call(a,t);a.dispatchEvent(new Event('input',{bubbles:true}));setTimeout(function(){var b=document.querySelector('.composer .send-btn');if(b)b.click();},180);return 'sent';})";
     private static final String JS_LAST_REPLY = "(function(){var n=document.querySelectorAll('.assistant-bubble');if(!n.length)return '';var t=n[n.length-1].innerText||'';return t.length>900?t.slice(0,900):t;})()";
     private View voiceView;
@@ -111,6 +114,9 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
     private static final String PREF_LIVE_VIEW = "live_view_on";
     private boolean liveViewOn = false;
     private TextView liveToggleLabel;
+    /** The card that turns the phone's screen into a stream the studio can watch. */
+    private TextView shareBody;
+    private Button shareButton;
     private final Runnable frameTicker = new Runnable() {
         @Override
         public void run() {
@@ -128,6 +134,7 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
                 });
                 PilotAccessibilityService.requestFrame();
             }
+            if (screenView != null && screenView.getVisibility() == View.VISIBLE) renderShareState();
             ui.postDelayed(this, 1200);
         }
     };
@@ -631,7 +638,38 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         liveHint.setGravity(Gravity.CENTER);
         liveHint.setPadding(0, dp(10), 0, dp(10));
         column.addView(liveHint);
+
+        // The stream the studio watches. The local preview above is this phone
+        // looking at itself; this card is the same screen going to the AI.
+        LinearLayout shareCard = card();
+        shareCard.addView(label("شاشة الموبايل للاستوديو", 15, FG));
+        shareBody = label(
+                "لما تشغّلها، الاستوديو يشوف شاشة الموبايل لحظة بلحظة في لوحة الشاشة المباشرة. أندرويد هيسألك مرة واحدة تسمح بالتصوير، وبعدها البث يفضل شغال في الخلفية من غير ما تسيب التطبيق مفتوح.",
+                12.5f, MUTED);
+        shareBody.setPadding(0, dp(6), 0, dp(10));
+        shareCard.addView(shareBody);
+        shareButton = primaryButton("تشغيل بث الشاشة");
+        shareButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (ScreenShareService.isSharing()) {
+                    ScreenShareService.stop(MainActivity.this);
+                    toast("البث اتوقف");
+                    ui.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            renderShareState();
+                        }
+                    }, 300);
+                    return;
+                }
+                requestScreenShare();
+            }
+        });
+        shareCard.addView(shareButton);
+        column.addView(shareCard);
         renderLiveToggle();
+        renderShareState();
         return column;
     }
 
@@ -645,8 +683,49 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
         }
     }
 
-    private View buildLog() {
-        LinearLayout column = column();
+    /**
+     * Ask Android for the one consent the screen stream needs.
+     *
+     * The dialog belongs to the system, not to us: it names the app, it can be
+     * refused, and it is granted per capture session. That is the honest shape
+     * for something that can see every password on the phone.
+     */
+    private void requestScreenShare() {
+        try {
+            MediaProjectionManager manager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            if (manager == null) {
+                toast("الجهاز مش بيدعم تصوير الشاشة");
+                return;
+            }
+            startActivityForResult(manager.createScreenCaptureIntent(), SCREEN_CAPTURE_REQUEST);
+        } catch (Exception e) {
+            toast("مقدرتش أطلب إذن الشاشة: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** One sentence the person can act on: sending, waiting for viewers, or off. */
+    private void renderShareState() {
+        if (shareButton == null || shareBody == null) return;
+        boolean on = ScreenShareService.isSharing();
+        shareButton.setText(on ? "إيقاف بث الشاشة" : "تشغيل بث الشاشة");
+        shareButton.setTextColor(on ? DANGER : ACCENT);
+        if (!on) {
+            String why = ScreenShareService.lastError();
+            shareBody.setText(why == null || why.isEmpty()
+                    ? "لما تشغّلها، الاستوديو يشوف شاشة الموبايل لحظة بلحظة في لوحة الشاشة المباشرة. أندرويد هيسألك مرة واحدة تسمح بالتصوير، وبعدها البث يفضل شغال في الخلفية."
+                    : "آخر محاولة: " + why);
+            shareBody.setTextColor(MUTED);
+            return;
+        }
+        int viewers = ScreenShareService.viewers();
+        int frames = ScreenShareService.framesSent();
+        shareBody.setTextColor(ACCENT);
+        shareBody.setText(viewers > 0
+                ? "شغّال · " + frames + " إطار اتبعتوا · في " + viewers + " شاشة بتتفرج دلوقتي"
+                : "شغّال · " + frames + " إطار اتبعتوا · محدش بيتفرج دلوقتي (البث بيهدي لوحده لحد ما حد يفتح)");
+    }
+
+    private View buildLog() {        LinearLayout column = column();
         logScroll = new ScrollView(this);
         logScroll.setBackgroundColor(BG);
         logText = label("", 12.5f, FG);
@@ -1103,6 +1182,21 @@ public class MainActivity extends Activity implements DeviceLinkService.Listener
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SCREEN_CAPTURE_REQUEST) {
+            if (resultCode == RESULT_OK && data != null) {
+                ScreenShareService.start(this, resultCode, data);
+                toast("البث بدأ");
+            } else {
+                toast("من غير موافقتك على إذن الشاشة مفيش بث");
+            }
+            ui.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    renderShareState();
+                }
+            }, 600);
+            return;
+        }
         if (requestCode != FILE_CHOOSER_REQUEST || pendingFileCallback == null) return;
         Uri[] results = null;
         if (resultCode == RESULT_OK && data != null) {

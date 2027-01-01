@@ -1332,7 +1332,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.55;
-  color: #c9d4ef;
+  color: #efd7c9;
 }
 
 [data-theme='light'] .live-terminal {
@@ -1342,7 +1342,7 @@
 
 .live-terminal .live-empty-sm {
   border: none;
-  color: #7f8db0;
+  color: #c38c6c;
 }
 
 .term-line {
@@ -1889,7 +1889,7 @@
   place-items: center;
   color: #fff;
   background: var(--gradient);
-  box-shadow: 0 12px 30px rgba(92, 82, 255, 0.32);
+  box-shadow: 0 12px 30px rgba(231, 152, 106, 0.32);
 }
 
 .re-drop-title {
@@ -2225,7 +2225,7 @@
   background: var(--gradient);
   color: #fff;
   flex: 0 0 auto;
-  box-shadow: 0 8px 20px rgba(92, 82, 255, 0.28);
+  box-shadow: 0 8px 20px rgba(231, 152, 106, 0.28);
 }
 
 .re-report-sub {

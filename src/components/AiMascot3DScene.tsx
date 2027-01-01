@@ -76,14 +76,14 @@ export default function AiMascot3DScene({ size = 220, interactive = true, classN
     let envRT: THREE.WebGLRenderTarget | null = null;
     if (envCtx) {
       const grad = envCtx.createLinearGradient(0, 0, 0, envCanvas.height);
-      grad.addColorStop(0, '#8ea2ff');
-      grad.addColorStop(0.42, '#3b2a86');
+      grad.addColorStop(0, '#efbc9e');
+      grad.addColorStop(0.42, '#864c2a');
       grad.addColorStop(0.72, '#141a33');
       grad.addColorStop(1, '#05070f');
       envCtx.fillStyle = grad;
       envCtx.fillRect(0, 0, envCanvas.width, envCanvas.height);
       const glows: Array<[number, number, number, string]> = [
-        [56, 40, 58, 'rgba(139, 92, 246, 0.95)'],
+        [56, 40, 58, 'rgba(231, 152, 107, 0.95)'],
         [196, 52, 46, 'rgba(34, 211, 238, 0.85)'],
         [128, 96, 40, 'rgba(244, 114, 182, 0.7)'],
         [18, 78, 34, 'rgba(255, 255, 255, 0.55)'],

@@ -376,7 +376,7 @@ textarea.input {
 
 /* --------------------------------------------------------------------------
    One accent, neutral surfaces.
-   The base theme shipped violet (#8b74ff) as --accent with a cyan second
+   The base theme shipped violet (#ecac87) as --accent with a cyan second
    accent, blue-tinted borders and navy surfaces (#0f1524 / #141c30 / #1b2540).
    That is why every card read indigo and every screen counted three to five
    accents even after the glow tokens were removed. This block re-points the

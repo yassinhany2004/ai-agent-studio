@@ -48,7 +48,7 @@ function Page() {
       <h2 style={{ margin: '38px 0 4px', fontFamily: "'Space Grotesk', system-ui, sans-serif", fontSize: '1.15rem', letterSpacing: '-0.02em' }}>
         Custom icon set
       </h2>
-      <p style={{ margin: '0 0 18px', color: '#a7b1cc', fontSize: '0.875rem' }}>
+      <p style={{ margin: '0 0 18px', color: '#d7b29c', fontSize: '0.875rem' }}>
         Drawn on one 24px grid to replace the emoji the app used as UI icons.
       </p>
       <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
@@ -64,11 +64,11 @@ function Page() {
               padding: '16px 10px 12px',
               borderRadius: '18px',
               background: 'rgba(12, 17, 34, 0.72)',
-              border: '1px solid rgba(148, 163, 255, 0.2)',
+              border: '1px solid rgba(240, 191, 163, 0.2)',
             }}
           >
             <BrandGlyph name={glyph.name} size={40} />
-            <small style={{ color: '#8b96b5', fontSize: '0.75rem' }}>{glyph.label}</small>
+            <small style={{ color: '#c89578', fontSize: '0.75rem' }}>{glyph.label}</small>
           </div>
         ))}
       </div>

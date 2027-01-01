@@ -216,11 +216,11 @@ POSSIBILITY OF SUCH DAMAGE.
 }
 
 [data-sukoon-preset="violet"], [data-preset="violet"] {
-  --sk-primary: #6842B4;
+  --sk-primary: #b46c42;
   --sk-on-primary: #FFFFFF;
-  --sk-primary-container: #DED5EE;
-  --sk-on-primary-container: #22163C;
-  --sk-secondary: #55496F;
+  --sk-primary-container: #eeded5;
+  --sk-on-primary-container: #3c2416;
+  --sk-secondary: #835235;
   --sk-on-secondary: #FFFFFF;
   --sk-secondary-container: #E0DEE5;
   --sk-tertiary: #CD9B3F;
@@ -240,8 +240,8 @@ POSSIBILITY OF SUCH DAMAGE.
   --sk-outline-variant: #DCD1C5;
   --sk-inverse-surface: #2B3240;
   --sk-on-inverse-surface: #F2F5F0;
-  --sk-inverse-primary: #AD97D9;
-  --sk-seed: #6842B4;
+  --sk-inverse-primary: #d9af97;
+  --sk-seed: #b46c42;
   --sk-accent: #DFA845;
   color-scheme: light;
 }
@@ -316,7 +316,7 @@ POSSIBILITY OF SUCH DAMAGE.
   --sk-secondary: #3A787D;
   --sk-on-secondary: #FFFFFF;
   --sk-secondary-container: #DCE7E8;
-  --sk-tertiary: #7255C5;
+  --sk-tertiary: #c57e55;
   --sk-on-tertiary: #FFFFFF;
   --sk-tertiary-container: #EAD6BF;
   --sk-on-tertiary-container: #45300A;
@@ -335,7 +335,7 @@ POSSIBILITY OF SUCH DAMAGE.
   --sk-on-inverse-surface: #F2F5F0;
   --sk-inverse-primary: #89DEE6;
   --sk-seed: #0E7C86;
-  --sk-accent: #7C5CD6;
+  --sk-accent: #d6895c;
   color-scheme: light;
 }
 
@@ -520,13 +520,13 @@ POSSIBILITY OF SUCH DAMAGE.
 }
 
 [data-sukoon-preset="violet"].dark, [data-sukoon-preset="violet"][data-sukoon-mode="dark"], [data-preset="violet"].dark, [data-preset="violet"][data-theme="dark"] {
-  --sk-primary: #AD97D9;
-  --sk-on-primary: #1E1334;
-  --sk-primary-container: #352457;
-  --sk-on-primary-container: #DED5EE;
-  --sk-secondary: #B9B2C7;
-  --sk-on-secondary: #241F2D;
-  --sk-secondary-container: #352E42;
+  --sk-primary: #d9af97;
+  --sk-on-primary: #341f13;
+  --sk-primary-container: #573724;
+  --sk-on-primary-container: #eeded5;
+  --sk-secondary: #d8b5a1;
+  --sk-on-secondary: #362216;
+  --sk-secondary-container: #503220;
   --sk-tertiary: #DFA845;
   --sk-on-tertiary: #33260C;
   --sk-tertiary-container: #4A3A1C;
@@ -544,7 +544,7 @@ POSSIBILITY OF SUCH DAMAGE.
   --sk-outline-variant: #31354B;
   --sk-inverse-surface: #E6EDE8;
   --sk-on-inverse-surface: #1B2821;
-  --sk-inverse-primary: #6842B4;
+  --sk-inverse-primary: #b46c42;
   color-scheme: dark;
 }
 
@@ -563,7 +563,7 @@ POSSIBILITY OF SUCH DAMAGE.
   --sk-error: #F2B8B5;
   --sk-on-error: #601410;
   --sk-error-container: #8C1D18;
-  --sk-surface: #1D151C;
+  --sk-surface: #23160f;
   --sk-on-surface: #EDF1F0;
   --sk-surface-container-low: #211921;
   --sk-surface-container: #2E242E;
@@ -614,7 +614,7 @@ POSSIBILITY OF SUCH DAMAGE.
   --sk-secondary: #AACCD0;
   --sk-on-secondary: #1A3133;
   --sk-secondary-container: #26474A;
-  --sk-tertiary: #7C5CD6;
+  --sk-tertiary: #d6895c;
   --sk-on-tertiary: #33260C;
   --sk-tertiary-container: #4A3A1C;
   --sk-on-tertiary-container: #F6E3BC;
@@ -808,13 +808,13 @@ POSSIBILITY OF SUCH DAMAGE.
     color-scheme: dark;
   }
   [data-sukoon-preset="violet"]:not(.light):not([data-sukoon-mode="light"]), [data-preset="violet"]:not(.light):not([data-theme="light"]) {
-    --sk-primary: #AD97D9;
-    --sk-on-primary: #1E1334;
-    --sk-primary-container: #352457;
-    --sk-on-primary-container: #DED5EE;
-    --sk-secondary: #B9B2C7;
-    --sk-on-secondary: #241F2D;
-    --sk-secondary-container: #352E42;
+    --sk-primary: #d9af97;
+    --sk-on-primary: #341f13;
+    --sk-primary-container: #573724;
+    --sk-on-primary-container: #eeded5;
+    --sk-secondary: #d8b5a1;
+    --sk-on-secondary: #362216;
+    --sk-secondary-container: #503220;
     --sk-tertiary: #DFA845;
     --sk-on-tertiary: #33260C;
     --sk-tertiary-container: #4A3A1C;
@@ -832,7 +832,7 @@ POSSIBILITY OF SUCH DAMAGE.
     --sk-outline-variant: #31354B;
     --sk-inverse-surface: #E6EDE8;
     --sk-on-inverse-surface: #1B2821;
-    --sk-inverse-primary: #6842B4;
+    --sk-inverse-primary: #b46c42;
     color-scheme: dark;
   }
   [data-sukoon-preset="rose"]:not(.light):not([data-sukoon-mode="light"]), [data-preset="rose"]:not(.light):not([data-theme="light"]) {
@@ -850,7 +850,7 @@ POSSIBILITY OF SUCH DAMAGE.
     --sk-error: #F2B8B5;
     --sk-on-error: #601410;
     --sk-error-container: #8C1D18;
-    --sk-surface: #1D151C;
+    --sk-surface: #23160f;
     --sk-on-surface: #EDF1F0;
     --sk-surface-container-low: #211921;
     --sk-surface-container: #2E242E;
@@ -899,7 +899,7 @@ POSSIBILITY OF SUCH DAMAGE.
     --sk-secondary: #AACCD0;
     --sk-on-secondary: #1A3133;
     --sk-secondary-container: #26474A;
-    --sk-tertiary: #7C5CD6;
+    --sk-tertiary: #d6895c;
     --sk-on-tertiary: #33260C;
     --sk-tertiary-container: #4A3A1C;
     --sk-on-tertiary-container: #F6E3BC;
@@ -1591,7 +1591,7 @@ button.sk-lang-chip:active { transform: scale(0.95); }
     linear-gradient(160deg, var(--sk-surface-container-low), var(--sk-surface) 62%);
   --sk-gradient-olive: linear-gradient(145deg, #232B18 0%, #39431F 48%, #55632C 105%);
   --sk-chart-1: var(--sk-primary); --sk-chart-2: var(--sk-tertiary);
-  --sk-chart-3: #4E8D9C; --sk-chart-4: #B4656F; --sk-chart-5: #7A6FB0; --sk-chart-6: #8A9A5B;
+  --sk-chart-3: #4E8D9C; --sk-chart-4: #B4656F; --sk-chart-5: #be8361; --sk-chart-6: #8A9A5B;
   --sk-diff-add-bg: color-mix(in srgb, var(--sk-success) 16%, transparent);
   --sk-diff-add-fg: var(--sk-success);
   --sk-diff-del-bg: color-mix(in srgb, var(--sk-error) 14%, transparent);

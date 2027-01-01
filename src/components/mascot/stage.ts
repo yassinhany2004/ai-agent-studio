@@ -30,14 +30,14 @@ function buildEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  grad.addColorStop(0, '#9fb0ff');
-  grad.addColorStop(0.42, '#3a2a86');
+  grad.addColorStop(0, '#f2c6ac');
+  grad.addColorStop(0.42, '#864c2a');
   grad.addColorStop(0.72, '#131a33');
   grad.addColorStop(1, '#05070f');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const glows: Array<[number, number, number, string]> = [
-    [56, 40, 58, 'rgba(139, 92, 246, 0.95)'],
+    [56, 40, 58, 'rgba(231, 152, 107, 0.95)'],
     [196, 52, 46, 'rgba(34, 211, 238, 0.85)'],
     [128, 96, 40, 'rgba(244, 114, 182, 0.7)'],
     [18, 78, 34, 'rgba(255, 255, 255, 0.55)'],

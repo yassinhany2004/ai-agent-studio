@@ -16,7 +16,9 @@ export function applyThemeToDocument(theme: Theme): void {
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#070912' : '#eef2ff');
+  // Same warm pair the appearance layer uses: a cool browser chrome bar on a
+  // paper page was the last navy left in the shell.
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#0c130f' : '#f6f1e7');
 }
 
 /**

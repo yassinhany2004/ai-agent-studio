@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { frameSvg, fitHeadline, wrapText } from '../server/video/render';
 import { normalizeSpec, sceneAt, totalSeconds } from '../server/video/spec';
+import { createVideoTools } from '../server/tools/videoTools';
 
 const spec = normalizeSpec({
   title: 'Nool',
@@ -50,5 +51,20 @@ describe('the renderer', () => {
 
   it('wraps on word boundaries', () => {
     expect(wrapText('one two three four', 7)).toEqual(['one two', 'three', 'four']);
+  });
+});
+
+describe('the video tool', () => {
+  it('renders through the service it was built with, not through the runtime', async () => {
+    // The runtime the runner hands a tool knows nothing about video, so a tool
+    // that reads `ctx.video` fails on the server while its unit tests pass.
+    const job = {
+      id: 'vid_abcdef123456', title: 't', url: '/api/video/vid_abcdef123456.mp4', file: '/tmp/x.mp4',
+      width: 1080, height: 1920, fps: 25, seconds: 4, frames: 100, bytes: 1000, createdAt: 0, voice: false, scenes: [],
+    };
+    const fake = { available: () => ({ ok: true }), create: async () => job, list: async () => [job] } as any;
+    const [create] = createVideoTools(fake);
+    const out = await create.execute({ scenes: [{ text: 'x' }] }, {} as any);
+    expect(out.output).toContain('/api/video/vid_abcdef123456.mp4');
   });
 });

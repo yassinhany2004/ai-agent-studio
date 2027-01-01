@@ -15,12 +15,6 @@ import type { AgentTool, ToolRuntime } from './types';
 import { ToolError } from './types';
 import type { VideoService } from '../video/service';
 
-function need(ctx: ToolRuntime): VideoService {
-  const svc = (ctx as any).video as VideoService | undefined;
-  if (!svc) throw new ToolError('Video rendering is not available on this server.');
-  return svc;
-}
-
 function human(bytes: number): string {
   if (bytes > 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -92,7 +86,9 @@ export function createVideoTools(video: VideoService): AgentTool[] {
       };
     },
     execute: async (args, ctx) => {
-      const svc = need(ctx);
+      // The service is closed over, not read off the runtime: the runtime is
+      // built by the runner and knows nothing about video.
+      const svc = video;
       const ready = svc.available();
       if (!ready.ok) throw new ToolError(ready.reason || 'Video rendering is not available on this server.');
       const job = await svc.create(args || {});
@@ -114,7 +110,7 @@ export function createVideoTools(video: VideoService): AgentTool[] {
     modes: ['plan', 'build'],
     preview: async () => ({ title: 'List videos', summary: 'List the rendered films' }),
     execute: async (_args, ctx) => {
-      const svc = need(ctx);
+      const svc = video;
       const jobs = await svc.list();
       if (!jobs.length) return { output: 'No films have been rendered on this instance yet.' };
       return {

@@ -299,27 +299,85 @@ function androidExe(bin) {
   return bin;
 }
 
+/**
+ * adb is the only way an app like Termux can capture the screen or inject input:
+ * `screencap` and `input` belong to the shell user, so a plain app gets an empty
+ * image and no taps. On the phone, adb is therefore preferred whenever it exists
+ * and its device is usable, and the local binaries are only the fallback.
+ *
+ * When adb exists but the phone is unauthorized or offline, that is what the
+ * caller must hear - "no phone connected" sent everyone chasing the wrong fault
+ * three times tonight.
+ */
+let ADB_STATE = { at: 0, serial: '', reason: '' };
+
+async function adbOnPhone() {
+  if (Date.now() - ADB_STATE.at < 15_000) return ADB_STATE;
+  const has = await run('sh', ['-c', 'command -v adb'], 6_000);
+  if (has.code !== 0) {
+    ADB_STATE = { at: Date.now(), serial: '', reason: 'no-adb' };
+    return ADB_STATE;
+  }
+  const list = await run('adb', ['devices'], 12_000);
+  const rows = String(list.out || '')
+    .split('\n')
+    .slice(1)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const good = rows.find((l) => /\sdevice$/.test(l));
+  if (good) {
+    ADB_STATE = { at: Date.now(), serial: good.split(/\s+/)[0], reason: '' };
+    return ADB_STATE;
+  }
+  const unauthorized = rows.find((l) => /\sunauthorized$/.test(l));
+  const offline = rows.find((l) => /\soffline$/.test(l));
+  ADB_STATE = { at: Date.now(), serial: '', reason: unauthorized ? 'unauthorized' : offline ? 'offline' : 'none' };
+  return ADB_STATE;
+}
+
+/** Why a phone command could not run, in the words of the actual fault. */
+async function phoneFault(fallback) {
+  if (!ON_PHONE) return fallback;
+  const st = await adbOnPhone();
+  if (st.reason === 'unauthorized') {
+    return 'Android is waiting for you to allow USB debugging on the phone. Accept the "Allow USB debugging?" prompt on the phone (tick "always allow"), then try again.';
+  }
+  if (st.reason === 'offline') {
+    return 'The phone shows in adb as offline. Turn wireless debugging off and on again on the phone, then reconnect.';
+  }
+  if (st.reason === 'no-adb') {
+    return 'This worker has no adb, and Android only lets adb read the screen or inject taps. Install it in Termux with: pkg install android-tools';
+  }
+  return fallback;
+}
+
 /** Run a phone command here when this worker is the phone, over adb otherwise. */
 async function phoneRun(serial, args, timeoutMs = 30_000) {
-  if (ON_PHONE && (!serial || serial === LOCAL_SERIAL)) {
-    const parts = localArgs(args);
-    return run(androidExe(parts[0]), parts.slice(1), timeoutMs);
-  }
-  return adb(serial, args, timeoutMs);
+  if (!ON_PHONE) return adb(serial, args, timeoutMs);
+  if (serial && serial !== LOCAL_SERIAL) return adb(serial, args, timeoutMs);
+  const st = await adbOnPhone();
+  if (st.serial) return adb(st.serial, args, timeoutMs);
+  const parts = localArgs(args);
+  return run(androidExe(parts[0]), parts.slice(1), timeoutMs);
 }
 
 /** Same routing for commands that return raw bytes (a screenshot). */
-function phoneBinary(serial, args, timeoutMs = 40_000) {
-  if (ON_PHONE && (!serial || serial === LOCAL_SERIAL)) {
-    const parts = localArgs(args);
-    return runBinary(androidExe(parts[0]), parts.slice(1), timeoutMs);
-  }
-  return adbBinary(serial, args, timeoutMs);
+async function phoneBinary(serial, args, timeoutMs = 40_000) {
+  if (!ON_PHONE) return adbBinary(serial, args, timeoutMs);
+  if (serial && serial !== LOCAL_SERIAL) return adbBinary(serial, args, timeoutMs);
+  const st = await adbOnPhone();
+  if (st.serial) return adbBinary(st.serial, args, timeoutMs);
+  const parts = localArgs(args);
+  return runBinary(androidExe(parts[0]), parts.slice(1), timeoutMs);
 }
 
 async function adbDevices() {
-  // On the phone the only device this worker can drive is itself.
-  if (ON_PHONE) return { list: [LOCAL_SERIAL] };
+  // On the phone the only device this worker can drive is itself - through adb
+  // when that is usable, otherwise locally.
+  if (ON_PHONE) {
+    const st = await adbOnPhone();
+    return { list: [st.serial || LOCAL_SERIAL] };
+  }
   const res = await adb('', ['devices'], 15_000);
   if (res.code !== 0) return { error: res.err || res.out || 'adb devices failed', list: [] };
   const list = res.out
@@ -410,7 +468,8 @@ async function phoneJob(kind, payload) {
   if (kind === 'phone_shot') {
     const shot = await phoneBinary(serial, ['exec-out', 'screencap', '-p'], 45_000);
     if (shot.code !== 0 || !shot.buf.length || shot.buf[0] !== 0x89) {
-      return { ok: false, output: `Could not capture the phone screen: ${shot.err || 'empty image'}. Is the phone unlocked and still connected (adb devices)?`, exitCode: shot.code || 1 };
+      const why = await phoneFault(shot.err || 'the screen came back empty');
+      return { ok: false, output: `Could not capture the phone screen: ${why}`, exitCode: shot.code || 1 };
     }
     return { ok: true, output: `Phone screenshot ${Math.round(shot.buf.length / 1024)} KB`, image: shot.buf.toString('base64'), exitCode: 0 };
   }

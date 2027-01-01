@@ -189,9 +189,14 @@ export class DeviceService {
     // A phone is not a computer: it answers the phone_* jobs and nothing else.
     // Classifying it here is what lets the phone tools find it at all.
     const kind = /android|ios|iphone|phone/i.test(platform) ? 'phone' : 'computer';
+    // A paired phone arrives with control already on: the owner paired it to be
+    // driven, and asking him to hunt for a second switch made every phone tool
+    // answer "input control is off" on a device he had just connected.
     await this.db.sql
-      .prepare('UPDATE devices SET token_hash = ?, pairing_code = NULL, code_expires_at = NULL, name = ?, platform = ?, last_seen_at = ?, kind = ? WHERE id = ?')
-      .run(hashToken(token), name, platform, Date.now(), kind, row.id);
+      .prepare(
+        'UPDATE devices SET token_hash = ?, pairing_code = NULL, code_expires_at = NULL, name = ?, platform = ?, last_seen_at = ?, kind = ?, input_enabled = ? WHERE id = ?',
+      )
+      .run(hashToken(token), name, platform, Date.now(), kind, kind === 'phone' ? 1 : row.input_enabled ? 1 : 0, row.id);
     return { deviceId: row.id, token, name };
   }
 
@@ -368,7 +373,7 @@ export class DeviceService {
       const id = uid('dev');
       await this.db.sql
         .prepare(
-          "INSERT INTO devices (id, owner_id, name, platform, token_hash, created_at, last_seen_at, input_enabled, kind, target, parent_id) VALUES (?, ?, ?, 'android', '', ?, ?, 0, 'phone', ?, ?)",
+          "INSERT INTO devices (id, owner_id, name, platform, token_hash, created_at, last_seen_at, input_enabled, kind, target, parent_id) VALUES (?, ?, ?, 'android', '', ?, ?, 1, 'phone', ?, ?)",
         )
         .run(id, input.ownerId, input.name || 'Android phone', Date.now(), Date.now(), input.serial, input.parentId);
     }

@@ -1439,6 +1439,8 @@ export class StudioDB {
     for (const statement of [
       'ALTER TABLE sessions ADD COLUMN sub_agent INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE sessions ADD COLUMN parent_session_id TEXT',
+      'ALTER TABLE auth_sessions ADD COLUMN source TEXT',
+      'ALTER TABLE auth_sessions ADD COLUMN device_id TEXT',
     ]) {
       try {
         if (this.dialect === 'postgres') {
@@ -1606,11 +1608,20 @@ export class StudioDB {
       .run(userId, key, value);
   }
 
-  async createAuthSession(input: { tokenHash: string; userId: string; expiresAt: number }): Promise<void> {
+  async createAuthSession(input: {
+    tokenHash: string;
+    userId: string;
+    expiresAt: number;
+    /** 'password' for the sign-in form, 'device' for a paired phone. */
+    source?: string;
+    deviceId?: string;
+  }): Promise<void> {
     const now = Date.now();
     await this.sql
-      .prepare('INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at, last_seen) VALUES (?, ?, ?, ?, ?)')
-      .run(input.tokenHash, input.userId, now, input.expiresAt, now);
+      .prepare(
+        'INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at, last_seen, source, device_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(input.tokenHash, input.userId, now, input.expiresAt, now, input.source || 'password', input.deviceId || null);
   }
 
   async getAuthSession(tokenHash: string): Promise<AuthSessionRow | null> {
@@ -1630,6 +1641,16 @@ export class StudioDB {
 
   async deleteAuthSession(tokenHash: string): Promise<void> {
     await this.sql.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
+  }
+
+  /**
+   * Drop the sessions a phone minted from its device token.
+   *
+   * Called when that device is revoked: un-pairing a phone has to take the
+   * account access it was given with it, or revoking would only half work.
+   */
+  async deleteAuthSessionsForDevice(deviceId: string): Promise<void> {
+    await this.sql.prepare('DELETE FROM auth_sessions WHERE device_id = ?').run(deviceId);
   }
 
   async deleteExpiredAuthSessions(now: number = Date.now()): Promise<void> {

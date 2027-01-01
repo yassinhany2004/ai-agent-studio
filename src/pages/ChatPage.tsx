@@ -614,6 +614,7 @@ function ScheduleMenu() {
         aria-expanded={open}
       >
         <Clock size={15} />
+        <span className="control-label">{t('chat.schedules')}</span>
         {activeCount > 0 && <span className="schedule-count">{activeCount}</span>}
       </button>
       {open && (

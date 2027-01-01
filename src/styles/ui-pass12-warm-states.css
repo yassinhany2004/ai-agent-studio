@@ -1,0 +1,127 @@
+/* ==========================================================================
+   ui-pass12 — the states that were still cool-coloured
+
+   Two screens never got the paper palette: the crash card (dark grey text on
+   navy, unreadable) and the no-model banner in the composer (lavender). Both
+   are warm paper now, with one ember action each and ink text.
+
+   The crash card keeps the raw error string, but it moves to the bottom as a
+   small quiet line instead of a white slab in the middle of the card.
+   ========================================================================== */
+
+/* ---- crash card ---------------------------------------------------------- */
+
+.crash-screen {
+  background: #f6f3f0 !important;
+}
+
+.crash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 340px;
+  padding: 26px 20px 22px !important;
+  background: #fdfaf7 !important;
+  border: 1px solid rgba(60, 30, 10, 0.1) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 20px 44px rgba(60, 30, 10, 0.1) !important;
+  color: #1c1612 !important;
+  text-align: center;
+}
+
+.crash-logo {
+  order: 1;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: rgba(220, 108, 48, 0.12) !important;
+  color: #dc6c30 !important;
+  font-size: 20px !important;
+  font-weight: 700;
+  box-shadow: none !important;
+  background-image: none !important;
+}
+
+.crash-card::before,
+.crash-card::after,
+.crash-screen::before,
+.crash-screen::after {
+  display: none !important;
+  background: none !important;
+}
+
+.crash-card h1 {
+  order: 2;
+  margin: 0 !important;
+  color: #1c1612 !important;
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  line-height: 1.4;
+}
+
+.crash-card p {
+  order: 3;
+  margin: 0 !important;
+  color: #6b6058 !important;
+  font-size: 12.5px !important;
+  line-height: 1.7;
+}
+
+.crash-card .btn-primary {
+  order: 4;
+  margin-top: 4px;
+  background: #dc6c30 !important;
+  border: 1px solid #dc6c30 !important;
+  color: #fdfaf7 !important;
+  border-radius: 999px !important;
+  padding: 0 20px !important;
+  height: 40px;
+  font-weight: 600;
+}
+
+/* the raw string: small, quiet, at the bottom, and never a white slab */
+.crash-detail {
+  order: 5;
+  margin: 6px 0 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: #9a8f86 !important;
+  font-size: 10.5px !important;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 62px;
+  overflow: hidden;
+  text-align: center;
+}
+
+/* ---- no-model banner in the composer ------------------------------------ */
+
+.composer-banner {
+  background: #fdfaf7 !important;
+  border: 1px solid rgba(60, 30, 10, 0.1) !important;
+  border-radius: 14px !important;
+  color: #4a3f38 !important;
+  font-size: 12px !important;
+  line-height: 1.6;
+  padding: 8px 10px !important;
+  box-shadow: 0 6px 16px rgba(60, 30, 10, 0.05) !important;
+}
+
+.composer-banner svg {
+  color: #dc6c30 !important;
+}
+
+.composer-banner .btn-primary,
+.composer-banner .btn {
+  background: #dc6c30 !important;
+  border: 1px solid #dc6c30 !important;
+  color: #fdfaf7 !important;
+  border-radius: 999px !important;
+  font-weight: 600;
+}

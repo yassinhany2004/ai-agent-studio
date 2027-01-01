@@ -11,6 +11,12 @@
    palette only, matching nool-chat.css. Desktop (>900px) is untouched.
    ========================================================================== */
 
+/* the schedule button is icon-only in the header row; inside the sheet it gets
+   its name back */
+.chat-head .schedule-btn .control-label {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .chat-head {
     display: flex !important;
@@ -151,7 +157,7 @@
     flex-direction: column;
     gap: 6px;
     width: max-content;
-    min-width: 224px;
+    min-width: 268px;
     max-width: calc(100vw - 20px);
     padding: 8px;
     background: #fdfaf7;
@@ -172,8 +178,21 @@
     overflow: hidden;
   }
 
+  /* the device menu renders its button and the server line as siblings; on a
+     phone row they stacked into an 88px row, so they sit on one line here */
   .chat-head .chat-more-sheet .persona-menu {
     position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .chat-head .chat-more-sheet .persona-menu > * {
+    flex: 0 1 auto;
+    min-width: 0;
   }
 
   /* every row is a full-width control, label first, ellipsised */
@@ -217,6 +236,10 @@
     height: 44px !important;
     min-height: 44px !important;
     align-items: center;
+  }
+
+  .chat-head .chat-more-sheet .schedule-btn .control-label {
+    display: inline !important;
   }
 
   .chat-head .chat-more-sheet .chat-more-label {

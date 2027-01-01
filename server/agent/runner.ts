@@ -184,7 +184,15 @@ function trimForFreeTier(
   return { system: sys, messages: kept, trimmed: true, dropped };
 }
 
+/** One batch of tool rounds. Reaching it no longer ends the turn (see below). */
 const MAX_TOOL_ROUNDS = 20;
+/**
+ * A turn keeps going past its first batch: the budget rolls over and the run
+ * carries on with the same conversation. This is the ceiling on how far one
+ * unattended turn may go, not a place to stop and ask the user for a word.
+ */
+const MAX_ROUND_BATCHES = 5;
+const HARD_MAX_TOOL_ROUNDS = MAX_TOOL_ROUNDS * MAX_ROUND_BATCHES;
 // Shown when the agent repeats an identical tool call three times in a turn.
 const LOOP_GUARD_NOTE =
   'The agent repeated the same call three times without changing anything, so this turn was stopped. '
@@ -642,10 +650,25 @@ export class AgentRunner {
       let lastCallSig = '';
       let sameCallCount = 0;
 
-      outer: for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      // Rounds are spent from a rolling budget. When a batch runs out the next
+      // one is granted in place: the loop below rebuilds the context from the
+      // stored conversation every round, so tool results, files and messages all
+      // carry over and the model simply keeps working. The user is not asked for
+      // a magic word - a run ends when the work is done, when it is blocked, or
+      // when the hard ceiling or an allowance stops it.
+      let roundBudget = MAX_TOOL_ROUNDS;
+      let roundBatch = 1;
+
+      outer: for (let round = 0; round <= HARD_MAX_TOOL_ROUNDS; round++) {
         if (run.controller.signal.aborted) {
           status = run.stopReason === 'budget' ? 'budget' : 'stopped';
           break;
+        }
+        if (round >= roundBudget && roundBatch < MAX_ROUND_BATCHES) {
+          roundBatch += 1;
+          roundBudget += MAX_TOOL_ROUNDS;
+          // Only the live status moves; nothing is written into the chat.
+          await this.emitStatus(run, 'thinking', { round, batch: roundBatch });
         }
         let session = await db.getSession(sessionId);
         if (!session) throw new RunnerError('The session no longer exists.', 'SESSION_NOT_FOUND');
@@ -678,7 +701,8 @@ export class AgentRunner {
         const settings = await this.buildSettings(run.options.language);
 
         const allowToolsBase = !!model.tool_calling && session.mode !== 'chat';
-        const allowToolsThisRound = allowToolsBase && round < MAX_TOOL_ROUNDS;
+        // Tools stay available for as long as the rolling budget has rounds left.
+        const allowToolsThisRound = allowToolsBase && round < roundBudget;
         const mcpTools = allowToolsThisRound && this.deps.mcp ? await this.deps.mcp.toolsForOwner(session.ownerId ?? null) : [];
         // Plugin tools come from enabled plugins only; a disabled plugin
         // contributes nothing, so its tools vanish from the model's tool list.
@@ -1067,13 +1091,13 @@ export class AgentRunner {
 
         // ---- Tool calls cannot run in this round (chat / no tool calling / max rounds) ----
         if (!allowToolsThisRound || modeTools.length === 0) {
-          const hitRoundLimit = round >= MAX_TOOL_ROUNDS;
+          const hitRoundLimit = round >= roundBudget;
           for (const call of result.toolCalls) {
             await this.recordUnprocessedToolCall(
               run,
               call,
               hitRoundLimit
-                ? `Maximum tool rounds reached (${MAX_TOOL_ROUNDS}) for this turn; this call was not executed.`
+                ? `This run reached its working limit (${HARD_MAX_TOOL_ROUNDS} tool rounds); this call was not executed.`
                 : 'Tools are not available in this mode or for this model; this call was not executed.',
               hitRoundLimit ? { limited: 'max_rounds' } : undefined,
             );
@@ -1466,9 +1490,15 @@ export class AgentRunner {
     return raw !== 'false';
   }
 
+  /**
+   * The hard ceiling, and the only case where a round limit is spoken about at
+   * all: the run used every batch it had without finishing. There is no
+   * "say continue" here - the work is either done or it stopped for a reason,
+   * and this note states the reason.
+   */
   private async recordToolLimitNotice(run: ActiveRun): Promise<void> {
-    const ar = `وصلت هذه الجولة إلى حد الأدوات (${MAX_TOOL_ROUNDS} جولة). كل ما تم إنجازه محفوظ. اكتب "أكمل" وسأتابع من حيث توقفت.`;
-    const en = `This turn reached its tool limit (${MAX_TOOL_ROUNDS} tool rounds). Everything done so far is saved. Say "continue" and I will pick up where I stopped.`;
+    const ar = `وصل التشغيل إلى حده الأقصى (${HARD_MAX_TOOL_ROUNDS} جولة أدوات) قبل أن يكتمل. كل ما تم إنجازه محفوظ.`;
+    const en = `This run reached its working limit (${HARD_MAX_TOOL_ROUNDS} tool rounds) before finishing. Everything done so far is saved.`;
     const lang = String(run.options?.language || '').toLowerCase().startsWith('en') ? en : ar;
     try {
       await this.deps.db.addMessage({

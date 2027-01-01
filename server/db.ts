@@ -257,6 +257,15 @@ export interface InviteRow {
   used_at: number | null;
 }
 
+export interface PushSubscriptionRow {
+  endpoint: string;
+  user_id: string | null;
+  p256dh: string;
+  auth: string;
+  created_at: number;
+  last_seen: number;
+}
+
 export interface AuthSessionRow {
   token_hash: string;
   user_id: string;
@@ -1630,6 +1639,32 @@ export class StudioDB {
 
   async touchAuthSession(tokenHash: string, now: number = Date.now()): Promise<void> {
     await this.sql.prepare('UPDATE auth_sessions SET last_seen = ? WHERE token_hash = ?').run(now, tokenHash);
+  }
+
+  async savePushSubscription(input: { endpoint: string; p256dh: string; auth: string; userId: string | null }): Promise<void> {
+    const now = Date.now();
+    await this.sql
+      .prepare(
+        `INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, created_at, last_seen)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(endpoint) DO UPDATE SET
+           user_id = excluded.user_id,
+           p256dh = excluded.p256dh,
+           auth = excluded.auth,
+           last_seen = excluded.last_seen`,
+      )
+      .run(input.endpoint, input.userId, input.p256dh, input.auth, now, now);
+  }
+
+  async deletePushSubscription(endpoint: string): Promise<void> {
+    await this.sql.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
+  }
+
+  async listPushSubscriptions(userId: string | null): Promise<PushSubscriptionRow[]> {
+    const rows = userId
+      ? await this.sql.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(userId)
+      : await this.sql.prepare('SELECT * FROM push_subscriptions WHERE user_id IS NULL').all();
+    return (rows || []) as PushSubscriptionRow[];
   }
 
   /** Slides a session's expiry forward (see AuthService.resolve). */

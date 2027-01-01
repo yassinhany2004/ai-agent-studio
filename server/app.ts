@@ -37,6 +37,7 @@ import { setDeviceRunner } from './tools/deviceBridge';
 import { SupportService } from './support/service';
 import { BrowserService, screenKey } from './browser/service';
 import { ScheduleService, ScheduleTicker } from './schedule/service';
+import { PushService } from './push/service';
 import { AutonomyLoop, AutonomyService, mountAutonomyRoutes } from './autonomy/service';
 import { SUPPORT_AMOUNTS_NOTE, SUPPORT_PURPOSE, visibleSupportMethods } from '../shared/support';
 import { retireSeededProviders, seedOwnerPersona, seedPersonas, seedSkills } from './seed';
@@ -276,6 +277,18 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     },
   });
   const caps = new UsageCapService(db);
+  const push = new PushService({
+    db,
+    bus,
+    subject: process.env.AI_AGENT_STUDIO_PUSH_SUBJECT,
+    log: (line) => logEvent('info', 'push', line),
+  });
+  // A run that ends while nobody has the chat open is the one outcome the app
+  // cannot show by itself. The push service checks for a watching tab and stays
+  // quiet when there is one.
+  bus.onAny((event) => {
+    if (event.type === 'run_finished') void push.notifyRunFinished(event).catch(() => undefined);
+  });
   const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules, caps, devices });
   subAgents = new SubAgentOrchestrator({ db, bus, runner, config });
   // Scheduled wakes fire from here, not from a browser tab: the prompt is added
@@ -556,6 +569,63 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   }));
   app.post('/api/auth/logout', ah(async (req, res) => {
     await auth.logout(req, res);
+  }));
+
+  // ---- Web Push --------------------------------------------------------
+  // The browser subscribes with the key below; the server keeps the endpoint and
+  // pushes one notification when a long run finishes with no tab watching it.
+  app.get('/api/push/key', ah(async (req, res) => {
+    const owner = req.auth?.userId ?? null;
+    res.json({ key: await push.publicKey(), subscribed: await push.subscriptionCount(owner) });
+  }));
+
+  app.post('/api/push/subscribe', ah(async (req, res) => {
+    const body = req.body || {};
+    const endpoint = String(body.endpoint || '').slice(0, 2000);
+    const keys = body.keys && typeof body.keys === 'object' ? body.keys : {};
+    let parsed: URL | null = null;
+    try {
+      parsed = new URL(endpoint);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || parsed.protocol !== 'https:') {
+      throw badRequest('A push subscription needs an https endpoint.', 'BAD_ENDPOINT', 'اشتراك الإشعارات محتاج عنوان https.');
+    }
+    const p256dh = String((keys as any).p256dh || '').slice(0, 400);
+    const auth = String((keys as any).auth || '').slice(0, 200);
+    if (!p256dh || !auth) throw badRequest('The push subscription keys are missing.', 'BAD_SUBSCRIPTION', 'مفاتيح اشتراك الإشعارات ناقصة.');
+    await push.subscribe(req.auth?.userId ?? null, { endpoint, p256dh, auth });
+    res.status(201).json({ ok: true });
+  }));
+
+  app.post('/api/push/unsubscribe', ah(async (req, res) => {
+    const endpoint = String(req.body?.endpoint || '').slice(0, 2000);
+    if (endpoint) await push.unsubscribe(endpoint);
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/push/test', ah(async (req, res) => {
+    const subs = await db.listPushSubscriptions(req.auth?.userId ?? null);
+    if (!subs.length) {
+      res.status(404).json({
+        error: {
+          code: 'NO_SUBSCRIPTION',
+          message: 'This device is not subscribed to notifications.',
+          messageAr: 'الجهاز ده مش مشترك في الإشعارات.',
+        },
+      });
+      return;
+    }
+    const sent = await Promise.all(
+      subs.map((sub) =>
+        push.send(
+          { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
+          { title: 'AI Agent Studio', body: 'Notifications are on for this device.', url: '/app', tag: 'push-test' },
+        ),
+      ),
+    );
+    res.json({ ok: sent.some(Boolean), sent: sent.filter(Boolean).length, total: subs.length });
   }));
 
   // Owner recovery for whoever operates this deployment: the owner's email plus

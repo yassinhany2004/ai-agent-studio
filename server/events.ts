@@ -12,6 +12,7 @@ type Listener = (event: LiveEvent) => void;
 export class EventBus {
   private readonly db: StudioDB;
   private readonly listeners = new Map<string, Set<Listener>>();
+  private readonly anyListeners = new Set<Listener>();
   /** Per-session write chain: sequence numbers are allocated then written in order. */
   private readonly chains = new Map<string, Promise<unknown>>();
 
@@ -50,7 +51,25 @@ export class EventBus {
     return next;
   }
 
+  /**
+   * Watches every event of every session, for work that is not a viewer of one
+   * chat: notifications, audit. Listeners must not throw and must not block.
+   */
+  onAny(listener: Listener): () => void {
+    this.anyListeners.add(listener);
+    return () => {
+      this.anyListeners.delete(listener);
+    };
+  }
+
   private broadcast(sessionId: string, event: LiveEvent): void {
+    for (const listener of [...this.anyListeners]) {
+      try {
+        listener(event);
+      } catch {
+        /* a global listener must never break a run */
+      }
+    }
     const set = this.listeners.get(sessionId);
     if (!set) return;
     for (const listener of [...set]) {

@@ -421,7 +421,7 @@ export function GamesPage() {
                   <p>
                     {game.type === '2048'
                       ? t('games.overFinalScore', { score: (game.state as any).score ?? 0, moves: (game.state as any).moves ?? 0 })
-                      : t('games.overSummary', { moves: game.history.length })}
+                      : t('games.overSummary', { moves: (game.history?.length ?? 0) })}
                   </p>
                   <button type="button" className="btn btn-primary" onClick={() => void startGame(type, mode, modelKey)}>
                     <RotateCcw size={15} /> {t('games.playAgain')}
@@ -502,9 +502,9 @@ export function GamesPage() {
           <div className="glass-card games-history-card">
             <div className="games-side-title">
               <History size={16} /> {t('games.history')}
-              <span className="games-history-count">{game?.history.length || 0}</span>
+              <span className="games-history-count">{game?.history?.length ?? 0}</span>
             </div>
-            {game && game.history.length > 0 ? (
+            {game && (game.history?.length ?? 0) > 0 ? (
               <ol className="games-history-list">
                 {[...game.history]
                   .reverse()
@@ -576,11 +576,11 @@ function Connect4Board({ game, disabled, onMove }: { game: GamePublic; disabled:
           type="button"
           className="c4-col"
           onClick={() => onMove(c)}
-          disabled={disabled || state.columns[c].length >= 6 || !!state.winner}
+          disabled={disabled || (state.columns?.[c]?.length ?? 0) >= 6 || !!state.winner}
           aria-label={`column ${c + 1}`}
         >
           {[5, 4, 3, 2, 1, 0].map((r) => {
-            const disc = state.columns[c][r] || null;
+            const disc = state.columns?.[c]?.[r] || null;
             return (
               <span key={r} className={cx('c4-cell', disc && `is-${disc.toLowerCase()}`, winKeys.has(`${c}:${r}`) && 'is-winning')}>
                 {disc && <span className={cx('c4-disc', disc.toLowerCase())} />}

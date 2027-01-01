@@ -3,7 +3,7 @@
   "short_name": "Nool",
   "description": "Nool — a local-first multi-provider AI agent with Live Screen, Skills, token optimization and an Application Reverse-Engineering Lab.",
   "id": "./",
-  "start_url": "./",
+  "start_url": "./app",
   "scope": "./",
   "display": "standalone",
   "display_override": [

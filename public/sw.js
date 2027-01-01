@@ -5,7 +5,7 @@
  *  - Hashed static assets under /assets/: cache-first.
  *  - Other same-origin GET static files: stale-while-revalidate.
  */
-const VERSION = 'aias-v11';
+const VERSION = 'aias-v12';
 // Everything is resolved against the registration scope so the app works from a
 // sub-path (GitHub Pages project sites) as well as from the domain root.
 const APP_SHELL = new URL('./', self.registration.scope).href;
@@ -13,6 +13,9 @@ const API_PREFIX = new URL('api/', self.registration.scope).pathname;
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const OFFLINE_URL = new URL('offline.html', APP_SHELL).href;
+// Where the last real app page is kept. Only HTML that is the app itself is
+// stored here (see the navigation branch), never the signed-out landing page.
+const APP_SHELL_KEY = new URL('__app-shell__', APP_SHELL).href;
 // The root is NOT in this list. `/` answers differently depending on who is
 // asking (the landing page for a visitor, the app for a signed-in browser), so
 // caching it would hand one of them the other's page. Only the offline page
@@ -78,24 +81,41 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/sw.js') return; // never let a cached worker answer for the worker
 
   if (req.mode === 'navigate') {
-    // A slow answer is not a failure. While the request is in flight the browser is
-    // already showing its own progress, and drawing our own screen over a request
-    // that is still going to succeed is what made an ordinary mobile open look like
-    // a dead site. A request that fails gets the offline shell or a bare 503 - never
-    // a screen of ours that pretends the server is still starting up.
+    // An installed app should open instantly. The last real app page is kept and
+    // painted from the cache, while the network answer replaces it for next time;
+    // the page itself then asks the API who is signed in, so a cached shell can
+    // never hand one account another account's data. The landing page is never
+    // stored: only HTML that carries the app's root element is.
+    const refresh = fetch(req)
+      .then(async (res) => {
+        try {
+          const type = String(res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && type.includes('text/html')) {
+            const html = await res.clone().text();
+            if (html.includes('id="root"')) {
+              const cache = await caches.open(SHELL_CACHE);
+              await cache.put(APP_SHELL_KEY, res.clone());
+            }
+          }
+        } catch {
+          /* storing the shell is best effort */
+        }
+        return res;
+      })
+      .catch(() => null);
     event.respondWith(
       (async () => {
-        try {
-          // Never stored: a navigation answer depends on the session that asked
-          // for it, so a copy here is one account's page served to the next.
-          return await fetch(req);
-        } catch (err) {
-          const offline = await caches.match(OFFLINE_URL);
-          if (offline) return offline;
-          return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
-        }
+        const cache = await caches.open(SHELL_CACHE).catch(() => null);
+        const cached = cache ? await cache.match(APP_SHELL_KEY) : null;
+        if (cached) return cached;
+        const res = await refresh;
+        if (res) return res;
+        const offline = await caches.match(OFFLINE_URL);
+        if (offline) return offline;
+        return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
       })(),
     );
+    event.waitUntil(refresh);
     return;
   }
 
@@ -150,5 +170,55 @@ self.addEventListener('fetch', (event) => {
         .catch(() => cached);
       return cached || network;
     }),
+  );
+});
+
+// ---- Web Push ---------------------------------------------------------------
+// A run that finishes while the app is closed lands here. The payload is the
+// small JSON the server sends: title, body, the page to open and a tag that lets
+// a newer notification for the same run replace the older one.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  const title = data.title || 'AI Agent Studio';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || '',
+      icon: new URL('icons/icon-192.png', APP_SHELL).href,
+      badge: new URL('icons/favicon-32.png', APP_SHELL).href,
+      tag: data.tag || 'aias',
+      data: { url: data.url || './' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  let target;
+  try {
+    target = new URL((event.notification.data && event.notification.data.url) || './', APP_SHELL).href;
+  } catch {
+    target = APP_SHELL;
+  }
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windows) {
+        if (client.url.startsWith(APP_SHELL)) {
+          await client.focus();
+          try {
+            await client.navigate(target);
+          } catch {
+            /* focus is enough if the navigate is refused */
+          }
+          return;
+        }
+      }
+      await self.clients.openWindow(target);
+    })(),
   );
 });

@@ -168,14 +168,14 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(900px 520px at 12% -8%, rgba(124, 92, 255, 0.16), transparent 62%),
-    radial-gradient(820px 500px at 96% 4%, rgba(34, 211, 238, 0.1), transparent 60%);
+    radial-gradient(900px 520px at 12% -8%, rgba(220, 108, 48, 0.10), transparent 62%),
+    radial-gradient(820px 500px at 96% 4%, rgba(196, 87, 31, 0.06), transparent 60%);
 }
 
 [data-theme='light'] body::before {
   background:
-    radial-gradient(900px 520px at 12% -8%, rgba(53, 88, 232, 0.09), transparent 62%),
-    radial-gradient(820px 500px at 96% 4%, rgba(14, 155, 184, 0.08), transparent 60%);
+    radial-gradient(900px 520px at 12% -8%, rgba(220, 108, 48, 0.07), transparent 62%),
+    radial-gradient(820px 500px at 96% 4%, rgba(196, 87, 31, 0.05), transparent 60%);
 }
 
 h1, h2, h3, h4, h5, h6, p {
@@ -217,7 +217,7 @@ code {
 }
 
 ::selection {
-  background: rgba(124, 92, 255, 0.35);
+  background: rgba(220, 108, 48, 0.24);
 }
 
 :focus-visible {
@@ -1360,7 +1360,7 @@ code {
 
 .status-pill.is-active {
   color: var(--accent-strong);
-  border-color: rgba(124, 92, 255, 0.4);
+  border-color: rgba(220, 108, 48, 0.40);
   background: var(--accent-soft);
 }
 
@@ -2176,7 +2176,7 @@ code {
 
 .subbar-chip.accent {
   background: var(--accent-soft);
-  border-color: rgba(124, 92, 255, 0.3);
+  border-color: rgba(220, 108, 48, 0.30);
   color: var(--accent-strong);
 }
 
@@ -3182,7 +3182,7 @@ code {
 }
 
 .composer.is-running {
-  border-color: rgba(124, 92, 255, 0.45);
+  border-color: rgba(220, 108, 48, 0.45);
 }
 
 .composer-row {

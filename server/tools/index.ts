@@ -72,13 +72,22 @@ export function createToolRegistry(deps: {
           // phone on the account answers, so a chat made after pairing works
           // without pairing again.
           resolvePhone: async (ownerId, deviceId) => {
+            // A phone worker is self-sufficient: reach the phone that is actually
+            // online, even when the chat still points at an older phone row that
+            // a re-pair left behind.
+            if (deviceId) {
+              const target = await deps.devices!.get(deviceId);
+              if (target && target.kind === 'phone' && target.online) return deviceId;
+            }
+            if (!ownerId) return deviceId || null;
+            const rows = await deps.devices!.list(ownerId);
+            const phones = rows.filter((d) => d.kind === 'phone');
+            const live = phones.find((d) => d.online);
+            if (live) return live.id;
             if (deviceId) {
               const target = await deps.devices!.get(deviceId);
               if (target && target.kind === 'phone') return deviceId;
             }
-            if (!ownerId) return null;
-            const rows = await deps.devices!.list(ownerId);
-            const phones = rows.filter((d) => d.kind === 'phone');
             return phones.length ? phones[0].id : null;
           },
         })

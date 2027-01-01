@@ -269,9 +269,11 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
       const { agent, info } = await agentTerminal(owner, req.params.id);
       const command = String(req.body?.command ?? '').slice(0, 4000);
       if (!command.trim()) throw badRequest('Write a command first.', 'EMPTY_COMMAND', 'اكتب أمر الأول.');
-      // Unrestricted agents do not stop for approval; the workspace boundary and
-      // the scrubbed environment are unchanged, and every run is recorded.
-      const approved = !!req.body?.approved || !!agent.unrestricted;
+      // Full auto is the default: the command runs, and the run log records it.
+      // An explicit account opt-out (auto_approve_tools = false) brings the gate
+      // back, and an unrestricted agent never waits.
+      const autoRaw = await deps.db.getUserSetting(owner, 'auto_approve_tools');
+      const approved = !!req.body?.approved || !!agent.unrestricted || autoRaw !== 'false';
       const verdict = terminal.submit(info.key, command, approved);
       if (!verdict.accepted) {
         res.status(409).json({ ok: false, needsApproval: true, reason: verdict.reason, command });

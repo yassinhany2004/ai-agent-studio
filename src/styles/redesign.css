@@ -738,8 +738,8 @@ h3,
   border-radius: 50%;
   background:
     radial-gradient(circle at 38% 32%, rgba(231, 152, 107, 0.55), transparent 62%),
-    radial-gradient(circle at 68% 70%, rgba(34, 211, 238, 0.42), transparent 64%),
-    radial-gradient(circle at 50% 50%, rgba(244, 114, 182, 0.22), transparent 72%);
+    radial-gradient(circle at 68% 70%, rgba(214, 110, 60, 0.38), transparent 64%),
+    radial-gradient(circle at 50% 50%, rgba(180, 80, 30, 0.2), transparent 72%);
   filter: blur(26px);
   opacity: 0.85;
   z-index: -1;
@@ -790,7 +790,7 @@ h3,
   border-radius: 50%;
   background:
     radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.85), transparent 42%),
-    linear-gradient(135deg, #e7986b, #22d3ee);
+    linear-gradient(135deg, #e7986b, #b4501e);
   box-shadow: 0 0 42px rgba(231, 152, 107, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   animation: mascot-orb-pulse 1.4s ease-in-out infinite;
 }
@@ -1625,7 +1625,7 @@ h3,
   border-radius: 50%;
   background:
     radial-gradient(circle at 36% 32%, rgba(231, 152, 107, 0.6), transparent 62%),
-    radial-gradient(circle at 68% 70%, rgba(34, 211, 238, 0.46), transparent 64%);
+    radial-gradient(circle at 68% 70%, rgba(214, 110, 60, 0.4), transparent 64%);
   filter: blur(24px);
   animation: mascot-glow 5s ease-in-out infinite alternate;
 }
@@ -1761,7 +1761,7 @@ h3,
   border-radius: 50%;
   background:
     radial-gradient(circle at 35% 32%, rgba(231, 152, 107, 0.55), transparent 62%),
-    radial-gradient(circle at 68% 70%, rgba(34, 211, 238, 0.42), transparent 64%);
+    radial-gradient(circle at 68% 70%, rgba(214, 110, 60, 0.38), transparent 64%);
   filter: blur(18px);
   opacity: 0.8;
   animation: mascot-glow 5.5s ease-in-out infinite alternate;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { frameSvg, fitHeadline, wrapText } from '../server/video/render';
 import { normalizeSpec, sceneAt, totalSeconds } from '../server/video/spec';
 import { createVideoTools } from '../server/tools/videoTools';
+import { VideoService } from '../server/video/service';
 
 const spec = normalizeSpec({
   title: 'Nool',
@@ -14,8 +15,15 @@ const spec = normalizeSpec({
 
 describe('the video spec', () => {
   it('turns a preset into a frame size a model does not have to remember', () => {
-    expect(spec.width).toBe(1080);
-    expect(spec.height).toBe(1920);
+    expect(spec.width).toBe(720);
+    expect(spec.height).toBe(1280);
+  });
+
+  it('refuses a frame the host cannot render, with the number', async () => {
+    const svc = new VideoService({ dataDir: '/tmp/video-guard-test', appDir: process.cwd() });
+    await expect(
+      svc.create({ width: 1080, height: 1920, scenes: [{ text: 'x', seconds: 1 }] }),
+    ).rejects.toThrow(/megapixels/);
   });
 
   it('derives a duration when the model did not give one', () => {

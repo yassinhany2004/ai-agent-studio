@@ -76,7 +76,10 @@ export interface VideoSpec {
 
 /** The three frames worth remembering, so a model never has to type pixels. */
 export const PRESETS: Record<'reel' | 'landscape' | 'square', { width: number; height: number }> = {
-  reel: { width: 1080, height: 1920 },
+  // 720x1280 rather than 1080x1920: the hosted instance is 512 MB, and a
+  // 1080p vertical render took the site down with it. This is the same frame,
+  // 2.2x fewer pixels, and a reel is watched on a phone where it still reads.
+  reel: { width: 720, height: 1280 },
   landscape: { width: 1920, height: 1080 },
   square: { width: 1080, height: 1080 },
 };
@@ -110,7 +113,7 @@ export const LIMITS = {
   maxSceneSeconds: 12,
   defaultSceneSeconds: 3,
   maxSeconds: 90,
-  maxFrames: 2400,
+  maxFrames: 900,
   minWidth: 480,
   maxWidth: 1920,
   minHeight: 270,

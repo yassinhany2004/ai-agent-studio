@@ -24,7 +24,7 @@ export function createVideoTools(video: VideoService): AgentTool[] {
   const create: AgentTool = {
     name: 'video_create',
     description:
-      'Render an MP4 film from a scene spec. Use it when the user asks for a video, a promo, a reel, a story, an explainer or an animated title. ' +
+      'Render an MP4 film from a scene spec. This server renders up to about 1.1 megapixels per frame: use preset "reel" (720x1280) or "landscape" (1280x720), and a film of 30 seconds or less. Use it when the user asks for a video, a promo, a reel, a story, an explainer or an animated title. ' +
       'A short reel story is a handful of beats (4 to 7), one line each, with preset "reel". ' +
       'Only text is required per scene; everything else has a sensible default, so a minimal call is scenes: [{text: "..."}]. ' +
       'Craft rules the renderer enforces: one statement per shot (headline under 64 characters - put the rest in sub or a new scene), ' +

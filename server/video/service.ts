@@ -103,6 +103,20 @@ async function audioSeconds(binary: string, file: string): Promise<number> {
   return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
 }
 
+/**
+ * How many pixels one frame may have on this host.
+ *
+ * The hosted instance is 512 MB and shares it with the app, the database and
+ * whatever the user is doing. A 1080x1920 frame is 2.1 megapixels and the render
+ * took the whole site down; 1.1 megapixels (720p in either direction) is the
+ * ceiling that has been proven to fit. Raise it with
+ * AI_AGENT_STUDIO_VIDEO_MAX_PIXELS on a host with more memory.
+ */
+function maxPixels(): number {
+  const raw = Number(process.env.AI_AGENT_STUDIO_VIDEO_MAX_PIXELS || '');
+  return Number.isFinite(raw) && raw > 100_000 ? raw : 1_100_000;
+}
+
 export class VideoService {
   private readonly opts: VideoServiceOptions;
   private readonly dir: string;
@@ -125,6 +139,16 @@ export class VideoService {
     const ready = this.available();
     if (!ready.ok) throw new Error(ready.reason || 'Video rendering is not available on this server.');
     const spec = normalizeSpec(input);
+    // Refuse a render this host cannot finish, with the number, instead of
+    // starting it and taking the site down halfway through.
+    const pixels = spec.width * spec.height;
+    const ceiling = maxPixels();
+    if (pixels > ceiling) {
+      throw new Error(
+        `A ${spec.width}x${spec.height} frame is ${(pixels / 1e6).toFixed(2)} megapixels; this server renders up to ${(ceiling / 1e6).toFixed(2)}. ` +
+          'Use preset "reel" (720x1280) or "landscape" (1280x720), or raise AI_AGENT_STUDIO_VIDEO_MAX_PIXELS on a host with more memory.',
+      );
+    }
     // One at a time: the queue is the memory guard, not a nicety.
     const job = this.queue.then(() => this.render(spec));
     this.queue = job.catch(() => undefined);
@@ -166,7 +190,9 @@ export class VideoService {
       // to fill, and the pipe is faster besides.
       const args = ['-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(spec.fps), '-i', 'pipe:0'];
       if (audioPath) args.push('-i', audioPath);
-      args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', '21', '-movflags', '+faststart');
+      // Two threads and a fast preset: the box has one or two cores and the
+      // encoder is not the thing to be greedy with.
+      args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', '23', '-threads', '2', '-movflags', '+faststart');
       if (pad > 0.01) args.push('-vf', `tpad=stop_mode=clone:stop_duration=${pad.toFixed(2)}`);
       if (audioPath) args.push('-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100');
       args.push('-t', finalSeconds.toFixed(2), out);

@@ -865,29 +865,35 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // with, which only the release key can provide - so it is served only when
   // that fingerprint is configured, and 404s otherwise rather than publishing a
   // file that silently does nothing.
-  app.get('/.well-known/assetlinks.json', (_req, res) => {
+  app.get('/.well-known/assetlinks.json', (_req, res, next) => {
     const fingerprint = String(process.env.AIAS_APP_CERT_SHA256 || '').trim().toUpperCase();
+    // Nothing configured: let the static file answer, so the older wrapper app
+    // that still has an entry there keeps working. It names a different package,
+    // so it does nothing for the native app either way.
     if (!fingerprint) {
-      res.status(404).json({
-        error: {
-          code: 'NOT_CONFIGURED',
-          message: 'Set AIAS_APP_CERT_SHA256 to the app signing certificate SHA-256 to enable app links.',
-          messageAr: 'عشان اللينك يفتح التطبيق، لازم بصمة شهادة توقيع التطبيق تتظبط على السيرفر.',
-        },
-      });
+      next();
       return;
     }
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.json([
-      {
-        relation: ['delegate_permission/common.handle_all_urls'],
-        target: {
-          namespace: 'android_app',
-          package_name: String(process.env.AIAS_APP_ID || 'com.aiagentstudio.app'),
-          sha256_cert_fingerprints: [fingerprint],
-        },
+    const entries: any[] = [];
+    try {
+      const existing = path.join(config.distDir, '.well-known', 'assetlinks.json');
+      if (fs.existsSync(existing)) {
+        const parsed = JSON.parse(fs.readFileSync(existing, 'utf8'));
+        if (Array.isArray(parsed)) entries.push(...parsed);
+      }
+    } catch {
+      /* a broken static file must not take the endpoint down */
+    }
+    entries.push({
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: String(process.env.AIAS_APP_ID || 'com.aiagentstudio.app'),
+        sha256_cert_fingerprints: [fingerprint],
       },
-    ]);
+    });
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.json(entries);
   });
 
   // Support page: public read so the page works for anyone with the link.

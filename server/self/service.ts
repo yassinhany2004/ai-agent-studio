@@ -38,6 +38,38 @@ export const DEFAULT_BRANCH = 'main';
 const BLOCKED_SEGMENTS = new Set(['.git', 'node_modules', 'dist', 'dist-server', '.next', '.cache', 'data', 'coverage']);
 const BLOCKED_FILES = [/^\.env(\..*)?$/i, /\.pem$/i, /\.key$/i, /^id_rsa/i];
 
+/** How long one probe request may take. */
+const PROBE_TIMEOUT_MS = 20_000;
+/** How long to wait between probes while the site comes back. */
+const PROBE_INTERVAL_MS = 10_000;
+/** What a served page must contain to count as the app, not just a 200. */
+const SHELL_MARKERS = [/<div id="root"/i, /AI Agent Studio/i, /boot-guard/i];
+
+export interface HealthReport {
+  ok: boolean;
+  /** Every check that ran, in order, with its answer. */
+  checked: string[];
+  detail: string;
+  at: number;
+}
+
+export interface LastGood {
+  sha: string;
+  at: number;
+  branch: string;
+}
+
+/** fetch with a deadline: a probe that hangs is a failed probe. */
+async function fetchWithTimeout(url: string, timeoutMs: number, init: RequestInit = {}): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal, cache: 'no-store' });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const MAX_FILE_BYTES = 600 * 1024;
 const MAX_READ_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 400;
@@ -509,26 +541,171 @@ export class SelfService {
       );
       if (commit.code !== 0) throw new ToolError(`Could not commit: ${(commit.stderr || commit.stdout).trim().slice(0, 600)}`);
       const sha = (await this.git(['rev-parse', 'HEAD'], { cwd: this.checkoutDir, timeoutMs: 20_000 })).stdout.trim();
-      const short = sha.slice(0, 7);
-      const push = await this.git(
-        [
-          '-c',
-          'credential.helper=!f() { echo username=x-access-token; echo "password=$AI_AGENT_STUDIO_SELF_GIT_TOKEN"; }; f',
-          'push',
-          'origin',
-          `HEAD:${this.branch}`,
-        ],
-        { cwd: this.checkoutDir, timeoutMs: GIT_TIMEOUT_MS, extraEnv: { AI_AGENT_STUDIO_SELF_GIT_TOKEN: this.token } },
-      );
-      if (push.code !== 0) {
-        const detail = (push.stderr || push.stdout).trim().slice(0, 800);
-        throw new ToolError(
-          `The commit ${short} is made but the push was refused: ${detail}. `
-          + 'A token that is expired, lacks contents:write, or belongs to another account produces exactly this. '
-          + 'The change is still in the checkout; fix the credential and call self_deploy again.',
-        );
-      }
+      await this.pushHead(sha.slice(0, 7));
       return { commit: sha, branch: this.branch, files, pushed: true, commitUrl: this.commitUrl(sha) };
+    });
+  }
+
+  /**
+   * Push HEAD to the deployed branch. One place, so a fix, a revert and a
+   * rollback all travel the same credential path.
+   */
+  private async pushHead(short: string): Promise<void> {
+    const push = await this.git(
+      [
+        '-c',
+        'credential.helper=!f() { echo username=x-access-token; echo "password=$AI_AGENT_STUDIO_SELF_GIT_TOKEN"; }; f',
+        'push',
+        'origin',
+        `HEAD:${this.branch}`,
+      ],
+      { cwd: this.checkoutDir, timeoutMs: GIT_TIMEOUT_MS, extraEnv: { AI_AGENT_STUDIO_SELF_GIT_TOKEN: this.token } },
+    );
+    if (push.code !== 0) {
+      const detail = (push.stderr || push.stdout).trim().slice(0, 800);
+      throw new ToolError(
+        `The commit ${short} is made but the push was refused: ${detail}. `
+        + 'A token that is expired, lacks contents:write, or belongs to another account produces exactly this. '
+        + 'The change is still in the checkout; fix the credential and call self_deploy again.',
+      );
+    }
+  }
+
+  /**
+   * What "the site is up" actually means: the API answers and identifies this
+   * app, and the page it serves contains the shell the browser boots from. A
+   * 200 from any endpoint is not that - a broken deploy can answer 200 with an
+   * error page or an empty document.
+   */
+  async healthCheck(): Promise<HealthReport> {
+    const base = this.publicUrl.replace(/\/+$/, '');
+    const at = Date.now();
+    if (!base) {
+      return { ok: true, checked: [], detail: 'No public URL is configured, so there is nothing to probe after a deploy.', at };
+    }
+    const checked: string[] = [];
+    try {
+      const res = await fetchWithTimeout(`${base}/api/about`, PROBE_TIMEOUT_MS);
+      const body = await res.text();
+      checked.push(`/api/about -> ${res.status}`);
+      if (res.status !== 200) return { ok: false, checked, detail: `/api/about answered ${res.status}.`, at };
+      let name = '';
+      try {
+        name = String((JSON.parse(body) as { appName?: string })?.appName || '');
+      } catch {
+        name = '';
+      }
+      if (!/ai agent studio/i.test(name)) {
+        return { ok: false, checked, detail: `/api/about did not identify the app (appName "${name || 'missing'}").`, at };
+      }
+    } catch (err) {
+      checked.push('/api/about -> no answer');
+      return { ok: false, checked, detail: `The site did not answer: ${(err as Error)?.message || 'request failed'}.`, at };
+    }
+    try {
+      const res = await fetchWithTimeout(`${base}/`, PROBE_TIMEOUT_MS);
+      const html = await res.text();
+      checked.push(`/ -> ${res.status} (${html.length} bytes)`);
+      if (res.status !== 200) return { ok: false, checked, detail: `The page answered ${res.status}.`, at };
+      if (!SHELL_MARKERS.some((re) => re.test(html))) {
+        return { ok: false, checked, detail: 'The page loaded but the app shell was not in it.', at };
+      }
+    } catch (err) {
+      checked.push('/ -> no answer');
+      return { ok: false, checked, detail: `The page did not answer: ${(err as Error)?.message || 'request failed'}.`, at };
+    }
+    return { ok: true, checked, detail: 'The site answered and served the app shell.', at };
+  }
+
+  /**
+   * Poll until the site is healthy or the window closes. A free instance spins
+   * down when idle, so the first answer can take a minute: the window is
+   * generous on purpose.
+   */
+  async waitForHealthy(opts: { timeoutMs: number; intervalMs?: number }): Promise<{
+    ok: boolean;
+    report: HealthReport;
+    attempts: number;
+    waitedMs: number;
+  }> {
+    const interval = Math.max(2000, opts.intervalMs ?? PROBE_INTERVAL_MS);
+    const started = Date.now();
+    let attempts = 0;
+    let report = await this.healthCheck();
+    attempts += 1;
+    while (!report.ok && Date.now() - started < opts.timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, interval));
+      report = await this.healthCheck();
+      attempts += 1;
+    }
+    return { ok: report.ok, report, attempts, waitedMs: Date.now() - started };
+  }
+
+  /** The last commit the live site was seen serving. Survives the process. */
+  async lastGood(): Promise<LastGood | null> {
+    try {
+      const raw = fs.readFileSync(this.lastGoodPath, 'utf8');
+      const parsed = JSON.parse(raw) as LastGood;
+      return parsed && typeof parsed.sha === 'string' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async recordGood(sha: string): Promise<void> {
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+      const record: LastGood = { sha, at: Date.now(), branch: this.branch };
+      fs.writeFileSync(this.lastGoodPath, JSON.stringify(record), 'utf8');
+    } catch {
+      /* a missing record only costs the rollback its target, never the deploy */
+    }
+  }
+
+  private get lastGoodPath(): string {
+    return path.join(this.dataDir, 'self-last-good.json');
+  }
+
+  /** Undo one commit on the deployed branch, as a new commit that reverses it. */
+  async revertCommit(sha: string, reason: string): Promise<{ commit: string; reverted: string }> {
+    return this.serialize(async () => {
+      this.assertCheckedOut();
+      if (!this.canPush) throw new ToolError('No credential to push a revert with.');
+      const revert = await this.git(
+        ['-c', 'user.name=Nool agent', '-c', 'user.email=nool@users.noreply.github.com', 'revert', '--no-edit', sha],
+        { cwd: this.checkoutDir, timeoutMs: 90_000 },
+      );
+      if (revert.code !== 0) {
+        throw new ToolError(`Could not revert ${sha.slice(0, 7)}: ${(revert.stderr || revert.stdout).trim().slice(0, 500)}`);
+      }
+      const head = (await this.git(['rev-parse', 'HEAD'], { cwd: this.checkoutDir, timeoutMs: 20_000 })).stdout.trim();
+      await this.pushHead(head.slice(0, 7));
+      return { commit: head, reverted: sha };
+    });
+  }
+
+  /**
+   * Put the tree back to a known commit as a new commit on top, so history is
+   * never rewritten and the host can still build it.
+   */
+  async restoreTo(sha: string, message: string): Promise<{ commit: string; restored: string; files: string[] }> {
+    return this.serialize(async () => {
+      this.assertCheckedOut();
+      if (!this.canPush) throw new ToolError('No credential to push a rollback with.');
+      const read = await this.git(['read-tree', '--reset', '-u', sha], { cwd: this.checkoutDir, timeoutMs: 90_000 });
+      if (read.code !== 0) throw new ToolError(`Could not restore the tree at ${sha.slice(0, 7)}: ${(read.stderr || read.stdout).trim().slice(0, 500)}`);
+      const staged = await this.git(['diff', '--cached', '--name-only'], { cwd: this.checkoutDir, timeoutMs: 30_000 });
+      const files = staged.stdout.split('\n').map((line) => line.trim()).filter(Boolean);
+      const commit = await this.git(
+        ['-c', 'user.name=Nool agent', '-c', 'user.email=nool@users.noreply.github.com', 'commit', '-m', message.slice(0, 200)],
+        { cwd: this.checkoutDir, timeoutMs: 60_000 },
+      );
+      if (commit.code !== 0) {
+        throw new ToolError(`Could not commit the rollback: ${(commit.stderr || commit.stdout).trim().slice(0, 500)}`);
+      }
+      const head = (await this.git(['rev-parse', 'HEAD'], { cwd: this.checkoutDir, timeoutMs: 20_000 })).stdout.trim();
+      await this.pushHead(head.slice(0, 7));
+      return { commit: head, restored: sha, files };
     });
   }
 

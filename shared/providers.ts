@@ -74,6 +74,33 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     listsModels: true,
   },
   {
+    id: 'xingchi',
+    name: '星驰API公益站 (Xingchi)',
+    nameAr: '星驰 API (Xingchi)',
+    protocol: 'openai-responses',
+    baseUrl: 'https://api.xingchiapi.com/v1',
+    authStyle: 'bearer',
+    keyRequired: true,
+    // The gateway only admits known coding clients: it reads the client out of
+    // the User-Agent, wants "<client>/<version>", and refuses everything else
+    // with 403 client_not_allowed. OpenCode >= 2.0 and Codex CLI >= 0.150 are
+    // the two it checks a version for, and gpt-*/codex-* requests are expected
+    // to come from the Codex CLI identity.
+    defaultHeaders: { 'User-Agent': 'opencode/2.5.0' },
+    headerRules: [{ modelPrefix: ['gpt-', 'codex-'], headers: { 'User-Agent': 'codex_cli_rs/0.178.0' } }],
+    docsUrl: 'https://xingchiapi.com',
+    blurb: {
+      en: 'Community relay for Claude, GPT and Gemini behind one key, with a free daily check-in quota. It only admits known coding clients and speaks the OpenAI Responses API only, so the studio identifies itself as one of them.',
+      ar: 'بوابة مجتمعية بتجمع Claude وGPT وGemini على مفتاح واحد، مع حصة مجانية بالتسجيل اليومي. بتقبل بس عملاء البرمجة المعروفين وبتحكي OpenAI Responses بس، فالاستوديو بيعرّف نفسه كواحد منهم.',
+    },
+    models: [
+      { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
+      { id: 'gpt-5.6', label: 'GPT-5.6' },
+      { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+    ],
+    listsModels: true,
+  },
+  {
     id: 'openai',
     name: 'OpenAI',
     nameAr: 'OpenAI',

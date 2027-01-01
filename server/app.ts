@@ -28,6 +28,8 @@ import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
 import { createToolRegistry } from './tools';
+import { SelfService } from './self/service';
+import { mintAgentSession } from './self/browse';
 import { SubAgentOrchestrator } from './agents/subagents';
 import { DeviceService } from './devices/service';
 import { PhoneScreenHub } from './devices/screen';
@@ -282,6 +284,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       return false;
     }
   };
+  // The product's own source and the agent's session for looking at it.
+  const self = new SelfService({ dataDir: config.dataDir, appDir: process.cwd() });
   const tools = createToolRegistry({
     skills,
     analyzer,
@@ -290,6 +294,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     schedules,
     devices,
     isOwner: isDeploymentOwnerSession,
+    self,
+    mintSession: (userId: string) => mintAgentSession(db, userId),
     subAgents: (input) => {
       if (!subAgents) throw new Error('Sub-agents are not available on this instance.');
       return subAgents.runBatch(input);
@@ -2943,6 +2949,12 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         }
       } catch {
         /* a device lookup must never block creating a chat */
+      }
+      // The owner's chats start with the product's own source in the workspace,
+      // so the agent is never asked to review code it cannot open. Best effort
+      // and off the request: a slow clone must not hold up the new chat.
+      if (req.auth?.user?.isOwner) {
+        void self.seedWorkspace(session.workspaceDir).catch(() => undefined);
       }
       res.status(201).json(await decorateSession(session));
     }),

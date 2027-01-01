@@ -5,6 +5,10 @@
    the app already reads, or paints the shared page background.
    ========================================================================== */
 
+/* system.css declares the same tokens under `:root:not([data-theme='light'])`,
+   which outranks a plain `:root`. `:root:root` ties that specificity and this
+   file loads later, so the Nool values are the ones the app actually reads. */
+:root:root,
 :root,
 [data-theme='dark'],
 [data-theme='light'] {
@@ -36,6 +40,9 @@
   --accent-soft-2: rgba(180, 80, 30, 0.10);
   --gradient: #dc6c30;
   --gradient-soft: rgba(220, 108, 48, 0.12);
+
+  /* focus rings: the old violet ring is the last cool colour in the shell */
+  --ring: 0 0 0 3px rgba(220, 108, 48, 0.22);
 
   /* the chat surface read its own tokens, which were still the dark set:
      a near-black assistant plate and a green-black scrim */

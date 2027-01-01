@@ -270,7 +270,7 @@ export class DeviceService {
       id: r.id,
       name: r.name,
       platform: r.platform,
-      online: this.streams.has(r.kind === 'phone' && r.parent_id ? r.parent_id : r.id),
+      online: this.streams.has(r.id) || (r.kind === 'phone' && !!r.parent_id && this.streams.has(r.parent_id)),
       inputEnabled: !!r.input_enabled,
       kind: (r.kind === 'phone' ? 'phone' : 'computer') as 'computer' | 'phone',
       target: r.target || '',
@@ -325,7 +325,7 @@ export class DeviceService {
       id: r.id,
       name: r.name,
       platform: r.platform,
-      online: this.streams.has(r.kind === 'phone' && r.parent_id ? r.parent_id : r.id),
+      online: this.streams.has(r.id) || (r.kind === 'phone' && !!r.parent_id && this.streams.has(r.parent_id)),
       inputEnabled: !!r.input_enabled,
       kind: (r.kind === 'phone' ? 'phone' : 'computer') as 'computer' | 'phone',
       target: r.target || '',
@@ -337,6 +337,28 @@ export class DeviceService {
 
   /** A phone the worker connected over adb becomes its own device row. */
   async registerPhone(input: { parentId: string; ownerId: string; name: string; serial: string }): Promise<DevicePublic> {
+    // A worker running ON the phone is the phone: its own row already carries the
+    // stream, so it must not be given a second row owned by a "computer" that
+    // does not exist. Creating one is what left the chat pointing at an orphan.
+    const parent = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ?').get(input.parentId)) as DeviceRow | undefined;
+    if (parent && parent.kind === 'phone') {
+      await this.db.sql
+        .prepare('UPDATE devices SET name = ?, target = ?, last_seen_at = ? WHERE id = ?')
+        .run(input.name || parent.name, input.serial, Date.now(), parent.id);
+      const self = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ?').get(parent.id)) as DeviceRow;
+      return {
+        id: self.id,
+        name: self.name,
+        platform: self.platform,
+        online: this.streams.has(self.id),
+        inputEnabled: !!self.input_enabled,
+        kind: 'phone',
+        target: self.target || '',
+        parentId: self.parent_id || '',
+        createdAt: self.created_at,
+        lastSeenAt: self.last_seen_at,
+      };
+    }
     const existing = (await this.db.sql
       .prepare("SELECT * FROM devices WHERE parent_id = ? AND kind = 'phone' AND target = ? AND revoked_at IS NULL")
       .get(input.parentId, input.serial)) as DeviceRow | undefined;
@@ -448,9 +470,11 @@ export class DeviceService {
     opts: { sessionId?: string; callId?: string; timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<DeviceJobResult> {
     const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId)) as DeviceRow | undefined;
-    // A phone is driven through the computer that runs the worker, so its jobs
-    // travel on the parent's stream.
-    const streamId = row?.kind === 'phone' && row.parent_id ? row.parent_id : deviceId;
+    // A phone reached over adb from a computer is driven through that computer's
+    // stream. A phone whose worker runs on the phone itself holds its own stream,
+    // so try the row first and the parent second - never require a computer that
+    // the phone does not need.
+    const streamId = this.streams.has(deviceId) ? deviceId : row?.kind === 'phone' && row.parent_id ? row.parent_id : deviceId;
     const stream = this.streams.get(streamId);
     if (!stream) return { ok: false, output: row?.kind === 'phone' ? 'The computer that owns this phone is not connected. Start the worker there.' : 'The paired device is not connected. Start the worker on that machine.', error: 'DEVICE_OFFLINE' };
     const jobId = uid('job');

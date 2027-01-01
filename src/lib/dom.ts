@@ -19,6 +19,24 @@ export function applyThemeToDocument(theme: Theme): void {
   if (meta) meta.setAttribute('content', theme === 'dark' ? '#070912' : '#eef2ff');
 }
 
+/**
+ * The language the studio renders with before it has a session.
+ *
+ * The dictionaries default to English, so the document direction has to default
+ * to English too: the sign-in screen renders long before the account's saved
+ * language arrives from the server, and it must not come out right-to-left with
+ * English copy in it.
+ */
+export function detectInitialLang(): Lang {
+  try {
+    const saved = localStorage.getItem('aias.lang');
+    if (saved === 'ar' || saved === 'en') return saved;
+  } catch {
+    /* ignore */
+  }
+  return 'en';
+}
+
 export function applyLangToDocument(lang: Lang): void {
   const root = document.documentElement;
   root.lang = lang;

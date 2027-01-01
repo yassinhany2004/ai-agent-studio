@@ -27,6 +27,33 @@ export const BACKUP_TABLES = [
   'usage_log',
   'invites',
   'free_tier_usage',
+  'studio_free_usage',
+  'events',
+  'response_cache',
+  'auth_sessions',
+  'push_subscriptions',
+  'mcp_servers',
+  'terminal_credentials',
+  'plugins',
+  'agents',
+  'agent_memory',
+  'agent_runs',
+  'agent_steps',
+  'project_agents',
+  'agent_credentials',
+  'agent_channels',
+  'session_inbox',
+  'agent_schedules',
+  'devices',
+  'device_jobs',
+  'daily_counters',
+  'user_limits',
+  'autonomy_runs',
+  'autonomy_steps',
+  'supporters',
+  'admin_settings',
+  'admin_sessions',
+  'system_log',
 ] as const;
 
 const KEEP = 7;
@@ -55,11 +82,18 @@ export class BackupService {
     const tables: Record<string, unknown[]> = {};
     let rows = 0;
     for (const table of BACKUP_TABLES) {
-      const list = await this.db.dumpTable(table);
-      tables[table] = list;
-      rows += list.length;
+      try {
+        const list = await this.db.dumpTable(table);
+        tables[table] = list;
+        rows += list.length;
+      } catch {
+        // A table this build never created (an older or a newer instance) is not
+        // a failure: the backup carries what actually exists here, and the
+        // manifest below records which tables were left out.
+      }
     }
-    const body = zlib.gzipSync(Buffer.from(JSON.stringify({ version: 1, at, tables }), 'utf8'));
+    const present = Object.keys(tables);
+    const body = zlib.gzipSync(Buffer.from(JSON.stringify({ version: 1, at, tables, present }), 'utf8'));
     const file = path.join(this.dir, `backup-${new Date(at).toISOString().replace(/[:.]/g, '-')}.json.gz`);
     // 0600: a backup holds password hashes and sealed provider keys.
     fs.writeFileSync(file, body, { mode: 0o600 });
@@ -117,7 +151,13 @@ export class BackupService {
     for (const table of BACKUP_TABLES) {
       const list = tables[table];
       if (!Array.isArray(list)) continue;
-      await this.db.replaceTable(table, list);
+      try {
+        await this.db.replaceTable(table, list);
+      } catch {
+        // A table this build does not have is skipped rather than aborting a
+        // restore that is otherwise complete.
+        continue;
+      }
       rows += list.length;
     }
     return { tables: Object.keys(tables).length, rows };

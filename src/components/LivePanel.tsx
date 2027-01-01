@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   SkipBack,
   SkipForward,
+  Smartphone,
   Sparkles,
   SquareTerminal,
   Wrench,
@@ -38,6 +39,7 @@ import type { EventFilter, LiveEvent, LiveEventType } from '../../shared/types';
 import type { I18nKey } from '../i18n';
 import { FilesPanel } from './FilesPanel';
 import { ChatScreen } from './ChatScreen';
+import { PhoneScreen } from './PhoneScreen';
 import { ActivityTimeline } from './ActivityTimeline';
 
 const FILTERS: Array<{ key: EventFilter; label: I18nKey }> = [
@@ -517,6 +519,15 @@ export function LivePanel() {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={rightTab === 'phone'}
+          className={cx('right-tab', rightTab === 'phone' && 'active')}
+          onClick={() => setRightTab('phone')}
+        >
+          <Smartphone size={15} /> {t('phone.screen.tab')}
+        </button>
+        <button
+          type="button"
           className="right-close-mobile"
           onClick={() => setLiveOpen(false)}
           aria-label={t('common.close')}
@@ -528,6 +539,8 @@ export function LivePanel() {
 
       {rightTab === 'screen' ? (
         <ChatScreen />
+      ) : rightTab === 'phone' ? (
+        <PhoneScreen />
       ) : rightTab === 'files' ? (
         <FilesPanel />
       ) : (

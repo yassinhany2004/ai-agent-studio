@@ -1541,7 +1541,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     return {
       userName: (await scope.get('user_name')) || 'User',
       language: (await scope.get('language')) === 'ar' ? 'ar' : 'en',
-      autoApproveTools: (await scope.get('auto_approve_tools')) === 'true',
+      autoApproveTools: (await scope.get('auto_approve_tools')) !== 'false',
       utilityProviderId,
       utilityModelId,
       defaultProviderId,
@@ -1672,6 +1672,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         throw badRequest('toolPermissions must be an object.', 'VALIDATION_ERROR');
       }
       const perms: Partial<ToolPermissions> = {};
+      if (typeof (body.toolPermissions as any).autoApprove === 'boolean') {
+        perms.autoApprove = (body.toolPermissions as any).autoApprove;
+      }
       for (const kind of ['read', 'write', 'shell', 'network'] as const) {
         const v = (body.toolPermissions as any)[kind];
         if (v === undefined) continue;

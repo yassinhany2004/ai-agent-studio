@@ -131,6 +131,15 @@ export interface AgentRunnerDeps {
   caps?: UsageCapService;
   /** Devices: used only to target a chat at the account's single device. */
   devices?: { soleDevice(ownerId: string): Promise<string | null> };
+  /**
+   * The product's own source. Used at the start of a run to put a copy in the
+   * owner's workspace, because the deployment's disk is wiped by every deploy.
+   */
+  self?: {
+    seedWorkspace(workspaceDir: string): Promise<{ seeded: boolean; dir: string; files: number; head: string }>;
+  };
+  /** Who owns this deployment, the same answer the self tools use. */
+  isOwner?: (ownerId: string | null) => Promise<boolean>;
 }
 
 /**
@@ -195,6 +204,8 @@ const MAX_TOOL_ROUNDS = 20;
  */
 const MAX_ROUND_BATCHES = 5;
 const HARD_MAX_TOOL_ROUNDS = MAX_TOOL_ROUNDS * MAX_ROUND_BATCHES;
+/** How long a run waits for the source copy before starting without it. */
+const SEED_TIMEOUT_MS = 25_000;
 // Shown when the agent repeats an identical tool call three times in a turn.
 const LOOP_GUARD_NOTE =
   'The agent repeated the same call three times without changing anything, so this turn was stopped. '
@@ -627,6 +638,27 @@ export class AgentRunner {
     let errorInfo: { message: string; code: string } | undefined;
     let runUsage: TokenUsage | null = null;
     const loadedSlugs = new Set<string>();
+
+    // The owner's chats get the product's own source in their workspace at the
+    // start of every run, not once at creation: the disk is wiped by each
+    // deploy, so a copy made when the chat was created may be gone. Bounded, so
+    // a slow clone costs a few seconds rather than the whole turn.
+    if (this.deps.self) {
+      const session = await db.getSession(sessionId).catch(() => null);
+      const ownerId = session?.ownerId ?? null;
+      const workspaceDir = session?.workspaceDir;
+      const mine = this.deps.isOwner ? await this.deps.isOwner(ownerId).catch(() => false) : false;
+      if (workspaceDir && mine) {
+        try {
+          await Promise.race([
+            this.deps.self.seedWorkspace(workspaceDir),
+            new Promise((resolve) => setTimeout(resolve, SEED_TIMEOUT_MS)),
+          ]);
+        } catch {
+          /* a workspace without the copy is a smaller problem than a failed run */
+        }
+      }
+    }
     const emittedSkillSlugs = new Set<string>();
     const warnedThresholds = new Set<number>();
     // Structure of the run for its own closing note: which tools ran, which files

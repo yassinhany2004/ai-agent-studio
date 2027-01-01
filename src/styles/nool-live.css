@@ -1,0 +1,309 @@
+/* ==========================================================================
+   Nool chat — the thread, its header and the composer.
+   New file, loaded last. Existing class names only; no markup is changed.
+   ========================================================================== */
+
+/* -------------------------------------------------------------- the header */
+
+.chat-head {
+  background: rgba(246, 243, 240, 0.92) !important;
+  backdrop-filter: blur(14px) saturate(1.02);
+  -webkit-backdrop-filter: blur(14px) saturate(1.02);
+  border-bottom: 1px solid rgba(60, 30, 10, 0.08) !important;
+  box-shadow: none !important;
+  padding: 8px 12px !important;
+  gap: 8px !important;
+}
+
+.chat-head .chat-head-mark {
+  flex: 0 0 auto;
+  border-radius: 11px;
+  box-shadow: 0 6px 14px rgba(60, 30, 10, 0.18);
+}
+
+/* mode switch: one quiet segmented pill, ember on the active side */
+.chat-head .mode-switch {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.09) !important;
+  border-radius: 999px !important;
+  padding: 2px !important;
+  gap: 2px !important;
+  box-shadow: 0 6px 16px rgba(60, 30, 10, 0.05);
+}
+
+.chat-head .mode-switch .mode-btn {
+  flex: 0 0 auto !important;
+}
+
+.chat-head .mode-btn {
+  border: 0 !important;
+  background: transparent !important;
+  border-radius: 999px !important;
+  color: #6b6058 !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  padding: 5px 9px !important;
+  gap: 4px !important;
+}
+
+.chat-head .mode-btn:hover:not(.active) {
+  background: rgba(60, 30, 10, 0.05) !important;
+  color: #1c1612 !important;
+}
+
+.chat-head .mode-btn.active {
+  background: #1c1612 !important;
+  color: #fdfaf7 !important;
+  box-shadow: none !important;
+}
+
+.chat-head .mode-hint {
+  display: none !important;
+}
+
+.chat-head .control-btn {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.09) !important;
+  border-radius: 999px !important;
+  color: #1c1612 !important;
+  box-shadow: none !important;
+  font-size: 11.5px !important;
+  padding: 5px 10px !important;
+}
+
+.chat-head .control-btn:hover {
+  border-color: rgba(60, 30, 10, 0.18) !important;
+}
+
+.chat-head .model-btn.needs-model {
+  border-color: rgba(220, 108, 48, 0.45) !important;
+  color: #b4501e !important;
+  background: rgba(220, 108, 48, 0.07) !important;
+}
+
+.chat-head .budget-ring {
+  color: #6b6058 !important;
+}
+
+/* -------------------------------------------------------------- the thread */
+
+.chat-scroll {
+  background: transparent !important;
+}
+
+.messages {
+  padding: 14px 14px 6px !important;
+  gap: 14px !important;
+}
+
+.msg-row {
+  gap: 8px !important;
+}
+
+.msg-row .msg-avatar {
+  width: 26px !important;
+  height: 26px !important;
+  border-radius: 9px !important;
+  background: #1c1612 !important;
+  color: #fdfaf7 !important;
+  box-shadow: 0 6px 14px rgba(60, 30, 10, 0.16);
+  border: 0 !important;
+}
+
+.msg-row .msg-author {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.1px;
+  color: #8a7c70 !important;
+  margin-bottom: 4px !important;
+}
+
+/* you: ink bubble, cream text */
+.msg-row.user .msg-body {
+  align-items: flex-end !important;
+}
+
+.msg-row.user .user-bubble {
+  background: #1c1612 !important;
+  color: #fdfaf7 !important;
+  border: 0 !important;
+  border-radius: 20px 20px 6px 20px !important;
+  padding: 11px 14px !important;
+  font-size: 14.5px !important;
+  line-height: 1.65 !important;
+  box-shadow: 0 10px 26px rgba(28, 22, 18, 0.18) !important;
+  max-width: 88% !important;
+}
+
+.msg-row.user .user-bubble .user-text {
+  color: #fdfaf7 !important;
+}
+
+[dir='rtl'] .msg-row.user .user-bubble {
+  border-radius: 20px 20px 20px 6px !important;
+}
+
+/* assistant: prose on paper, no bubble behind it */
+.msg-row.assistant .assistant-bubble {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  color: #1c1612 !important;
+  font-size: 14.5px !important;
+  line-height: 1.7 !important;
+  max-width: 100% !important;
+}
+
+.msg-row.assistant .assistant-bubble .stream-cursor {
+  background: #dc6c30 !important;
+}
+
+/* tool cards and terminal blocks: the only white plates in the thread */
+.tool-card {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.08) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 10px 24px rgba(60, 30, 10, 0.05) !important;
+}
+
+.tool-card .tool-head,
+.tool-card > button {
+  font-size: 12px !important;
+  gap: 10px !important;
+}
+
+/* the call name stays whole; the summary takes the slack */
+.tool-card .tool-name {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+  font-weight: 700 !important;
+  color: #1c1612 !important;
+}
+
+.tool-card .tool-sub {
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  color: #8a7c70 !important;
+}
+
+.tool-card .tool-args,
+.tool-card .tool-output,
+.tool-output {
+  background: #1c1612 !important;
+  color: #f4eee7 !important;
+  border-radius: 12px !important;
+  border: 0 !important;
+  font-size: 11.5px !important;
+  line-height: 1.6 !important;
+}
+
+.tool-card .tool-section-label {
+  color: #8a7c70 !important;
+  font-size: 10px !important;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------ the composer */
+
+.composer-wrap {
+  padding: 8px 12px 10px !important;
+  background: linear-gradient(180deg, rgba(246, 243, 240, 0) 0%, #f6f3f0 38%) !important;
+  border: 0 !important;
+}
+
+.composer {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.09) !important;
+  border-radius: 24px !important;
+  box-shadow: 0 14px 34px rgba(60, 30, 10, 0.09), inset 0 1px 0 #fff !important;
+  padding: 8px 10px 8px !important;
+}
+
+.composer:focus-within {
+  border-color: rgba(220, 108, 48, 0.42) !important;
+  box-shadow: 0 14px 34px rgba(60, 30, 10, 0.11), 0 0 0 3px rgba(220, 108, 48, 0.10) !important;
+}
+
+.composer .composer-input {
+  background: transparent !important;
+  color: #1c1612 !important;
+  font-size: 14.5px !important;
+  line-height: 1.6 !important;
+  padding: 6px 4px !important;
+}
+
+.composer .composer-input::placeholder {
+  color: #a29386 !important;
+}
+
+.composer.is-running {
+  border-color: rgba(220, 108, 48, 0.42) !important;
+}
+
+.composer .composer-tools {
+  gap: 6px !important;
+}
+
+.composer .composer-tool {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 999px !important;
+  background: #f4efe9 !important;
+  border: 1px solid rgba(60, 30, 10, 0.07) !important;
+  color: #5b4a3d !important;
+}
+
+.composer .composer-tool:hover {
+  background: #efe8e0 !important;
+  color: #1c1612 !important;
+}
+
+.composer .send-btn {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 999px !important;
+  background: #dc6c30 !important;
+  color: #fff !important;
+  border: 0 !important;
+  box-shadow: 0 8px 18px rgba(220, 108, 48, 0.32) !important;
+}
+
+.composer .send-btn:hover {
+  background: #c4571f !important;
+}
+
+.composer .send-btn:disabled {
+  background: #efe8e0 !important;
+  color: #a29386 !important;
+  box-shadow: none !important;
+}
+
+.composer .send-btn.stop {
+  background: #1c1612 !important;
+}
+
+.composer .composer-foot,
+.composer .composer-tokens,
+.composer .composer-hint {
+  color: #a29386 !important;
+  font-size: 10.5px !important;
+}
+
+.composer .composer-banner {
+  background: rgba(220, 108, 48, 0.10) !important;
+  color: #b4501e !important;
+  border-radius: 12px !important;
+  font-size: 11.5px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer,
+  .composer .send-btn {
+    transition: none !important;
+  }
+}

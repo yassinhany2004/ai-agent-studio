@@ -27,6 +27,8 @@ import './styles/ui-pass9-mobile.css';
 import './styles/nool-theme.css';
 import './styles/nool-screens.css';
 import './styles/nool-chat.css';
+import './styles/nool-live.css';
+import './styles/ui-pass10-sidebar-mobile.css';
 
 // A deploy replaces every hashed chunk. A tab that was open across one fails to
 // import a route chunk and lands on the error screen, so reload once and let the

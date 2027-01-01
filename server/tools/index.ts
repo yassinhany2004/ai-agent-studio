@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { AgentMode } from '../../shared/types';
 import type { ToolDefinition } from '../providers/types';
 import type { ReAnalyzer } from '../re/analyzer';
@@ -19,7 +20,7 @@ import { createBrowserTools } from './browserTools';
 import { createScheduleTools } from './scheduleTools';
 import { createSubAgentTools } from './subagentTools';
 import { createSelfTools } from './selfTools';
-import type { SelfService } from '../self/service';
+import { SelfService } from '../self/service';
 import type { SubAgentBatchInput } from '../agents/subagents';
 import type { SubAgentBatchView } from '../../shared/types';
 
@@ -40,9 +41,9 @@ export function createToolRegistry(deps: {
   schedules?: ScheduleService;
   devices?: DeviceService;
   /**
-   * The product's own source. Present when the deployment can say which
-   * repository it was built from, which is what lets the agent inside the
-   * product fix the product.
+   * The product's own source. Omitted in tests and one-off callers; the
+   * registry then builds its own, so the agent inside the product can still
+   * fix the product.
    */
   self?: SelfService;
 }): ToolRegistry {
@@ -63,7 +64,17 @@ export function createToolRegistry(deps: {
     ...(deps.schedules ? createScheduleTools(deps.schedules) : []),
     ...(deps.subAgents ? createSubAgentTools({ run: deps.subAgents }) : []),
     // The product's own source, so the agent inside the product can fix it.
-    ...(deps.self ? createSelfTools({ self: deps.self }) : []),
+    // Built here when the caller did not supply one, from the same data
+    // directory the rest of the server uses.
+    ...createSelfTools({
+      self:
+        deps.self
+        ?? new SelfService({
+          dataDir: process.env.AI_AGENT_STUDIO_DATA_DIR
+            ? path.resolve(process.env.AI_AGENT_STUDIO_DATA_DIR)
+            : path.join(process.cwd(), 'data'),
+        }),
+    }),
     ...(deps.devices
       ? createDeviceControlTools({
           // Pass the methods explicitly: spreading a class instance copies no

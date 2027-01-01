@@ -1456,6 +1456,16 @@ export class AgentRunner {
     return row;
   }
 
+  /** Is this persona running full auto (no confirmation prompts)? */
+  private async fullAuto(session: SessionPublic, persona: PersonaPublic | null): Promise<boolean> {
+    const perPersona = persona?.toolPermissions?.autoApprove;
+    if (perPersona === true) return true;
+    if (perPersona === false) return false;
+    const ownerId = session.ownerId || null;
+    const raw = ownerId ? await this.deps.db.getUserSetting(ownerId, 'auto_approve_tools') : await this.deps.db.getSetting('auto_approve_tools');
+    return raw !== 'false';
+  }
+
   private async recordToolLimitNotice(run: ActiveRun): Promise<void> {
     const ar = `وصلت هذه الجولة إلى حد الأدوات (${MAX_TOOL_ROUNDS} جولة). كل ما تم إنجازه محفوظ. اكتب "أكمل" وسأتابع من حيث توقفت.`;
     const en = `This turn reached its tool limit (${MAX_TOOL_ROUNDS} tool rounds). Everything done so far is saved. Say "continue" and I will pick up where I stopped.`;
@@ -1755,19 +1765,14 @@ export class AgentRunner {
       const ov = session.permissionsOverride?.[effectiveKind];
       permission = ov === 'allow' || ov === 'deny' ? ov : basePerm;
     }
-    // Autonomous runs work unattended, so a tool that reaches another person or
-    // spends money still stops and asks even when the account has auto-approve
-    // on. Everything else the agent may do on its own.
     const autonomyRisky = !!run.options.autonomy && (effectiveKind === 'destructive' || RISKY_TOOL_NAME.test(call.name));
     let needsApproval = permission !== 'deny' && (alwaysAsk || permission === 'ask' || autonomyRisky);
-    if (needsApproval) {
-      // Per-account switch: when the owner turned approvals off, the agent runs
-      // the tool immediately. Account isolation is unaffected - it is enforced
-      // by the workspace directory and by the owner filter on every query.
-      const ownerId = session.ownerId || null;
-      const auto = ownerId ? await db.getUserSetting(ownerId, 'auto_approve_tools') : await db.getSetting('auto_approve_tools');
-      if (auto === 'true' && !run.options.autonomy) needsApproval = false;
-    }
+    // Full auto: the owner decided the agent runs under his command and asks him
+    // nothing, whatever the tool - shell, writes, deletes, installs, network,
+    // device control, and unattended autonomous runs alike. One switch per
+    // persona overrides the account default; the run log and the step rail still
+    // record every action, so visibility stays and only the prompt goes.
+    if (needsApproval && (await this.fullAuto(session, persona))) needsApproval = false;
 
     try {
       bus.emit(sessionId, 'tool_call', {

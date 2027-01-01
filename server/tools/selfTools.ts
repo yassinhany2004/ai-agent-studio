@@ -17,15 +17,24 @@
 import type { AgentTool, ToolPreview, ToolRuntime } from './types';
 import { ToolError } from './types';
 import type { SelfService } from '../self/service';
+import { isDeploymentOwner, type OwnerLookup } from '../self/owner';
 
 const ACTIONS_READ = ['status', 'sync', 'list', 'read', 'search', 'diff'] as const;
 const ACTIONS_EDIT = ['write', 'replace', 'delete', 'discard'] as const;
 
-/** The owner is the account with no ownerId: the deployment's own user. */
-function assertOwner(ctx: ToolRuntime): void {
-  if (ctx.ownerId) {
-    throw new ToolError('The product\'s own source belongs to the account that owns this deployment. This chat cannot change it.');
-  }
+/**
+ * The deployment owner, resolved from the session's account. A session stores
+ * the id of the account that made it, owner included, so the answer comes from
+ * the account row - not from the session looking special.
+ */
+export type IsOwner = (ownerId: string | null) => Promise<boolean>;
+
+async function assertOwner(ctx: ToolRuntime, isOwner: IsOwner): Promise<void> {
+  if (await isOwner(ctx.ownerId ?? null)) return;
+  throw new ToolError(
+    'This chat is not the account that owns this deployment, so it cannot change the product\'s own source. '
+    + 'The owner can: sign in as the deployment owner and ask again. Ordinary workspace tools still work here.',
+  );
 }
 
 function str(args: Record<string, any>, key: string, fallback = ''): string {
@@ -47,8 +56,12 @@ function requireStr(args: Record<string, any>, key: string): string {
 
 const STATUS_HINT = 'If the checkout does not exist yet, action "sync" creates it.';
 
-export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
+export function createSelfTools(deps: { self: SelfService; isOwner?: IsOwner; ownerLookup?: OwnerLookup; adminEmails?: string[] }): AgentTool[] {
   const self = deps.self;
+  // Without a lookup the only safe answer for an identified account is "no":
+  // a deployment with no accounts at all still passes, so local use is unchanged.
+  const isOwner: IsOwner = deps.isOwner
+    ?? ((ownerId: string | null) => isDeploymentOwner({ ownerId, lookup: deps.ownerLookup, adminEmails: deps.adminEmails }));
 
   const sourceTool: AgentTool = {
     name: 'self_source',
@@ -72,7 +85,7 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
     kind: 'read',
     modes: ['plan', 'build'],
     async preview(args, ctx): Promise<ToolPreview> {
-      assertOwner(ctx);
+      await assertOwner(ctx, isOwner);
       const action = str(args, 'action', 'status') || 'status';
       const where = str(args, 'path').trim();
       const what = action === 'search' ? ` for ${str(args, 'pattern').trim() || '…'}` : where ? ` in ${where}` : '';
@@ -84,7 +97,7 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
       };
     },
     async execute(args, ctx) {
-      assertOwner(ctx);
+      await assertOwner(ctx, isOwner);
       const action = (str(args, 'action', 'status') || 'status').trim();
       if (action === 'status') {
         const status = await self.status();
@@ -164,7 +177,7 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
     kind: 'write',
     modes: ['build'],
     async preview(args, ctx): Promise<ToolPreview> {
-      assertOwner(ctx);
+      await assertOwner(ctx, isOwner);
       const action = str(args, 'action', '').trim();
       const file = str(args, 'path').trim();
       if (action === 'discard') {
@@ -184,7 +197,7 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
       };
     },
     async execute(args, ctx) {
-      assertOwner(ctx);
+      await assertOwner(ctx, isOwner);
       const action = (str(args, 'action', '') || '').trim();
       if (action === 'write') {
         const file = requireStr(args, 'path');
@@ -242,7 +255,7 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
     kind: 'write',
     modes: ['build'],
     async preview(args, ctx): Promise<ToolPreview> {
-      assertOwner(ctx);
+      await assertOwner(ctx, isOwner);
       const message = str(args, 'message').trim() || 'Fix from inside the product';
       const dirty = await self.dirtyPaths();
       return {
@@ -253,7 +266,7 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
       };
     },
     async execute(args, ctx) {
-      assertOwner(ctx);
+      await assertOwner(ctx, isOwner);
       const message = str(args, 'message').trim() || 'Fix from inside the product';
       const waitSeconds = num(args, 'wait_seconds', 20, 0, 60);
       const files = await self.dirtyPaths();
@@ -370,7 +383,7 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
     kind: 'write',
     modes: ['build'],
     async preview(args, ctx): Promise<ToolPreview> {
-      assertOwner(ctx);
+      await assertOwner(ctx, isOwner);
       const target = str(args, 'to').trim();
       const good = await self.lastGood();
       return {
@@ -385,7 +398,7 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
       };
     },
     async execute(args, ctx) {
-      assertOwner(ctx);
+      await assertOwner(ctx, isOwner);
       const asked = str(args, 'to').trim();
       const good = await self.lastGood();
       const target = asked || good?.sha || '';

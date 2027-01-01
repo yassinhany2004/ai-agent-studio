@@ -49,6 +49,14 @@ function num(args: Record<string, any>, key: string, fallback: number, min: numb
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
+/** One line about whether the edit is safe from the next deploy. */
+function snapshotNote(snap: { pushed: boolean; branch: string; detail: string } | null): string {
+  if (!snap) return 'This edit is not snapshotted: a deploy before self_deploy will erase it.';
+  return snap.pushed
+    ? `Snapshot pushed to ${snap.branch}, so a deploy before you ship this will not lose it.`
+    : `Not snapshotted: ${snap.detail}`;
+}
+
 function requireStr(args: Record<string, any>, key: string): string {
   const value = str(args, key).trim();
   if (!value) throw new ToolError(`"${key}" is required.`);
@@ -230,22 +238,25 @@ export function createSelfTools(deps: {
       if (action === 'write') {
         const file = requireStr(args, 'path');
         const result = await self.write(file, str(args, 'content', ''));
+        const snap = await self.snapshotWork().catch(() => null);
         return {
-          output: `${result.created ? 'Created' : 'Wrote'} ${result.rel} (${result.bytes} bytes).\n\n${result.diff}\n\nShip it with self_deploy.`,
-          data: result,
+          output: `${result.created ? 'Created' : 'Wrote'} ${result.rel} (${result.bytes} bytes).\n\n${result.diff}\n\n${snapshotNote(snap)}\n\nShip it with self_deploy.`,
+          data: { ...result, snapshot: snap },
         };
       }
       if (action === 'replace') {
         const file = requireStr(args, 'path');
         const result = await self.replace(file, str(args, 'find', ''), str(args, 'replace_with', ''), args?.all === true);
+        const snap = await self.snapshotWork().catch(() => null);
         return {
-          output: `Replaced ${result.replaced} occurrence(s) in ${result.rel}.\n\n${result.diff}\n\nShip it with self_deploy.`,
-          data: result,
+          output: `Replaced ${result.replaced} occurrence(s) in ${result.rel}.\n\n${result.diff}\n\n${snapshotNote(snap)}\n\nShip it with self_deploy.`,
+          data: { ...result, snapshot: snap },
         };
       }
       if (action === 'delete') {
         const result = await self.remove(requireStr(args, 'path'));
-        return { output: `Deleted ${result.rel}.\n\n${result.diff}\n\nShip it with self_deploy.`, data: result };
+        const snap = await self.snapshotWork().catch(() => null);
+        return { output: `Deleted ${result.rel}.\n\n${result.diff}\n\n${snapshotNote(snap)}\n\nShip it with self_deploy.`, data: { ...result, snapshot: snap } };
       }
       if (action === 'discard') {
         const result = await self.reset();

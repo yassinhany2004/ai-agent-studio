@@ -87,7 +87,14 @@ export interface SelfServiceOptions {
   /** The directory the running app was started from; used only to report a mismatch. */
   appDir?: string;
   env?: NodeJS.ProcessEnv;
+  /** Where durable records live. The database, because the disk does not last. */
+  settings?: { getSetting(key: string): Promise<string | null>; setSetting(key: string, value: string | null): Promise<void> };
 }
+
+/** Key for the last commit the live site was seen serving. */
+const LAST_GOOD_KEY = 'self_last_good_commit';
+/** Side branch that holds snapshots of unpushed work. */
+const WIP_BRANCH = 'nool-wip';
 
 export interface GitResult {
   code: number;
@@ -127,12 +134,14 @@ export class SelfService {
   private readonly token: string;
   private readonly deployHookUrl: string;
   private readonly env: NodeJS.ProcessEnv;
+  private readonly settings?: SelfServiceOptions['settings'];
   private gitOk: boolean | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(opts: SelfServiceOptions) {
     const env = opts.env || process.env;
     this.env = env;
+    this.settings = opts.settings;
     this.dataDir = path.resolve(opts.dataDir);
     this.appDir = path.resolve(opts.appDir || process.cwd());
     this.repoUrl = firstOf(env.AI_AGENT_STUDIO_SELF_REPO_URL, DEFAULT_REPO_URL);
@@ -647,8 +656,41 @@ export class SelfService {
     return { ok: report.ok, report, attempts, waitedMs: Date.now() - started };
   }
 
-  /** The last commit the live site was seen serving. Survives the process. */
+  /**
+   * The last commit the live site was seen serving.
+   *
+   * In the database, not a file. The deployment runs on a free instance with no
+   * disk, so the data directory is wiped by every deploy - which is exactly when
+   * a rollback is needed. The database is the one thing here that persists.
+   */
   async lastGood(): Promise<LastGood | null> {
+    if (!this.settings) return this.lastGoodFromFile();
+    try {
+      const raw = await this.settings.getSetting(LAST_GOOD_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as LastGood;
+      return parsed && typeof parsed.sha === 'string' ? parsed : null;
+    } catch {
+      return this.lastGoodFromFile();
+    }
+  }
+
+  async recordGood(sha: string): Promise<void> {
+    const record: LastGood = { sha, at: Date.now(), branch: this.branch };
+    try {
+      if (this.settings) await this.settings.setSetting(LAST_GOOD_KEY, JSON.stringify(record));
+    } catch {
+      /* fall through to the file, which at least survives a restart */
+    }
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+      fs.writeFileSync(this.lastGoodPath, JSON.stringify(record), 'utf8');
+    } catch {
+      /* a missing record only costs the rollback its target, never the deploy */
+    }
+  }
+
+  private async lastGoodFromFile(): Promise<LastGood | null> {
     try {
       const raw = fs.readFileSync(this.lastGoodPath, 'utf8');
       const parsed = JSON.parse(raw) as LastGood;
@@ -658,18 +700,69 @@ export class SelfService {
     }
   }
 
-  async recordGood(sha: string): Promise<void> {
-    try {
-      fs.mkdirSync(this.dataDir, { recursive: true });
-      const record: LastGood = { sha, at: Date.now(), branch: this.branch };
-      fs.writeFileSync(this.lastGoodPath, JSON.stringify(record), 'utf8');
-    } catch {
-      /* a missing record only costs the rollback its target, never the deploy */
-    }
-  }
-
   private get lastGoodPath(): string {
     return path.join(this.dataDir, 'self-last-good.json');
+  }
+
+  /**
+   * Keep unpushed work off the ephemeral disk: snapshot the working tree into a
+   * commit object and push it to a side branch, without touching HEAD or the
+   * index. A deploy can then wipe the checkout and the edit is still on the
+   * remote, restorable by hand or by the next self_source sync.
+   */
+  async snapshotWork(): Promise<{ pushed: boolean; commit: string; branch: string; detail: string }> {
+    return this.serialize(async () => {
+      if (!fs.existsSync(path.join(this.checkoutDir, '.git'))) {
+        return { pushed: false, commit: '', branch: WIP_BRANCH, detail: 'No checkout to snapshot.' };
+      }
+      const dirty = await this.dirtyPaths();
+      if (!dirty.length) return { pushed: false, commit: '', branch: WIP_BRANCH, detail: 'Nothing to snapshot.' };
+      // A temporary index, so the snapshot includes new files and never touches
+      // the real index or HEAD: `git stash create` alone drops untracked files,
+      // and a brand-new file is exactly what a self_edit often writes.
+      const indexFile = path.join(this.dataDir, `.self-wip-index-${process.pid}`);
+      try {
+        const added = await this.git(['add', '-A'], { cwd: this.checkoutDir, timeoutMs: 60_000, extraEnv: { GIT_INDEX_FILE: indexFile } });
+        if (added.code !== 0) {
+          return { pushed: false, commit: '', branch: WIP_BRANCH, detail: `Could not snapshot the working tree: ${(added.stderr || added.stdout).trim().slice(0, 300)}` };
+        }
+        const tree = await this.git(['write-tree'], { cwd: this.checkoutDir, timeoutMs: 60_000, extraEnv: { GIT_INDEX_FILE: indexFile } });
+        if (tree.code !== 0 || !tree.stdout.trim()) {
+          return { pushed: false, commit: '', branch: WIP_BRANCH, detail: `Could not snapshot the working tree: ${(tree.stderr || tree.stdout).trim().slice(0, 300)}` };
+        }
+        const made = await this.git(
+          ['-c', 'user.name=Nool', '-c', 'user.email=nool@localhost', 'commit-tree', tree.stdout.trim(), '-p', 'HEAD', '-m', `Unpushed work, ${new Date().toISOString()}`],
+          { cwd: this.checkoutDir, timeoutMs: 60_000 },
+        );
+        const commit = made.stdout.trim();
+        if (made.code !== 0 || !commit) {
+          return { pushed: false, commit: '', branch: WIP_BRANCH, detail: `Could not snapshot the working tree: ${(made.stderr || made.stdout).trim().slice(0, 300)}` };
+        }
+        if (!this.canPush) {
+          return { pushed: false, commit, branch: WIP_BRANCH, detail: 'Snapshot made locally, but there is no credential to push it; a deploy will still erase it.' };
+        }
+        const push = await this.git(
+          [
+            '-c',
+            'credential.helper=!f() { echo username=x-access-token; echo "password=$AI_AGENT_STUDIO_SELF_GIT_TOKEN"; }; f',
+            'push',
+            'origin',
+            `${commit}:refs/heads/${WIP_BRANCH}`,
+          ],
+          { cwd: this.checkoutDir, timeoutMs: GIT_TIMEOUT_MS, extraEnv: { AI_AGENT_STUDIO_SELF_GIT_TOKEN: this.token } },
+        );
+        if (push.code !== 0) {
+          return { pushed: false, commit, branch: WIP_BRANCH, detail: `Could not push the snapshot: ${(push.stderr || push.stdout).trim().slice(0, 300)}` };
+        }
+        return { pushed: true, commit, branch: WIP_BRANCH, detail: `Snapshot of ${dirty.length} file(s) pushed to ${WIP_BRANCH}.` };
+      } finally {
+        try {
+          fs.rmSync(indexFile, { force: true });
+        } catch {
+          /* a leftover temp index costs a few bytes, never a change */
+        }
+      }
+    });
   }
 
   /** Undo one commit on the deployed branch, as a new commit that reverses it. */

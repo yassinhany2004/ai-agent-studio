@@ -285,7 +285,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     }
   };
   // The product's own source and the agent's session for looking at it.
-  const self = new SelfService({ dataDir: config.dataDir, appDir: process.cwd() });
+  const self = new SelfService({ dataDir: config.dataDir, appDir: process.cwd(), settings: db });
   const tools = createToolRegistry({
     skills,
     analyzer,
@@ -314,7 +314,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   bus.onAny((event) => {
     if (event.type === 'run_finished') void push.notifyRunFinished(event).catch(() => undefined);
   });
-  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules, caps, devices });
+  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules, caps, devices, self, isOwner: isDeploymentOwnerSession });
   subAgents = new SubAgentOrchestrator({ db, bus, runner, config });
   // Scheduled wakes fire from here, not from a browser tab: the prompt is added
   // to the session as a message and a normal run starts, so the answer lands in

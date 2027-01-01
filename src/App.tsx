@@ -167,8 +167,8 @@ export function App() {
   const sidebarCollapsed = useApp((s) => s.sidebarCollapsed);
   const locked = useApp((s) => s.locked);
   const setLiveOpen = useApp((s) => s.setLiveOpen);
-  // The public face is the landing page; the sign-in form is one tap behind it.
-  const [authOpen, setAuthOpen] = useState(false);
+  // The /app entry opens sign-in directly; other paths keep the landing page.
+  const [authOpen, setAuthOpen] = useState(() => window.location.pathname === '/app');
 
   useEffect(() => {
     void boot();

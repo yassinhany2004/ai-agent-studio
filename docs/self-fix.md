@@ -76,8 +76,11 @@ page, so `self_deploy` watches the thing that matters after it pushes:
 
 - `/api/about` must answer 200 and identify the app, and `/` must answer 200 with
   the app shell in it. A 200 from some other endpoint is not a pass.
-- Healthy: the commit is recorded as the last known-good one, in
-  `<dataDir>/self-last-good.json`, which survives a restart.
+- Healthy: the commit is recorded as the last known-good one, in the database
+  (the `settings` row `self_last_good_commit`), because the host wipes the data
+  directory on every deploy - which is exactly when a rollback is needed. A file
+  copy is written next to it for a local run with no database, and the database
+  wins when both exist.
 - Not healthy within the window (300s by default, 600s maximum, because a free
   instance can take a minute to wake): the agent reverts its own commit, pushes
   the revert, says so in the chat in both languages, and keeps watching. It is
@@ -86,6 +89,24 @@ page, so `self_deploy` watches the thing that matters after it pushes:
 `self_rollback` is the manual door to the same place: restore the last known-good
 commit (or a sha the user names) as a new commit and push it. History is never
 rewritten, so the host can always build what it is given.
+
+## Work that has not been shipped yet
+
+The deployment has no disk: a deploy replaces the instance, and the checkout
+with it. So an edit that is only in the checkout is one deploy away from being
+lost, and the loss is silent. Two things keep that from happening:
+
+- **Every `self_edit` is snapshotted at once.** Write, replace and delete commit
+  the working tree to a side branch, `nool-wip`, and push it, without touching
+  `HEAD` or the index. The edit is then on the remote before the agent has
+  decided to ship it, and the tool says so in its result. If there is no
+  credential to push with, it says that instead, plainly, so nobody assumes the
+  edit is safe.
+- **The source is copied into the workspace at the start of every run.** Not
+  once when the chat is created: the copy would be gone by the second message.
+  The owner's runs get `product-source/` in their workspace, refreshed when the
+  recorded commit differs from the checkout's, bounded so a slow clone costs a
+  few seconds rather than the turn.
 
 ## When something goes wrong
 

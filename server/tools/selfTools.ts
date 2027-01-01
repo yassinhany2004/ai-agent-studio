@@ -18,8 +18,9 @@ import type { AgentTool, ToolPreview, ToolRuntime } from './types';
 import { ToolError } from './types';
 import type { SelfService } from '../self/service';
 import { isDeploymentOwner, type OwnerLookup } from '../self/owner';
+import { agentCookie, describeSignedIn, SESSION_COOKIE_NAME, type MintedAgentSession } from '../self/browse';
 
-const ACTIONS_READ = ['status', 'sync', 'list', 'read', 'search', 'diff'] as const;
+const ACTIONS_READ = ['status', 'sync', 'list', 'read', 'search', 'diff', 'workspace'] as const;
 const ACTIONS_EDIT = ['write', 'replace', 'delete', 'discard'] as const;
 
 /**
@@ -56,7 +57,27 @@ function requireStr(args: Record<string, any>, key: string): string {
 
 const STATUS_HINT = 'If the checkout does not exist yet, action "sync" creates it.';
 
-export function createSelfTools(deps: { self: SelfService; isOwner?: IsOwner; ownerLookup?: OwnerLookup; adminEmails?: string[] }): AgentTool[] {
+export interface SelfBrowser {
+  open(sessionId: string, ownerId: string | null, url: string): Promise<{ url: string; title: string; text: string }>;
+  read(sessionId: string, ownerId: string | null, limit?: number): Promise<string>;
+  evaluate(sessionId: string, ownerId: string | null, expression: string): Promise<any>;
+  signInWithCookie(
+    sessionId: string,
+    ownerId: string | null,
+    cookie: { name: string; value: string; domain: string; path?: string; httpOnly?: boolean; secure?: boolean; sameSite?: string; expires?: number },
+  ): Promise<boolean>;
+}
+
+export function createSelfTools(deps: {
+  self: SelfService;
+  isOwner?: IsOwner;
+  ownerLookup?: OwnerLookup;
+  adminEmails?: string[];
+  /** The chat's own browser, for looking at the running product. */
+  browser?: SelfBrowser;
+  /** Mints a short-lived session for the agent's own account. */
+  mintSession?: (userId: string) => Promise<MintedAgentSession>;
+}): AgentTool[] {
   const self = deps.self;
   // Without a lookup the only safe answer for an identified account is "no":
   // a deployment with no accounts at all still passes, so local use is unchanged.
@@ -142,6 +163,13 @@ export function createSelfTools(deps: { self: SelfService; isOwner?: IsOwner; ow
             ? `${result.hits.length} match(es) in ${result.scanned} file(s)${result.truncated ? ' (list capped)' : ''}\n${result.hits.join('\n')}`
             : `No match in ${result.scanned} file(s).`,
           data: result,
+        };
+      }
+      if (action === 'workspace') {
+        const seeded = await self.seedWorkspace(ctx.workspaceDir);
+        return {
+          output: `${seeded.note}\nSource at ${seeded.dir}${seeded.head ? ` (commit ${seeded.head.slice(0, 7)})` : ''}. Read it with the ordinary file tools.`,
+          data: seeded,
         };
       }
       if (action === 'diff') {
@@ -362,6 +390,76 @@ export function createSelfTools(deps: { self: SelfService; isOwner?: IsOwner; ow
     },
   };
 
+  /**
+   * The agent's eyes on its own product. Opens a page on this deployment with a
+   * session the app mints for the agent's own account, so a signed-in screen is
+   * a signed-in screen and not a login form. The token is written into the
+   * browser by the server and never appears in the output.
+   */
+  const browseTool: AgentTool = {
+    name: 'product_browse',
+    description:
+      'Open a page of this product, as the owner, in the chat browser - the signed-in app, not a login screen. '
+      + 'Use it to see what the product actually looks like and to check a change after deploying it. '
+      + 'The session is minted for this chat, lasts minutes, and cannot be read out of the page. '
+      + 'Give a path like "/" or "/chat" (the deployment URL is added for you).',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path on this deployment, e.g. "/" or "/settings". Defaults to "/".' },
+        signed_in: { type: 'boolean', description: 'Mint a session and sign in first (default true).' },
+      },
+      required: [],
+    },
+    kind: 'network',
+    modes: ['plan', 'build'],
+    async preview(args, ctx): Promise<ToolPreview> {
+      await assertOwner(ctx, isOwner);
+      const target = str(args, 'path', '/') || '/';
+      return {
+        title: `Look at the product: ${target}`,
+        summary: `Open ${self.publicUrl || 'this deployment'}${target} in the chat browser${args?.signed_in === false ? '' : ', signed in as the owner'}.`,
+        kind: 'network',
+      };
+    },
+    async execute(args, ctx) {
+      await assertOwner(ctx, isOwner);
+      if (!deps.browser) throw new ToolError('No browser provider is configured on this server, so the product cannot be opened here.');
+      if (!deps.mintSession) throw new ToolError('This deployment cannot mint a session for the agent, so only public pages are reachable.');
+      const base = String(self.publicUrl || '').trim();
+      if (!base) throw new ToolError('No public URL is configured for this deployment (AI_AGENT_STUDIO_PUBLIC_URL), so there is no address to open.');
+      const ownerId = ctx.ownerId ?? null;
+      if (!ownerId) throw new ToolError('This deployment has no accounts, so there is no session to sign in with. Use browser_open for public pages.');
+      const signedIn = args?.signed_in !== false;
+      let note = 'Opened signed out.';
+      if (signedIn) {
+        const session = await deps.mintSession(ownerId);
+        const cookie = agentCookie(base, SESSION_COOKIE_NAME, session);
+        const ok = await deps.browser.signInWithCookie(ctx.sessionId, ownerId, cookie);
+        note = ok
+          ? `Signed in with a session minted for this chat; it expires in ${Math.max(1, Math.round((session.expiresAt - Date.now()) / 60000))} minutes.`
+          : 'The browser refused the session cookie, so this page may be signed out.';
+      }
+      const target = new URL(str(args, 'path', '/') || '/', base.endsWith('/') ? base : `${base}/`).toString();
+      const page = await deps.browser.open(ctx.sessionId, ownerId, target);
+      const status = await deps.browser
+        .evaluate(ctx.sessionId, ownerId, "fetch('/api/auth/status',{credentials:'same-origin'}).then(r=>r.json()).catch(()=>null)")
+        .catch(() => null);
+      const who = describeSignedIn(status);
+      return {
+        output: [
+          `${page.title || target}`,
+          page.url,
+          note,
+          `Session: ${who}.`,
+          '',
+          page.text || '(the page rendered nothing to read)',
+        ].join('\n'),
+        data: { url: page.url, title: page.title, signedIn: who, note },
+      };
+    },
+  };
+
   const rollbackTool: AgentTool = {
     name: 'self_rollback',
     description:
@@ -431,5 +529,5 @@ export function createSelfTools(deps: { self: SelfService; isOwner?: IsOwner; ow
     },
   };
 
-  return [sourceTool, editTool, deployTool, rollbackTool];
+  return [sourceTool, editTool, deployTool, rollbackTool, browseTool];
 }

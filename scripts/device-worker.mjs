@@ -433,6 +433,100 @@ async function syncPhones() {
   for (const serial of d.list) await registerPhone(serial);
 }
 
+/**
+ * The phone's live screen for the studio's panel.
+ *
+ * The panel watches /api/devices/:id/screen/stream; frames arrive here and are
+ * posted to /api/device/frames with the device token. The phone paces itself:
+ * the POST answer says how many panels are watching, so with nobody watching it
+ * drops to one frame every few seconds instead of burning battery on a screen
+ * nobody sees.
+ */
+let CAST_TIMER = null;
+let CAST_VIEWERS = 0;
+let CAST_BUSY = false;
+let CAST_FAILS = 0;
+let CAST_CONVERTER = null; // '' = none found, 'ffmpeg' | 'convert' once known
+
+async function castConverter() {
+  if (CAST_CONVERTER !== null) return CAST_CONVERTER;
+  const probe = await run('sh', ['-c', 'command -v ffmpeg || command -v convert'], 5_000);
+  const out = String(probe.out || '').trim().split('\n')[0];
+  CAST_CONVERTER = /ffmpeg/.test(out) ? 'ffmpeg' : /convert/.test(out) ? 'convert' : '';
+  if (CAST_CONVERTER) console.log(`[cast] screen frames will be JPEG (${CAST_CONVERTER}).`);
+  else console.log('[cast] no ffmpeg or ImageMagick on this phone: frames go out as PNG, which the panel can also read.');
+  return CAST_CONVERTER;
+}
+
+async function captureFrame() {
+  const shot = await phoneBinary(LOCAL_SERIAL, ['exec-out', 'screencap', '-p'], 20_000);
+  if (shot.code !== 0 || !shot.buf.length || shot.buf[0] !== 0x89) return null;
+  const conv = await castConverter();
+  if (!conv) return { data: shot.buf.toString('base64'), w: 0, h: 0 };
+  try {
+    const png = join(homedir(), '.aias-frame.png');
+    const jpg = join(homedir(), '.aias-frame.jpg');
+    writeFileSync(png, shot.buf);
+    const cmd = conv === 'ffmpeg'
+      ? `ffmpeg -y -loglevel error -i "${png}" -vf scale=720:-2 -q:v 6 "${jpg}"`
+      : `convert "${png}" -resize 720x -quality 70 "${jpg}"`;
+    const made = await run('sh', ['-c', cmd], 10_000);
+    if (made.code === 0) {
+      const buf = readFileSync(jpg);
+      if (buf.length) return { data: buf.toString('base64'), w: 0, h: 0 };
+    }
+  } catch {
+    /* fall through to the PNG */
+  }
+  return { data: shot.buf.toString('base64'), w: 0, h: 0 };
+}
+
+async function castOnce() {
+  if (!TOKEN || CAST_BUSY) return;
+  CAST_BUSY = true;
+  try {
+    const frame = await captureFrame();
+    if (!frame) {
+      CAST_FAILS += 1;
+      return;
+    }
+    CAST_FAILS = 0;
+    const res = await fetch(`${server}/api/device/frames`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(frame),
+    }).catch(() => null);
+    if (res && res.ok) {
+      const j = await res.json().catch(() => null);
+      if (j && typeof j.viewers === 'number') CAST_VIEWERS = j.viewers;
+    }
+  } finally {
+    CAST_BUSY = false;
+  }
+}
+
+function startCast() {
+  if (CAST_TIMER) return;
+  const tick = async () => {
+    if (!CAST_TIMER) return;
+    await castOnce();
+    if (!CAST_TIMER) return;
+    const wait = CAST_FAILS > 3 ? 15_000 : CAST_VIEWERS > 0 ? 1_200 : 4_000;
+    CAST_TIMER = setTimeout(tick, wait);
+    CAST_TIMER.unref?.();
+  };
+  CAST_TIMER = setTimeout(tick, 1_000);
+  CAST_TIMER.unref?.();
+  console.log('[cast] phone screen sharing started.');
+}
+
+function stopCast() {
+  if (!CAST_TIMER) return;
+  clearTimeout(CAST_TIMER);
+  CAST_TIMER = null;
+  console.log('[cast] phone screen sharing stopped.');
+}
+
 function adbEscapeText(text) {
   // `input text` goes through the device shell: escape what it would eat and
   // turn spaces into %s, which is how input text spells a space.
@@ -1065,6 +1159,7 @@ async function connect(token) {
       if (event === 'hello') {
         console.log(`Connected to ${server}. Waiting for jobs…`);
         syncPhones().catch(() => undefined);
+        if (ON_PHONE) startCast();
         continue;
       }
       if (event === 'panic') {

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Nool">
+  <title>Nool</title>
+  <defs>
+    <linearGradient id="warp" gradientUnits="userSpaceOnUse" x1="220" y1="160" x2="820" y2="880">
+      <stop offset="0" stop-color="#FEFCFA"/>
+      <stop offset="0.55" stop-color="#F4EEE7"/>
+      <stop offset="1" stop-color="#E2D8CD"/>
+    </linearGradient>
+    <linearGradient id="weft" gradientUnits="userSpaceOnUse" x1="220" y1="160" x2="820" y2="880">
+      <stop offset="0" stop-color="#FCA468"/>
+      <stop offset="0.45" stop-color="#E2703A"/>
+      <stop offset="1" stop-color="#C4571F"/>
+    </linearGradient>
+    <clipPath id="over-warp">
+      <rect x="672" y="126" width="104" height="772"/>
+    </clipPath>
+    <clipPath id="inside-warps">
+      <rect x="250" y="0" width="524" height="1024"/>
+    </clipPath>
+  </defs>
+
+  <!-- flat field: nothing but the mark, so any OS mask crops cleanly -->
+  <rect width="512" height="512" fill="#15100D"/>
+
+  <!-- the mark (including its round caps) sits inside the central 80%: 410 of 512 px tall -->
+  <g transform="translate(256 256) scale(0.544) translate(-512 -512)" fill="none" stroke-linecap="round">
+    <g clip-path="url(#inside-warps)">
+      <path d="M 300 206 L 728 818" stroke="url(#weft)" stroke-width="88"/>
+    </g>
+    <path d="M 300 186 V 838" stroke="url(#warp)" stroke-width="100"/>
+    <path d="M 724 186 V 838" stroke="url(#warp)" stroke-width="100"/>
+    <g clip-path="url(#over-warp)">
+      <g clip-path="url(#inside-warps)">
+        <path d="M 300 206 L 728 818" stroke="url(#weft)" stroke-width="88"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -399,6 +399,7 @@ export class DeviceService {
     if (!row) return false;
     await this.db.sql.prepare('UPDATE devices SET input_enabled = ? WHERE id = ?').run(on ? 1 : 0, deviceId);
     if (!on) this.signal(deviceId, 'panic', { reason: 'turned off by the user' });
+    else this.signal(deviceId, 'resume', {});
     return true;
   }
 
@@ -526,6 +527,10 @@ export class DeviceService {
         else opts.signal.addEventListener('abort', onAbort, { once: true });
       }
       try {
+        // A stop (the studio's, or his Ctrl+C in the worker terminal) must not
+        // outlive the run it stopped: if control is on for this device, re-arm
+        // the worker before handing it the next job.
+        if (row?.input_enabled) stream.write('event: resume\ndata: {}\n\n');
         stream.write(`event: job\ndata: ${JSON.stringify({ id: jobId, kind, payload })}\n\n`);
       } catch {
         finish({ ok: false, output: 'The device connection dropped.', error: 'DEVICE_OFFLINE' });

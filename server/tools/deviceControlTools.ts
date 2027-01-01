@@ -20,6 +20,8 @@ export interface DeviceControlDeps {
     opts: { sessionId?: string; callId?: string; timeoutMs?: number; signal?: AbortSignal },
   ): Promise<{ ok: boolean; output: string; exitCode?: number | null; error?: string; image?: string }>;
   inputEnabled(deviceId: string): Promise<boolean>;
+  /** 'computer' | 'phone', so the computer tools refuse a phone with a useful message. */
+  kindOf(deviceId: string): Promise<string>;
 }
 
 function str(args: Record<string, any>, key: string): string {
@@ -28,12 +30,18 @@ function str(args: Record<string, any>, key: string): string {
 }
 
 export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
-  const needDevice = (ctx: ToolRuntime): string => {
+  const needDevice = async (ctx: ToolRuntime): Promise<string> => {
     if (!ctx.deviceId) throw new Error('This chat does not target a paired device. Pick the device in the chat header first.');
+    const kind = await deps.kindOf(ctx.deviceId);
+    if (kind === 'phone') {
+      throw new Error(
+        'That device is an Android phone, not a computer. Use phone_screenshot to see its screen, phone_apps to list or open apps, and phone_tap / phone_type to act on it. The device_* tools only drive a paired computer.',
+      );
+    }
     return ctx.deviceId;
   };
   const needInput = async (ctx: ToolRuntime): Promise<string> => {
-    const id = needDevice(ctx);
+    const id = await needDevice(ctx);
     if (!(await deps.inputEnabled(id))) {
       throw new Error('Input control is off for that device. Turn it on in Settings → Devices, or the agent cannot touch the mouse or keyboard.');
     }
@@ -49,7 +57,7 @@ export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
     modes: ['plan', 'build'],
     preview: async () => ({ title: 'Device screenshot', summary: 'Capture the paired computer’s screen', kind: 'read' as const }),
     execute: async (_args, ctx) => {
-      const deviceId = needDevice(ctx);
+      const deviceId = await needDevice(ctx);
       const result = await deps.run(deviceId, 'screen_shot', {}, { sessionId: ctx.sessionId, callId: ctx.callId, signal: ctx.signal, timeoutMs: 40_000 });
       if (!result.ok || !result.image) return { output: `Error: ${result.output || 'the device did not return a screenshot'}` };
       const dir = path.join(ctx.dataDir, 'device-shots');
@@ -82,7 +90,7 @@ export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
     modes: ['plan', 'build'],
     preview: async (args) => ({ title: 'Device windows', summary: str(args, 'action') === 'focus' ? `Focus "${str(args, 'name')}"` : 'List open windows', kind: 'read' as const }),
     execute: async (args, ctx) => {
-      const deviceId = needDevice(ctx);
+      const deviceId = await needDevice(ctx);
       const result = await deps.run(
         deviceId,
         'windows',

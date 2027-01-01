@@ -46,6 +46,12 @@ export function createToolRegistry(deps: {
    * fix the product.
    */
   self?: SelfService;
+  /**
+   * Whether a session's account is the deployment owner, for the self tools.
+   * Supplied by the app, which has the database; without it an identified
+   * account is refused and an account-less deployment still works.
+   */
+  isOwner?: (ownerId: string | null) => Promise<boolean>;
 }): ToolRegistry {
   const all: AgentTool[] = [
     listFilesTool,
@@ -74,6 +80,7 @@ export function createToolRegistry(deps: {
             ? path.resolve(process.env.AI_AGENT_STUDIO_DATA_DIR)
             : path.join(process.cwd(), 'data'),
         }),
+      isOwner: deps.isOwner,
     }),
     ...(deps.devices
       ? createDeviceControlTools({

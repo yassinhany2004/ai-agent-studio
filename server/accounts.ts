@@ -1,3 +1,4 @@
+import { SESSION_COOKIE_NAME } from './self/browse';
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { StudioDB, UserRow } from './db';
@@ -17,7 +18,8 @@ import type { AuthStatus, AuthUser } from '../shared/types';
  * hash is stored server-side, so a database dump cannot be replayed as a login.
  */
 
-const SESSION_COOKIE = 'aias_session';
+// One source of truth: the agent's own browse tool writes this cookie too.
+export const SESSION_COOKIE = SESSION_COOKIE_NAME;
 const LEGACY_COOKIE = 'aias_auth';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /**

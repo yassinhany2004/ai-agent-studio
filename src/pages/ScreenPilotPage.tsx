@@ -653,7 +653,7 @@ export function ScreenPilotPage() {
             )}
           </div>
 
-          {currentPlan && (currentPlan.actions.length > 0 || currentPlan.summary) && (
+          {currentPlan && ((currentPlan.actions?.length ?? 0) > 0 || currentPlan.summary) && (
             <div className="pilot-plan-strip">
               <div className="pilot-plan-strip-head">
                 <Sparkles size={14} /> {t('pilot.planSummary')}

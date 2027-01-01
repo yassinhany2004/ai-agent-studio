@@ -539,7 +539,7 @@ function TicTacToeBoard({ game, disabled, onMove }: { game: GamePublic; disabled
   const winning = new Set(state.winningLine || []);
   return (
     <div className="ttt-board" role="grid" aria-label="Tic Tac Toe">
-      {state.board.map((cell, i) => (
+      {(state.board ?? []).map((cell, i) => (
         <button
           key={i}
           type="button"
@@ -597,7 +597,7 @@ function Game2048Board({ game, disabled }: { game: GamePublic; disabled: boolean
   const state = game.state as Extract<GamePublic['state'], { type: '2048' }>;
   return (
     <div className="g2048-board" role="grid" aria-label="2048">
-      {state.board.flatMap((row, r) =>
+      {(state.board ?? []).flatMap((row, r) =>
         row.map((value, c) => (
           <div key={`${r}-${c}`} className={tileClass(value)}>
             {value > 0 ? value : ''}

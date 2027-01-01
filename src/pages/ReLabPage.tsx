@@ -261,8 +261,8 @@ export function ReLabPage() {
         <div className="re-tools-head">
           <strong>{t('re.tools.title')}</strong>
           {tools && (
-            <span className={cx('tools-summary', availableCount === tools.length ? 'ok' : availableCount > 0 ? 'warn' : 'bad')}>
-              {availableCount}/{tools.length} {t('re.tools.available')}
+            <span className={cx('tools-summary', availableCount === (tools?.length ?? 0) ? 'ok' : availableCount > 0 ? 'warn' : 'bad')}>
+              {availableCount}/{tools?.length ?? 0} {t('re.tools.available')}
             </span>
           )}
         </div>

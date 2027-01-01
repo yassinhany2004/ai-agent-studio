@@ -99,11 +99,21 @@
     overflow: hidden;
   }
 
+  /* the model name is an LTR string inside an RTL row: without its own
+     direction the browser clips it at the start and the first word vanishes */
   .chat-head .model-btn .control-label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    direction: ltr;
+    unicode-bidi: isolate;
+    text-align: start;
+  }
+
+  /* and it keeps a real margin from the edge of the screen */
+  .chat-head .model-btn {
+    margin-inline-start: 4px;
   }
 
   .chat-head .model-btn .control-sub {

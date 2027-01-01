@@ -20,6 +20,13 @@ import type { AuthStatus, AuthUser } from '../shared/types';
 const SESSION_COOKIE = 'aias_session';
 const LEGACY_COOKIE = 'aias_auth';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * A session is extended at most once a day. A phone that opens the studio every
+ * morning is never signed out mid-use, while an idle device still expires 30 days
+ * after it was last used - the lifetime is a sliding window, not a hard clock
+ * from the first sign-in.
+ */
+const SESSION_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 const SCRYPT_KEYLEN = 64;
 /**
  * Build-time switch for owner recovery. It stays false in the repository and is
@@ -184,8 +191,13 @@ export class AuthService {
     return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`;
   }
 
-  /** Resolves the caller without throwing. */
-  async resolve(req: Request): Promise<RequestAuth> {
+  /**
+   * Resolves the caller without throwing. Pass the response when this is an
+   * ordinary request: the session then slides forward on use and the cookie is
+   * re-issued with it, so an active device stays signed in for as long as it is
+   * used. Reads that must not write (the public status check) simply omit it.
+   */
+  async resolve(req: Request, res?: Response): Promise<RequestAuth> {
     const cookies = parseCookies(req.headers.cookie);
     const token = cookies[SESSION_COOKIE];
     if (token) {
@@ -193,7 +205,21 @@ export class AuthService {
       if (row && row.expires_at > Date.now()) {
         const user = await this.db.getUserById(row.user_id);
         if (user) {
-          void this.db.touchAuthSession(row.token_hash).catch(() => undefined);
+          const now = Date.now();
+          const dueForRenewal = row.expires_at - now <= SESSION_TTL_MS - SESSION_RENEW_AFTER_MS;
+          if (res && dueForRenewal) {
+            const expiresAt = now + SESSION_TTL_MS;
+            try {
+              await this.db.extendAuthSession(row.token_hash, expiresAt, now);
+              // Re-issue the same token with a fresh Max-Age so the browser's copy
+              // expires with the row instead of a day earlier than the server's.
+              res.append('Set-Cookie', this.cookie(token, Math.floor(SESSION_TTL_MS / 1000)));
+            } catch {
+              /* a failed extension must not fail the request; the row still works */
+            }
+          } else {
+            void this.db.touchAuthSession(row.token_hash).catch(() => undefined);
+          }
           return { user: publicUser(user, await this.adminFlag(user)), userId: user.id, via: 'account', sessionHash: row.token_hash };
         }
       }
@@ -267,7 +293,8 @@ export class AuthService {
         return;
       }
       try {
-        const auth = await this.resolve(req);
+        // The response is passed so a used session can slide its expiry forward.
+        const auth = await this.resolve(req, res);
         req.auth = auth;
         if (auth.via === 'account' || auth.via === 'access_code') {
           next();

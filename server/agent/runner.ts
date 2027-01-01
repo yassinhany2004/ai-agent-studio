@@ -12,6 +12,7 @@ import { consumeStudioFreeReply, isStudioFreeProvider, studioFreeLimits, studioF
 import type { ChatResult, ProviderChatRequest, ToolDefinition } from '../providers/types';
 import type { SkillEngine } from '../skills/engine';
 import { buildAgentContext, getAllowedSkills, resolveLanguage, type LoadedSkillInfo } from './context';
+import { agentMemoryFor, writeRunMemory } from '../agents/memory';
 import {
   COMPACTION_SYSTEM_PROMPT,
   buildCompactionPrompt,
@@ -627,6 +628,11 @@ export class AgentRunner {
     const loadedSlugs = new Set<string>();
     const emittedSkillSlugs = new Set<string>();
     const warnedThresholds = new Set<number>();
+    // Structure of the run for its own closing note: which tools ran, which files
+    // were touched. Declared before the try on purpose: the finally block is its
+    // own scope, so a const declared inside the try is not visible where the note
+    // is written, and the run would fail to record anything at all.
+    const runStats = { tools: new Set<string>(), files: new Set<string>(), rounds: 0, model: '' };
 
     try {
       await this.emit(run, 'run_started', { mode: (await db.getSession(sessionId))?.mode || 'chat', startedAt: run.startedAt });
@@ -659,6 +665,9 @@ export class AgentRunner {
       let roundBudget = MAX_TOOL_ROUNDS;
       let roundBatch = 1;
 
+      // What this agent already knows, read once per run: the block is ranked and
+      // capped there, so it can never crowd out the conversation it sits beside.
+      const agentMemory = await agentMemoryFor(db, sessionId).catch(() => null);
       outer: for (let round = 0; round <= HARD_MAX_TOOL_ROUNDS; round++) {
         if (run.controller.signal.aborted) {
           status = run.stopReason === 'budget' ? 'budget' : 'stopped';
@@ -681,6 +690,8 @@ export class AgentRunner {
           );
         }
         const { provider, model } = resolved;
+        runStats.rounds = round + 1;
+        runStats.model = String((model as any)?.id || (model as any)?.name || '');
         // A locked chat's transcript arrives from the browser each turn; this is
         // the only copy the server holds, and it dies with the run.
         const memoryLog: StoredMessage[] = (run.options.history || []).map((m, i) => ({
@@ -728,6 +739,7 @@ export class AgentRunner {
             alreadyLoadedSlugs: [...loadedSlugs],
             pluginCommands,
             pluginPromptPacks,
+            agentMemory: agentMemory?.text,
           });
 
         let context = await buildCtx(session);
@@ -1135,6 +1147,16 @@ export class AgentRunner {
               break outer;
             }
             await this.executeToolCall(run, tc, { model, loadedSlugs, emittedSkillSlugs });
+            runStats.tools.add(tc.name);
+            if (/write|edit|create|delete|move|copy|patch|save/i.test(tc.name)) {
+              try {
+                const args = JSON.parse(tc.arguments || '{}') as Record<string, any>;
+                const target = args?.path || args?.file || args?.target || '';
+                if (typeof target === 'string' && target) runStats.files.add(target.slice(0, 160));
+              } catch {
+                /* the model's own JSON: a note about it is never worth a failure */
+              }
+            }
           } catch (err) {
             // executeToolCall already persists normal tool failures; this is a safety net.
             await this.recordToolResult(run, tc, `Error: ${(err as Error)?.message || 'Tool execution failed unexpectedly.'}`, {
@@ -1189,6 +1211,20 @@ export class AgentRunner {
         usage: runUsage || { promptTokens: 0, completionTokens: 0, totalTokens: 0, cost: 0, estimated: false },
         durationMs: Date.now() - run.startedAt,
       });
+      // The run's own note, so the agent's next conversation starts from what
+      // this one did instead of from nothing. Bookkeeping: it never fails a run.
+      try {
+        await writeRunMemory(db, sessionId, {
+          status,
+          durationMs: Date.now() - run.startedAt,
+          rounds: runStats.rounds,
+          tools: [...runStats.tools],
+          files: [...runStats.files],
+          model: runStats.model,
+        });
+      } catch {
+        /* memory is bookkeeping: never mask a finished run with it */
+      }
     }
   }
 

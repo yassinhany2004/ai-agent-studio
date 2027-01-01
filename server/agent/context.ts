@@ -274,12 +274,18 @@ export interface BuildSystemPromptInput {
   pluginCommands?: PluginCommandPublic[];
   /** Prompt packs contributed by enabled plugins. */
   pluginPromptPacks?: Array<{ plugin: string; name: string; content: string }>;
+  /**
+   * The agent's own memory, already ranked and capped by server/agents/memory.ts.
+   * Empty for a chat that belongs to no agent.
+   */
+  agentMemory?: string | null;
 }
 
 export function buildSystemPrompt(input: BuildSystemPromptInput): string {
   const { persona, mode, session, settings, allowedSkills, loadedSkills, toolNames } = input;
   const pluginCommands = input.pluginCommands || [];
   const pluginPromptPacks = input.pluginPromptPacks || [];
+  const agentMemory = (input.agentMemory || '').trim();
   const language = resolveLanguage(persona, settings.language);
   const date = new Date().toISOString().slice(0, 10);
   const userName = (settings.userName || 'User').trim() || 'User';
@@ -354,6 +360,15 @@ export function buildSystemPrompt(input: BuildSystemPromptInput): string {
     );
   }
 
+  if (agentMemory) {
+    parts.push(
+      section(
+        'Agent memory',
+        `These notes belong to this agent, not to one conversation: they were kept across everything it has worked on, oldest first. Treat them as background you already know, and prefer the current conversation when the two disagree. The block is capped, so it is not the whole record: when a detail you need is missing, ask for it or look it up rather than assuming.\n\n${agentMemory}`,
+      ),
+    );
+  }
+
   if (toolNames.length) {
     parts.push(
       section(
@@ -390,6 +405,8 @@ export interface BuildContextInput {
   pluginCommands?: PluginCommandPublic[];
   /** Prompt packs contributed by enabled plugins. */
   pluginPromptPacks?: Array<{ plugin: string; name: string; content: string }>;
+  /** The agent's own memory block for this run. */
+  agentMemory?: string | null;
 }
 
 export function buildAgentContext(input: BuildContextInput): BuiltContext {
@@ -421,6 +438,7 @@ export function buildAgentContext(input: BuildContextInput): BuiltContext {
     toolNames,
     pluginCommands,
     pluginPromptPacks,
+    agentMemory: input.agentMemory,
   });
   const { messages, omittedImages } = buildChatMessages(storedMessages, session.compactedCount, {
     overrideLastUserContent: expansion.command ? expansion.text : undefined,

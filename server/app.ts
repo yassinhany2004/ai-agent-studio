@@ -2661,6 +2661,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         baseUrl: String(body.baseUrl ?? ''),
         protocol: String(body.protocol ?? '') as Protocol,
         apiKey: typeof body.apiKey === 'string' ? body.apiKey : '',
+        headers: body.headers,
+        headerRules: body.headerRules,
       });
       res.status(201).json(provider);
     }),
@@ -2675,6 +2677,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       if (body.baseUrl !== undefined) patch.baseUrl = String(body.baseUrl);
       if (body.protocol !== undefined) patch.protocol = String(body.protocol);
       if (body.apiKey !== undefined) patch.apiKey = typeof body.apiKey === 'string' ? body.apiKey : '';
+      if (body.headers !== undefined) patch.headers = body.headers;
+      if (body.headerRules !== undefined) patch.headerRules = body.headerRules;
       patch.fetchModels = !!body.fetchModels;
       const result = await providers.updateProvider(req.params.id, patch, ownerFilter(req));
       res.json(result);
@@ -2698,6 +2702,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
         baseUrl: String(body.baseUrl ?? ''),
         protocol: String(body.protocol ?? '') as Protocol,
         apiKey: typeof body.apiKey === 'string' ? body.apiKey : '',
+        headers: body.headers,
+        headerRules: body.headerRules,
       });
       res.json(result);
     }),

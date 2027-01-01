@@ -5,13 +5,14 @@ import type {
   ModelPublic,
   Protocol,
   ProviderFetchResult,
+  ProviderHeaderRule,
   ProviderPublic,
   RemoteModel,
   TestConnectionResult,
 } from '../../shared/types';
 import { computeUsage, clampNumber } from '../../shared/tokens';
 import type { ModelRow, ProviderRow, StudioDB } from '../db';
-import { toModelPublic, toProviderPublic } from '../db';
+import { parseProviderHeaders, toModelPublic, toProviderPublic } from '../db';
 import { badRequest, conflict, notFound } from '../errors';
 import type { Vault } from '../crypto';
 import { maskSecret } from '../crypto';
@@ -21,7 +22,7 @@ import { OpenAIAdapter } from './openai';
 import { ResponsesAdapter } from './responses';
 import { ProviderError, errorCodeToMessages, truncateDetail } from './errors';
 import type { ChatResult, ProviderAdapter, ProviderChatRequest, ProviderConfig, StreamChunk } from './types';
-import { collectStream } from './types';
+import { collectStream, sanitizeHeaderRules, sanitizeHeaders } from './types';
 import type { FreeProviderConfig } from '../config';
 import {
   STUDIO_FREE_PROVIDER_ID,
@@ -39,6 +40,18 @@ export interface ProviderInput {
   baseUrl: string;
   protocol: Protocol;
   apiKey?: string;
+  /** Extra request headers the gateway wants. Never carries the key. */
+  headers?: Record<string, string>;
+  /** Header overrides for specific model families. */
+  headerRules?: ProviderHeaderRule[];
+}
+
+/** The stored shape of a provider's extra headers, or '{}' when it has none. */
+export function headersJson(headers: Record<string, string>, headerRules: ProviderHeaderRule[]): string {
+  const cleanHeaders = sanitizeHeaders(headers);
+  const cleanRules = sanitizeHeaderRules(headerRules);
+  if (!Object.keys(cleanHeaders).length && !cleanRules.length) return '{}';
+  return JSON.stringify({ headers: cleanHeaders, headerRules: cleanRules });
 }
 
 export function normalizeBaseUrl(raw: string): string {
@@ -92,7 +105,16 @@ export class ProviderService {
     if (!PROTOCOLS.includes(input.protocol)) throw badRequest('Unsupported protocol type.', 'UNSUPPORTED_PROTOCOL', 'نوع البروتوكول غير مدعوم.');
     const baseUrl = normalizeBaseUrl(input.baseUrl);
     const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : '';
-    return { name, baseUrl, protocol: input.protocol, apiKey };
+    // Stored headers are attacker-reachable through the panel, so they are
+    // filtered here as well as at request time: nothing may replace the key.
+    return {
+      name,
+      baseUrl,
+      protocol: input.protocol,
+      apiKey,
+      headers: sanitizeHeaders(input.headers),
+      headerRules: sanitizeHeaderRules(input.headerRules),
+    };
   }
 
   resolveConfig(row: ProviderRow): ProviderConfig {
@@ -108,12 +130,15 @@ export class ProviderService {
         apiKey: this.freeProvider?.key || '',
       };
     }
+    const extra = parseProviderHeaders(row.headers_json);
     return {
       id: row.id,
       name: row.name,
       baseUrl: row.base_url,
       protocol: row.protocol,
       apiKey: this.vault.decrypt(row.api_key_enc),
+      headers: extra.headers,
+      headerRules: extra.headerRules,
     };
   }
 
@@ -187,6 +212,7 @@ export class ProviderService {
       protocol: clean.protocol,
       apiKeyEnc: clean.apiKey ? this.vault.encrypt(clean.apiKey) : '',
       keyHint: maskSecret(clean.apiKey),
+      headersJson: headersJson(clean.headers || {}, clean.headerRules || []),
     });
     return toProviderPublic(row);
   }
@@ -201,11 +227,14 @@ export class ProviderService {
       );
     }
     const existingKey = this.vault.decrypt(row.api_key_enc);
+    const storedExtra = parseProviderHeaders(row.headers_json);
     const merged: ProviderInput = {
       name: patch.name !== undefined ? patch.name : row.name,
       baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : row.base_url,
       protocol: patch.protocol !== undefined ? patch.protocol : row.protocol,
       apiKey: patch.apiKey !== undefined && patch.apiKey !== '' ? patch.apiKey : existingKey,
+      headers: patch.headers !== undefined ? patch.headers : storedExtra.headers,
+      headerRules: patch.headerRules !== undefined ? patch.headerRules : storedExtra.headerRules,
     };
     const clean = this.validate(merged);
     if (!clean.apiKey && !PROTOCOLS_WITHOUT_KEY.has(clean.protocol)) {
@@ -218,6 +247,7 @@ export class ProviderService {
       protocol: clean.protocol,
       apiKeyEnc: keyChanged ? this.vault.encrypt(clean.apiKey!) : row.api_key_enc,
       keyHint: keyChanged ? maskSecret(clean.apiKey) : row.key_hint,
+      headersJson: headersJson(clean.headers || {}, clean.headerRules || []),
     })!;
     const provider = toProviderPublic(updated!);
     if (patch.fetchModels) {
@@ -287,7 +317,13 @@ export class ProviderService {
       if (!clean.apiKey && !PROTOCOLS_WITHOUT_KEY.has(clean.protocol)) {
         return this.errorToTestResult(new ProviderError('NO_KEY', 'API key is required.'));
       }
-      return await this.runTest({ baseUrl: clean.baseUrl, protocol: clean.protocol, apiKey: clean.apiKey || '' });
+      return await this.runTest({
+        baseUrl: clean.baseUrl,
+        protocol: clean.protocol,
+        apiKey: clean.apiKey || '',
+        headers: clean.headers,
+        headerRules: clean.headerRules,
+      });
     } catch (err) {
       return this.errorToTestResult(err);
     }

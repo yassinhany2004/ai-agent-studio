@@ -1,4 +1,4 @@
-import type { ChatMessage, Protocol, RemoteModel, TokenUsage, ToolCall } from '../../shared/types';
+import type { ChatMessage, Protocol, ProviderHeaderRule, RemoteModel, TokenUsage, ToolCall } from '../../shared/types';
 import { computeUsage } from '../../shared/tokens';
 import { ProviderError, errorFromResponse, mapFetchError } from './errors';
 
@@ -8,6 +8,10 @@ export interface ProviderConfig {
   baseUrl: string;
   protocol: Protocol;
   apiKey: string;
+  /** Headers the gateway wants on every request (not secrets: the key travels separately). */
+  headers?: Record<string, string>;
+  /** Header overrides for specific model families. */
+  headerRules?: ProviderHeaderRule[];
 }
 
 export interface ToolDefinition {
@@ -57,6 +61,83 @@ export interface ProviderAdapter {
 
 export function trimTrailingSlash(url: string): string {
   return String(url || '').trim().replace(/\/+$/, '');
+}
+
+/**
+ * Headers a provider may never set through its stored config.
+ *
+ * The key travels in Authorization / x-api-key, and framing headers belong to
+ * fetch. A gateway that could set them through a provider row would let whoever
+ * edits the row send the key somewhere else, or smuggle a second request.
+ */
+const RESERVED_HEADERS = new Set([
+  'authorization',
+  'proxy-authorization',
+  'x-api-key',
+  'x-goog-api-key',
+  'host',
+  'content-length',
+  'connection',
+  'transfer-encoding',
+  'cookie',
+  'set-cookie',
+]);
+
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+
+/** Keeps only usable header names and single-line values, capped in size. */
+export function sanitizeHeaders(input: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  let count = 0;
+  for (const [rawName, rawValue] of Object.entries(input as Record<string, unknown>)) {
+    if (count >= 24) break;
+    const name = String(rawName || '').trim();
+    if (!name || !HEADER_NAME.test(name) || RESERVED_HEADERS.has(name.toLowerCase())) continue;
+    const value = typeof rawValue === 'string' || typeof rawValue === 'number' ? String(rawValue).trim() : '';
+    // A newline in a value would end the header and start a new one.
+    if (!value || value.length > 1024 || /[\r\n\u0000]/.test(value)) continue;
+    out[name] = value;
+    count += 1;
+  }
+  return out;
+}
+
+/** Drops rules that carry no usable header or no prefix. */
+export function sanitizeHeaderRules(input: unknown): ProviderHeaderRule[] {
+  if (!Array.isArray(input)) return [];
+  const rules: ProviderHeaderRule[] = [];
+  for (const raw of input.slice(0, 12)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const prefixes = Array.isArray((raw as any).modelPrefix)
+      ? (raw as any).modelPrefix.map((p: unknown) => String(p || '').trim().toLowerCase()).filter(Boolean).slice(0, 24)
+      : [];
+    const headers = sanitizeHeaders((raw as any).headers);
+    if (!prefixes.length || !Object.keys(headers).length) continue;
+    rules.push({ modelPrefix: prefixes, headers });
+  }
+  return rules;
+}
+
+/**
+ * The headers a single request carries: the adapter's own (auth, content type),
+ * then the provider's stored headers, then any rule matching this model id.
+ * Later sets win, except that sanitizeHeaders has already removed anything that
+ * could replace the key or the framing.
+ */
+export function requestHeaders(
+  cfg: ProviderConfig,
+  base: Record<string, string>,
+  modelId?: string,
+): Record<string, string> {
+  const extra = sanitizeHeaders(cfg.headers);
+  const id = String(modelId || '').toLowerCase();
+  if (id) {
+    for (const rule of sanitizeHeaderRules(cfg.headerRules)) {
+      if (rule.modelPrefix.some((prefix) => id.startsWith(prefix))) Object.assign(extra, rule.headers);
+    }
+  }
+  return { ...base, ...extra };
 }
 
 export function joinUrl(baseUrl: string, suffix: string): string {

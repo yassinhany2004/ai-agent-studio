@@ -12,6 +12,7 @@ import {
   joinUrl,
   providerFetch,
   readErrorBody,
+  requestHeaders,
   safeJsonParse,
 } from './types';
 
@@ -146,7 +147,7 @@ export class ResponsesAdapter implements ProviderAdapter {
   readonly supportsNativeToolCalls = true;
 
   async fetchModels(cfg: ProviderConfig, signal?: AbortSignal): Promise<RemoteModel[]> {
-    const res = await providerFetch(joinUrl(cfg.baseUrl, 'models'), { headers: authHeaders(cfg), signal, apiKey: cfg.apiKey });
+    const res = await providerFetch(joinUrl(cfg.baseUrl, 'models'), { headers: requestHeaders(cfg, authHeaders(cfg)), signal, apiKey: cfg.apiKey });
     // A gateway that only implements /responses may not expose /models. That is
     // not a broken connection: the preset ships its model ids, so an empty list
     // is a usable answer while a 401/500 still surfaces as a real error.
@@ -189,7 +190,7 @@ export class ResponsesAdapter implements ProviderAdapter {
       url,
       {
         method: 'POST',
-        headers: { ...authHeaders(cfg), Accept: 'text/event-stream' },
+        headers: { ...requestHeaders(cfg, authHeaders(cfg), req.model), Accept: 'text/event-stream' },
         body: JSON.stringify(buildResponsesBody(req, true)),
         signal: req.signal,
         apiKey: cfg.apiKey,

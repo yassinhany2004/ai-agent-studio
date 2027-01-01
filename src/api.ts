@@ -18,6 +18,7 @@ import type {
   ProjectPublic,
   Protocol,
   ProviderFetchResult,
+  ProviderHeaderRule,
   ProviderPublic,
   ReScanReport,
   ReToolStatus,
@@ -333,14 +334,36 @@ export const api = {
 
   // ---- Providers & models -------------------------------------------------
   listProviders: () => request<ProviderPublic[]>('/api/providers'),
-  createProvider: (body: { name: string; baseUrl: string; protocol: Protocol; apiKey: string }) =>
+  createProvider: (body: {
+    name: string;
+    baseUrl: string;
+    protocol: Protocol;
+    apiKey: string;
+    headers?: Record<string, string>;
+    headerRules?: ProviderHeaderRule[];
+  }) =>
     request<ProviderPublic>('/api/providers', { method: 'POST', body: JSON.stringify(body) }),
   updateProvider: (
     id: string,
-    body: { name?: string; baseUrl?: string; protocol?: Protocol; apiKey?: string; fetchModels?: boolean },
+    body: {
+      name?: string;
+      baseUrl?: string;
+      protocol?: Protocol;
+      apiKey?: string;
+      fetchModels?: boolean;
+      headers?: Record<string, string>;
+      headerRules?: ProviderHeaderRule[];
+    },
   ) => request<ProviderFetchResult & { provider: ProviderPublic }>(`/api/providers/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteProvider: (id: string) => request<{ ok: boolean }>(`/api/providers/${enc(id)}`, { method: 'DELETE' }),
-  testProviderConfig: (body: { name?: string; baseUrl: string; protocol: Protocol; apiKey: string }) =>
+  testProviderConfig: (body: {
+    name?: string;
+    baseUrl: string;
+    protocol: Protocol;
+    apiKey: string;
+    headers?: Record<string, string>;
+    headerRules?: ProviderHeaderRule[];
+  }) =>
     request<TestConnectionResult>('/api/providers/test', { method: 'POST', body: JSON.stringify(body) }),
   testProvider: (id: string) => request<TestConnectionResult>(`/api/providers/${enc(id)}/test`, { method: 'POST' }),
   fetchProviderModels: (id: string) =>

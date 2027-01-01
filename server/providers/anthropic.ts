@@ -12,6 +12,7 @@ import {
   parseToolArguments,
   providerFetch,
   readErrorBody,
+  requestHeaders,
   safeJsonParse,
   trimTrailingSlash,
 } from './types';
@@ -31,7 +32,7 @@ function headers(cfg: ProviderConfig, req?: ProviderChatRequest): Record<string,
     'anthropic-version': ANTHROPIC_VERSION,
   };
   if (req?.promptCaching) h['anthropic-beta'] = 'prompt-caching-2024-07-31';
-  return h;
+  return requestHeaders(cfg, h, req?.model);
 }
 
 export function toAnthropicMessages(messages: ProviderChatRequest['messages']): any[] {

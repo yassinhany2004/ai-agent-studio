@@ -4,7 +4,7 @@ import { Modal } from './Modal';
 import { api, apiErrorText } from '../api';
 import { useApp } from '../store';
 import { cx } from '../lib/format';
-import { PROTOCOL_DEFAULT_BASE, PROTOCOL_LABELS, type Protocol, type ProviderPublic, type TestConnectionResult } from '../../shared/types';
+import { PROTOCOL_DEFAULT_BASE, PROTOCOL_LABELS, type Protocol, type ProviderHeaderRule, type ProviderPublic, type TestConnectionResult } from '../../shared/types';
 import { PROVIDER_PRESETS, type ProviderPreset } from '../../shared/providers';
 
 export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic; onClose: () => void }) {
@@ -23,6 +23,9 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
   const [protocol, setProtocol] = useState<Protocol>(provider?.protocol || 'openai');
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl || PROTOCOL_DEFAULT_BASE.openai);
   const [apiKey, setApiKey] = useState('');
+  // Headers a gateway wants, carried from the preset and kept across edits.
+  const [headers, setHeaders] = useState<Record<string, string>>(() => provider?.headers || {});
+  const [headerRules, setHeaderRules] = useState<ProviderHeaderRule[]>(() => provider?.headerRules || []);
   const [showKey, setShowKey] = useState(false);
   const [autoFetch, setAutoFetch] = useState(true);
   const [testing, setTesting] = useState(false);
@@ -35,6 +38,8 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
     setProtocol(preset.protocol);
     if (!name.trim() || PROVIDER_PRESETS.some((p) => p.name === name.trim())) setName(preset.name);
     setBaseUrl(preset.baseUrl || PROTOCOL_DEFAULT_BASE[preset.protocol]);
+    setHeaders(preset.defaultHeaders || {});
+    setHeaderRules(preset.headerRules || []);
     setTestResult(null);
     setError(null);
   };
@@ -63,7 +68,7 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
         }
         res = await api.testProvider(provider.id);
       } else {
-        res = await api.testProviderConfig({ name: name.trim() || 'test', baseUrl: baseUrl.trim(), protocol, apiKey: apiKey.trim() });
+        res = await api.testProviderConfig({ name: name.trim() || 'test', baseUrl: baseUrl.trim(), protocol, apiKey: apiKey.trim(), headers, headerRules });
       }
       setTestResult(res);
     } catch (err) {
@@ -78,7 +83,7 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
     setSaving(true);
     try {
       if (!editing) {
-        const created = await api.createProvider({ name: name.trim(), baseUrl: baseUrl.trim(), protocol, apiKey: apiKey.trim() });
+        const created = await api.createProvider({ name: name.trim(), baseUrl: baseUrl.trim(), protocol, apiKey: apiKey.trim(), headers, headerRules });
         if (autoFetch) {
           const fetched = await api.fetchProviderModels(created.id);
           if (fetched.ok) pushToast('success', `${t('settings.providers.saved')} · ${t('settings.providers.fetchOk')} (${fetched.models?.length ?? 0})`);
@@ -87,11 +92,21 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
           pushToast('success', t('settings.providers.saved'));
         }
       } else {
-        const patch: { name: string; baseUrl: string; protocol: Protocol; apiKey?: string; fetchModels?: boolean } = {
+        const patch: {
+          name: string;
+          baseUrl: string;
+          protocol: Protocol;
+          apiKey?: string;
+          fetchModels?: boolean;
+          headers: Record<string, string>;
+          headerRules: ProviderHeaderRule[];
+        } = {
           name: name.trim(),
           baseUrl: baseUrl.trim(),
           protocol,
           fetchModels: autoFetch,
+          headers,
+          headerRules,
         };
         if (apiKey.trim()) patch.apiKey = apiKey.trim();
         const res = await api.updateProvider(provider!.id, patch);
@@ -179,6 +194,27 @@ export function ProviderForm({ provider, onClose }: { provider?: ProviderPublic;
           <input className="input mono" dir="ltr" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={PROTOCOL_DEFAULT_BASE[protocol]} spellCheck={false} />
           <small className="hint">{t('settings.providers.baseUrlHint')}</small>
         </label>
+        {Object.keys(headers).length > 0 && (
+          <div className="field span-2">
+            <span>{t('settings.providers.requestHeaders')}</span>
+            <div className="headers-list mono" dir="ltr">
+              {Object.entries(headers).map(([key, value]) => (
+                <code key={key}>
+                  {key}: {value}
+                </code>
+              ))}
+            </div>
+            {headerRules.length > 0 && (
+              <small className="hint">
+                {t('settings.providers.headerRulesHint').replace(
+                  '{rules}',
+                  headerRules.map((rule) => `${rule.modelPrefix.join(', ')} → ${Object.entries(rule.headers).map(([k, v]) => `${k}: ${v}`).join(', ')}`).join(' · '),
+                )}
+              </small>
+            )}
+            <small className="hint">{t('settings.providers.requestHeadersHint')}</small>
+          </div>
+        )}
         <label className="field span-2">
           <span>
             {t('settings.providers.apiKey')}

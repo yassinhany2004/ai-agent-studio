@@ -15,6 +15,7 @@ import type {
   PersonaPublic,
   ProjectPublic,
   Protocol,
+  ProviderHeaderRule,
   ProviderPublic,
   SessionPublic,
   SessionUsage,
@@ -43,6 +44,23 @@ function parseJson<T>(value: unknown, fallback: T): T {
   }
 }
 
+/**
+ * A provider's stored request headers. The column holds JSON so one row can
+ * carry a header set plus per-model-family overrides without a table of its
+ * own; anything unparsable reads as "no extra headers".
+ */
+export function parseProviderHeaders(raw: string | null | undefined): {
+  headers: Record<string, string>;
+  headerRules: ProviderHeaderRule[];
+} {
+  const parsed = parseJson<any>(raw, null);
+  if (!parsed || typeof parsed !== 'object') return { headers: {}, headerRules: [] };
+  return {
+    headers: parsed.headers && typeof parsed.headers === 'object' ? (parsed.headers as Record<string, string>) : {},
+    headerRules: Array.isArray(parsed.headerRules) ? (parsed.headerRules as ProviderHeaderRule[]) : [],
+  };
+}
+
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 }
@@ -58,6 +76,8 @@ export interface ProviderRow {
   protocol: Protocol;
   api_key_enc: string;
   key_hint: string;
+  /** JSON: { headers?: Record<string,string>, headerRules?: ProviderHeaderRule[] }. */
+  headers_json?: string | null;
   models_fetched_at: number | null;
   models_error: string | null;
   created_at: number;
@@ -137,6 +157,7 @@ export interface PersonaRow {
 }
 
 export function toProviderPublic(row: ProviderRow): ProviderPublic {
+  const extra = parseProviderHeaders(row.headers_json);
   return {
     id: row.id,
     name: row.name,
@@ -144,6 +165,8 @@ export function toProviderPublic(row: ProviderRow): ProviderPublic {
     protocol: row.protocol,
     keyHint: row.key_hint,
     hasKey: !!row.api_key_enc,
+    ...(Object.keys(extra.headers).length ? { headers: extra.headers } : {}),
+    ...(extra.headerRules.length ? { headerRules: extra.headerRules } : {}),
     modelsFetchedAt: row.models_fetched_at,
     modelsError: row.models_error,
     shared: !!row.shared,
@@ -394,13 +417,14 @@ export class StudioDB {
     protocol: Protocol;
     apiKeyEnc: string;
     keyHint: string;
+    headersJson?: string;
   }): Promise<ProviderRow> {
     const now = Date.now();
     const id = uid('prv');
     await this.sql
       .prepare(
-        `INSERT INTO providers (id, owner_id, shared, name, base_url, protocol, api_key_enc, key_hint, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO providers (id, owner_id, shared, name, base_url, protocol, api_key_enc, key_hint, headers_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -411,6 +435,7 @@ export class StudioDB {
         input.protocol,
         input.apiKeyEnc,
         input.keyHint,
+        input.headersJson || '{}',
         now,
         now,
       );
@@ -449,14 +474,14 @@ export class StudioDB {
 
   async updateProviderRow(
     id: string,
-    patch: { name?: string; baseUrl?: string; protocol?: Protocol; apiKeyEnc?: string; keyHint?: string },
+    patch: { name?: string; baseUrl?: string; protocol?: Protocol; apiKeyEnc?: string; keyHint?: string; headersJson?: string },
   ): Promise<ProviderRow | null> {
     const current = await this.getProviderRow(id);
     if (!current) return null;
     const now = Date.now();
     await this.sql
       .prepare(
-        `UPDATE providers SET name = ?, base_url = ?, protocol = ?, api_key_enc = ?, key_hint = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE providers SET name = ?, base_url = ?, protocol = ?, api_key_enc = ?, key_hint = ?, headers_json = ?, updated_at = ? WHERE id = ?`,
       )
       .run(
         patch.name ?? current.name,
@@ -464,6 +489,7 @@ export class StudioDB {
         patch.protocol ?? current.protocol,
         patch.apiKeyEnc ?? current.api_key_enc,
         patch.keyHint ?? current.key_hint,
+        patch.headersJson ?? current.headers_json ?? '{}',
         now,
         id,
       );
@@ -1396,7 +1422,12 @@ export class StudioDB {
   private async ensureSharedColumn(): Promise<void> {
     // A shared provider is visible to every account and carries no key. The
     // column is added here so an existing install gains it on the next boot.
-    for (const statement of ['ALTER TABLE providers ADD COLUMN shared INTEGER NOT NULL DEFAULT 0']) {
+    for (const statement of [
+      'ALTER TABLE providers ADD COLUMN shared INTEGER NOT NULL DEFAULT 0',
+      // Request headers a gateway wants (User-Agent, attribution) arrived after
+      // the first install, so an existing providers table gains the column here.
+      "ALTER TABLE providers ADD COLUMN headers_json TEXT NOT NULL DEFAULT '{}'",
+    ]) {
       try {
         if (this.dialect === 'postgres') {
           await this.sql.exec(statement.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS'));

@@ -3,6 +3,18 @@
 export type Protocol = 'openai' | 'openai-responses' | 'anthropic' | 'gemini';
 export type AgentMode = 'chat' | 'plan' | 'build';
 export type PermissionLevel = 'allow' | 'ask' | 'deny';
+
+/**
+ * Extra request headers for providers whose gateway wants them.
+ *
+ * Some gateways refuse a request that does not look like it comes from a known
+ * client, and some want a different client identity per model family, so a rule
+ * carries the model-id prefixes it applies to (e.g. ['gpt-', 'codex-']).
+ */
+export interface ProviderHeaderRule {
+  modelPrefix: string[];
+  headers: Record<string, string>;
+}
 export type ToolKind = 'read' | 'write' | 'shell' | 'network' | 'destructive';
 export type Language = 'en' | 'ar';
 
@@ -86,6 +98,10 @@ export interface ProviderPublic {
   hasKey: boolean;
   modelsFetchedAt: number | null;
   modelsError: string | null;
+  /** Extra request headers this provider sends on every call (never secrets: the key stays in the key field). */
+  headers?: Record<string, string>;
+  /** Header overrides for specific model families. */
+  headerRules?: ProviderHeaderRule[];
   /** A provider every account may use. It carries no key and only an admin edits it. */
   shared?: boolean;
   createdAt: number;

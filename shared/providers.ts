@@ -7,7 +7,7 @@
  * OpenAI-compatible service means adding one entry to this list - no adapter,
  * no route, no UI change.
  */
-import type { Protocol } from './types';
+import type { Protocol, ProviderHeaderRule } from './types';
 
 export interface ProviderPreset {
   id: string;
@@ -21,6 +21,8 @@ export interface ProviderPreset {
   keyRequired: boolean;
   /** Extra request headers some gateways want (e.g. OpenRouter attribution). */
   defaultHeaders?: Record<string, string>;
+  /** Header overrides for specific model families (a gateway may want a different client identity per family). */
+  headerRules?: ProviderHeaderRule[];
   docsUrl: string;
   blurb: { en: string; ar: string };
   /** Prefilled models so a provider is usable before its model list is fetched. */

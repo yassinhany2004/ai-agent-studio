@@ -12,6 +12,7 @@ import {
   joinUrl,
   providerFetch,
   readErrorBody,
+  requestHeaders,
   safeJsonParse,
 } from './types';
 
@@ -133,7 +134,7 @@ export class OpenAIAdapter implements ProviderAdapter {
   readonly supportsNativeToolCalls = true;
 
   async fetchModels(cfg: ProviderConfig, signal?: AbortSignal): Promise<RemoteModel[]> {
-    const res = await providerFetch(joinUrl(cfg.baseUrl, 'models'), { headers: authHeaders(cfg), signal, apiKey: cfg.apiKey });
+    const res = await providerFetch(joinUrl(cfg.baseUrl, 'models'), { headers: requestHeaders(cfg, authHeaders(cfg)), signal, apiKey: cfg.apiKey });
     if (!res.ok) throw await readErrorBody(res, cfg.apiKey);
     const json: any = await res.json().catch(() => null);
     if (!json) throw new ProviderError('PARSE', 'Provider returned an invalid model list.');
@@ -161,7 +162,7 @@ export class OpenAIAdapter implements ProviderAdapter {
     const body = buildBody(req, false, false, supportsStoreFlag(cfg));
     const res = await providerFetch(joinUrl(cfg.baseUrl, 'chat/completions'), {
       method: 'POST',
-      headers: authHeaders(cfg),
+      headers: requestHeaders(cfg, authHeaders(cfg), req.model),
       body: JSON.stringify(body),
       signal: req.signal,
       apiKey: cfg.apiKey,
@@ -177,7 +178,7 @@ export class OpenAIAdapter implements ProviderAdapter {
     const url = joinUrl(cfg.baseUrl, 'chat/completions');
     let res = await providerFetch(
       url,
-      { method: 'POST', headers: { ...authHeaders(cfg), Accept: 'text/event-stream' }, body: JSON.stringify(buildBody(req, true, true, supportsStoreFlag(cfg))), signal: req.signal, apiKey: cfg.apiKey },
+      { method: 'POST', headers: { ...requestHeaders(cfg, authHeaders(cfg), req.model), Accept: 'text/event-stream' }, body: JSON.stringify(buildBody(req, true, true, supportsStoreFlag(cfg))), signal: req.signal, apiKey: cfg.apiKey },
       180_000,
     );
     if (!res.ok) {
@@ -186,7 +187,7 @@ export class OpenAIAdapter implements ProviderAdapter {
       if (res.status === 400 && /stream_options|include_usage/i.test(err.detail || err.message)) {
         res = await providerFetch(
           url,
-          { method: 'POST', headers: { ...authHeaders(cfg), Accept: 'text/event-stream' }, body: JSON.stringify(buildBody(req, true, false, supportsStoreFlag(cfg))), signal: req.signal, apiKey: cfg.apiKey },
+          { method: 'POST', headers: { ...requestHeaders(cfg, authHeaders(cfg), req.model), Accept: 'text/event-stream' }, body: JSON.stringify(buildBody(req, true, false, supportsStoreFlag(cfg))), signal: req.signal, apiKey: cfg.apiKey },
           180_000,
         );
         if (!res.ok) err = await readErrorBody(res, cfg.apiKey);

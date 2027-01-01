@@ -12,6 +12,7 @@ import {
   parseToolArguments,
   providerFetch,
   readErrorBody,
+  requestHeaders,
   safeJsonParse,
   trimTrailingSlash,
 } from './types';
@@ -31,9 +32,9 @@ function modelName(model: string): string {
   return String(model || '').replace(/^models\//, '');
 }
 
-function headers(cfg: ProviderConfig): Record<string, string> {
+function headers(cfg: ProviderConfig, modelId?: string): Record<string, string> {
   if (!cfg.apiKey) throw new ProviderError('NO_KEY', 'Google Gemini requires an API key.');
-  return { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey };
+  return requestHeaders(cfg, { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey }, modelId);
 }
 
 /** Gemini's Schema proto only accepts a subset of JSON Schema. */
@@ -195,7 +196,7 @@ export class GeminiAdapter implements ProviderAdapter {
   }
 
   async chat(cfg: ProviderConfig, req: ProviderChatRequest): Promise<ChatResult> {
-    const h = headers(cfg);
+    const h = headers(cfg, req.model);
     const url = `${geminiBase(cfg.baseUrl)}/models/${encodeURIComponent(modelName(req.model))}:generateContent`;
     const res = await providerFetch(
       url,
@@ -223,7 +224,7 @@ export class GeminiAdapter implements ProviderAdapter {
   }
 
   async *streamChat(cfg: ProviderConfig, req: ProviderChatRequest): AsyncGenerator<StreamChunk, void, unknown> {
-    const h = { ...headers(cfg), Accept: 'text/event-stream' };
+    const h = { ...headers(cfg, req.model), Accept: 'text/event-stream' };
     const url = `${geminiBase(cfg.baseUrl)}/models/${encodeURIComponent(modelName(req.model))}:streamGenerateContent?alt=sse`;
     const res = await providerFetch(
       url,

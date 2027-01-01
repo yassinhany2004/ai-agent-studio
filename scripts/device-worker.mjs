@@ -126,16 +126,28 @@ function panic(reason) {
   // was holding: a stuck Ctrl after a stop is the difference between a machine
   // the user can use and one that behaves like it is broken.
   try {
-    if (process.platform === 'win32') {
-      spawn('powershell', ['-NoProfile', '-Command', 'Add-Type -MemberDefinition "[DllImport(\"user32.dll\")]public static extern void mouse_event(int f,int x,int y,int d,int e); [DllImport(\"user32.dll\")]public static extern void keybd_event(byte k,byte s,uint f,int e);" -Name M -Namespace W; [W.M]::mouse_event(4,0,0,0,0); [W.M]::mouse_event(16,0,0,0,0); foreach ($k in 0x10,0x11,0x12,0x5B,0x5C,0x0D,0x09) { [W.M]::keybd_event($k,0,2,0) }'], { stdio: 'ignore' });
+    // A phone has no desktop to release, and a missing xdotool used to throw an
+    // unhandled 'error' event that killed the whole worker mid-run. Every child
+    // here carries an error handler and a phone spawns nothing at all.
+    if (ON_PHONE) {
+      /* nothing is held on a phone */
+    } else if (process.platform === 'win32') {
+      const child = spawn('powershell', ['-NoProfile', '-Command', 'Add-Type -MemberDefinition "[DllImport(\"user32.dll\")]public static extern void mouse_event(int f,int x,int y,int d,int e); [DllImport(\"user32.dll\")]public static extern void keybd_event(byte k,byte s,uint f,int e);" -Name M -Namespace W; [W.M]::mouse_event(4,0,0,0,0); [W.M]::mouse_event(16,0,0,0,0); foreach ($k in 0x10,0x11,0x12,0x5B,0x5C,0x0D,0x09) { [W.M]::keybd_event($k,0,2,0) }'], { stdio: 'ignore' });
+      child.on('error', () => undefined);
     } else {
-      spawn('xdotool', ['mouseup', '1'], { stdio: 'ignore' });
-      spawn('xdotool', ['mouseup', '3'], { stdio: 'ignore' });
+      for (const button of ['1', '3']) {
+        const child = spawn('xdotool', ['mouseup', button], { stdio: 'ignore' });
+        child.on('error', () => undefined);
+      }
     }
   } catch {
     /* nothing was held */
   }
-  console.log(`\n[STOP] Local input disabled (${INPUT_OFF_REASON}). The agent can still read the screen and run terminal commands.`);
+  console.log(
+    `\n[STOP] Local input disabled (${INPUT_OFF_REASON}). The agent can still read the screen and run terminal commands.`
+    + '\n       Input comes back on its own the next time the studio starts a run with control switched on;'
+    + ' or restart this worker.',
+  );
 }
 
 function run(cmd, args, timeoutMs = 15_000) {
@@ -739,6 +751,13 @@ function handleJob(job) {
   }
   // A phone worker has no desktop: a screen job there means the phone screen,
   // so a chat that reaches for the computer tool still gets a real picture.
+  if (ON_PHONE && (kind === 'mouse' || kind === 'keys' || kind === 'windows')) {
+    return {
+      ok: false,
+      output: 'This device is an Android phone, not a computer: there is no mouse, keyboard or window list to drive. Use phone_tap, phone_swipe, phone_type, phone_keys or phone_open_app.',
+      exitCode: 1,
+    };
+  }
   if (kind === 'screen_shot') return ON_PHONE ? phoneJob('phone_shot', {}) : captureScreen();
   if (kind === 'mouse') return mouseAction(payload || {});
   if (kind === 'keys') return keyAction(payload || {});
@@ -1052,6 +1071,15 @@ async function connect(token) {
         panic('stopped from the studio');
         continue;
       }
+      if (event === 'resume') {
+        // The studio believes input is allowed for this device (a new run after a
+        // stop, or the switch turned back on). A stop must not outlive the run it
+        // stopped, so re-arm here instead of making him restart the worker.
+        if (PANIC) console.log('\n[GO] Input re-enabled by the studio.');
+        PANIC = false;
+        INPUT_OFF_REASON = '';
+        continue;
+      }
       if (event === 'revoked') {
         const err = new Error('revoked');
         err.revoked = true;
@@ -1175,6 +1203,16 @@ async function main() {
     }
   }
 }
+
+// A single bad job must never take the worker down: a crash means the studio
+// sees a disconnected device and the user sees "nothing is connected" for a
+// fault that had nothing to do with the device.
+process.on('uncaughtException', (err) => {
+  console.error(`[worker] recovered from an unhandled error: ${err?.message || err}`);
+});
+process.on('unhandledRejection', (err) => {
+  console.error(`[worker] recovered from an unhandled rejection: ${String((err && err.message) || err)}`);
+});
 
 process.on('exit', () => {
   try { PRESENCE?.kill(); } catch { /* already gone */ }

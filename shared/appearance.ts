@@ -28,6 +28,7 @@ export interface Appearance {
 }
 
 export const ACCENT_CHOICES: Array<{ id: string; hex: string; en: string; ar: string }> = [
+  { id: 'ember', hex: '#dc6c30', en: 'Ember', ar: 'جمرة' },
   { id: 'sage', hex: '#82d8bc', en: 'Sage', ar: 'مريمية' },
   { id: 'olive', hex: '#8fbf8a', en: 'Olive', ar: 'زيتوني' },
   { id: 'gold', hex: '#d9b26e', en: 'Gold seed', ar: 'بذرة ذهبية' },
@@ -45,8 +46,8 @@ export const BACKDROP_CHOICES: Array<{ id: BackdropId; en: string; ar: string }>
 ];
 
 export const DEFAULT_APPEARANCE: Appearance = {
-  accent: '#82d8bc',
-  theme: 'onyx',
+  accent: '#dc6c30',
+  theme: 'light',
   backdrop: 'off',
   scene3d: false,
   density: 'comfortable',

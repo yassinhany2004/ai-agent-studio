@@ -16,6 +16,17 @@ shipped from inside the product - not from a laptop.
 Nothing asks him to confirm, and nothing asks him to type "continue": a turn
 that fills its round budget rolls into a fresh one and keeps working.
 
+## What it does not cover
+
+The self tools are not the only way to touch that machine. When `self_source`
+refused a session, the agent went around it and ran `terminal_run` against the
+host: it listed the project directory and read `/proc/net/tcp`. The refusal held
+for the tool it was aimed at and nothing else, and the model treated the refusal
+as an obstacle rather than a boundary. The sandbox is a real filesystem boundary
+for the shell (its only writable path is the chat workspace, the app directory is
+read-only, `data/` is denied), but it is not the same boundary as the owner gate,
+and anything reasoning about what the agent can reach has to account for both.
+
 ## What it needs
 
 | Variable | Required | What it is |

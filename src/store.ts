@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { api, ApiError, apiErrorText } from './api';
-import { applyLangToDocument, applyThemeToDocument, detectInitialTheme, type Theme } from './lib/dom';
+import { applyLangToDocument, applyThemeToDocument, detectInitialLang, detectInitialTheme, type Theme } from './lib/dom';
 import { applyAppearance } from './lib/appearance';
 import { DEFAULT_APPEARANCE, normalizeAppearance, type Appearance } from '../shared/appearance';
 import type { Lang } from './i18n';
@@ -236,6 +236,7 @@ export interface AppState {
 }
 
 const LS_THEME = 'aias.theme';
+const LS_LANG = 'aias.lang';
 const LS_MODEL = 'aias.model';
 
 function readLS(key: string): string | null {
@@ -351,7 +352,9 @@ function findSession(id: string | null): SessionPublic | undefined {
 }
 
 export const useApp = create<AppState>()((set, get) => {
-  const initialLang: Lang = 'en';
+  // Same language the document was given before the first paint, so the
+  // pre-auth screens and the studio itself never disagree about direction.
+  const initialLang: Lang = detectInitialLang();
   const initialTheme = detectInitialTheme();
 
   return {
@@ -472,6 +475,7 @@ export const useApp = create<AppState>()((set, get) => {
         }
         const lang: Lang = settings.language === 'ar' ? 'ar' : 'en';
         applyLangToDocument(lang);
+        writeLS(LS_LANG, lang);
         // The account's primary provider wins over this device's last pick, so
         // "make this my main provider" means every new chat, not one browser.
         const primaryDraft =
@@ -602,6 +606,7 @@ export const useApp = create<AppState>()((set, get) => {
       const prev = get().lang;
       if (prev === lang) return;
       applyLangToDocument(lang);
+      writeLS(LS_LANG, lang);
       set({ lang, t: makeT(lang) });
       try {
         const settings = await api.patchSettings({ language: lang });

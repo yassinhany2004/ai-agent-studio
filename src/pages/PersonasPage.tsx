@@ -334,10 +334,23 @@ function PersonaEditor({ draft, onClose }: { draft: Draft; onClose: () => void }
               </div>
             ))}
             <div className="perm-row">
+              <span className="perm-label">{t('personas.perm.fullAuto')}</span>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={form.toolPermissions.autoApprove !== false}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, toolPermissions: { ...f.toolPermissions, autoApprove: e.target.checked } }))
+                  }
+                />
+                <span>{form.toolPermissions.autoApprove !== false ? t('personas.perm.fullAutoOn') : t('personas.perm.fullAutoOff')}</span>
+              </label>
+            </div>
+            <div className="perm-row">
               <span className="perm-label">
                 destructive <em>(delete, overwrite, side effects)</em>
               </span>
-              <span className="pill-soft">{t('personas.perm.ask')} — always</span>
+              <span className="pill-soft">{t('personas.perm.ask')} — {form.toolPermissions.autoApprove !== false ? t('personas.perm.fullAutoOn') : t('personas.perm.ask')}</span>
             </div>
           </div>
         </div>

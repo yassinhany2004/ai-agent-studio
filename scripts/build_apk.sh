@@ -18,13 +18,25 @@
 #   AIAS_KEYSTORE / AIAS_KEYSTORE_PASS / AIAS_KEY_ALIAS
 #                       signing identity (default: generated once in
 #                       android/build/signing/aias-dev.p12, ignored by git)
+#   AIAS_APP_ID         application id written into the manifest (default
+#                       com.aiagentstudio.app). A test build sets a different one
+#                       so it installs next to the release app instead of trying
+#                       to overwrite an app signed with another key.
+#   AIAS_APP_LABEL      launcher label for that test build
+#   AIAS_VERSION_CODE / AIAS_VERSION_NAME
+#                       version stamped into the APK
+#   AIAS_APK_SUFFIX     suffix on the output file name (e.g. "test")
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="1.2.0"
+VERSION="${AIAS_VERSION_NAME:-1.3.0}"
+VERSION_CODE="${AIAS_VERSION_CODE:-5}"
 PKG="com.aiagentstudio.app"
+APP_ID="${AIAS_APP_ID:-$PKG}"
+APP_LABEL="${AIAS_APP_LABEL:-}"
+APK_SUFFIX="${AIAS_APK_SUFFIX:-}"
 DEPS_DIR="${AIAS_APK_DEPS:-/tmp/android-deps}"
 FRAMEWORK_RES="${AIAS_FRAMEWORK_RES:-/usr/share/android-framework-res/framework-res.apk}"
 KEYSTORE="${AIAS_KEYSTORE:-$ROOT/android/build/signing/aias-dev.p12}"
@@ -111,6 +123,21 @@ trap 'rm -rf "$STAGE"' EXIT
 cp -R "$ROOT/android/assets/." "$STAGE/assets/"
 cp -R "$ROOT/android/res/." "$STAGE/res/"
 
+# A test build carries its own name and application id so it can sit next to the
+# released app on the same phone. Component names in the manifest are fully
+# qualified, so only the package attribute and the label move.
+MANIFEST="$STAGE/AndroidManifest.xml"
+cp "$ROOT/android/AndroidManifest.xml" "$MANIFEST"
+python3 "$ROOT/android/tools/relabel.py" version "$MANIFEST" "$VERSION_CODE" "$VERSION"
+if [ "$APP_ID" != "$PKG" ]; then
+  python3 "$ROOT/android/tools/relabel.py" manifest "$MANIFEST" "$PKG" "$APP_ID"
+  echo "application id: $APP_ID (release id stays $PKG)"
+fi
+if [ -n "$APP_LABEL" ]; then
+  python3 "$ROOT/android/tools/relabel.py" label "$STAGE/res/values/strings.xml" "$APP_LABEL"
+  echo "application label: $APP_LABEL"
+fi
+
 python3 - "$ROOT/public/icons/icon-512.png" "$STAGE/res" <<'PY'
 import sys, os
 from PIL import Image
@@ -139,12 +166,12 @@ echo "Compiling resources and linking APK shell..."
 aapt2 compile --dir "$STAGE/res" -o "$STAGE/res.zip"
 aapt2 link -o "$STAGE/base.apk" \
   -I "$FRAMEWORK_RES" \
-  --manifest "$ROOT/android/AndroidManifest.xml" \
+  --manifest "$MANIFEST" \
   -A "$STAGE/assets" \
   "$STAGE/res.zip" \
   --min-sdk-version 24 \
   --target-sdk-version 31 \
-  --version-code 4 \
+  --version-code "$VERSION_CODE" \
   --version-name "$VERSION"
 
 # ---------------------------------------------------------------------------
@@ -226,7 +253,7 @@ echo "Compiling apksig helper..."
 java -jar "$ECJ_JAR" -source 8 -target 8 -nowarn -cp "$APKSIG_JAR" \
   -d "$STAGE/signer" "$ROOT/android/tools/ApkSign.java"
 
-OUT="$ROOT/android/build/output/ai-agent-studio-$VERSION.apk"
+OUT="$ROOT/android/build/output/ai-agent-studio${APK_SUFFIX:+-$APK_SUFFIX}-$VERSION.apk"
 java -cp "$STAGE/signer:$APKSIG_JAR" ApkSign sign \
   "$STAGE/unsigned.apk" "$OUT" "$KEYSTORE" "$KEYSTORE_PASS" "$KEY_ALIAS" "$SIGNER_NAME"
 

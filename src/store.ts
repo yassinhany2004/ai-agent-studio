@@ -210,6 +210,7 @@ export interface AppState {
   deleteProject: (id: string) => Promise<void>;
   refreshMessages: () => Promise<void>;
   handleEvent: (ev: LiveEvent) => void;
+  resyncSession: () => Promise<void>;
   startReplay: () => void;
   exitReplay: () => void;
   replaySetIndex: (index: number) => void;
@@ -300,6 +301,18 @@ let seenEventSeqs = new Set<number>();
 let sessionSwitchToken = 0;
 let toastSeq = 0;
 let msgTempSeq = -1;
+/** Highest sequence number this tab has actually applied, used to resume after a gap. */
+let lastSeenSeq = 0;
+/** When the last event arrived, so a silent stream can be told apart from a stalled run. */
+let lastEventAt = 0;
+let resyncing = false;
+
+function maxSeenSeq(): number {
+  if (lastSeenSeq > 0) return lastSeenSeq;
+  let max = 0;
+  for (const seq of seenEventSeqs) if (seq > max) max = seq;
+  return max;
+}
 
 function closeSSE(): void {
   if (es) {
@@ -313,11 +326,19 @@ function connectSSE(sessionId: string, afterSeq: number): void {
   closeSSE();
   if (typeof EventSource === 'undefined') return;
   esSessionId = sessionId;
+  lastSeenSeq = afterSeq;
   const url = `/api/sessions/${encodeURIComponent(sessionId)}/live?after=${afterSeq}`;
   const source = new EventSource(url);
   es = source;
+  let opened = false;
   source.onopen = () => {
-    if (esSessionId === sessionId) useApp.setState({ liveConnected: true });
+    if (esSessionId !== sessionId) return;
+    useApp.setState({ liveConnected: true });
+    // A second open means the browser reconnected on its own after a drop, a
+    // suspended tab or a server restart. Events that landed in the gap are only
+    // in the database, so catch up instead of trusting the socket alone.
+    if (opened) void useApp.getState().resyncSession();
+    opened = true;
   };
   source.onerror = () => {
     if (esSessionId === sessionId) useApp.setState({ liveConnected: false });
@@ -325,11 +346,42 @@ function connectSSE(sessionId: string, afterSeq: number): void {
   source.onmessage = (e) => {
     try {
       const ev = JSON.parse(e.data) as LiveEvent;
+      if (ev.seq > lastSeenSeq) lastSeenSeq = ev.seq;
+      lastEventAt = Date.now();
       useApp.getState().handleEvent(ev);
     } catch {
       /* ignore malformed frame */
     }
   };
+}
+
+/**
+ * Catches this tab up with the server after it was away: a closed tab, a frozen
+ * mobile background, a dropped network or a restarted process. The run itself
+ * never depended on the socket - it runs on the server - so the only thing that
+ * can be wrong is this tab's picture of it. Two things are repaired here: the
+ * events that were missed, and a local "running" state whose run is already over
+ * (which would otherwise leave the composer stuck on Stop forever).
+ */
+function scheduleLiveRecovery(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const resync = () => void useApp.getState().resyncSession();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resync();
+  });
+  window.addEventListener('online', resync);
+  window.addEventListener('pageshow', (e) => {
+    if ((e as PageTransitionEvent).persisted) resync();
+  });
+  // A stream that has gone quiet while the tab believes a run is active is
+  // either a long tool call or a dead socket. Asking the server settles which.
+  const watchdog = window.setInterval(() => {
+    const state = useApp.getState();
+    if (!state.activeSessionId || !state.live.active) return;
+    if (Date.now() - lastEventAt < 120_000) return;
+    resync();
+  }, 30_000);
+  window.addEventListener('beforeunload', () => window.clearInterval(watchdog));
 }
 
 // A session the user deleted must never come back into the list. A load that was
@@ -841,6 +893,8 @@ export const useApp = create<AppState>()((set, get) => {
       });
       sessionSwitchToken = token;
       seenEventSeqs = new Set<number>();
+      lastSeenSeq = 0;
+      lastEventAt = Date.now();
       closeSSE();
       try {
         const [session, stored, evRes] = await Promise.all([api.getSession(id), api.getMessages(id), api.getEvents(id, 0, 4000)]);
@@ -1014,6 +1068,7 @@ export const useApp = create<AppState>()((set, get) => {
       sessionSwitchToken++;
       closeSSE();
       seenEventSeqs = new Set<number>();
+      lastSeenSeq = 0;
       set({
         activeSessionId: null,
         messages: [],
@@ -1103,6 +1158,7 @@ export const useApp = create<AppState>()((set, get) => {
     handleEvent: (ev) => {
       // Streaming text is coalesced below; these hold it between frames.
       // (Declared per store instance so two tabs never share a buffer.)
+      lastEventAt = Date.now();
 
       const state = get();
       if (ev.sessionId !== state.activeSessionId) return;
@@ -1382,6 +1438,49 @@ export const useApp = create<AppState>()((set, get) => {
       }
     },
 
+    resyncSession: async () => {
+      const id = get().activeSessionId;
+      if (!id || resyncing) return;
+      resyncing = true;
+      try {
+        const after = maxSeenSeq();
+        const [evRes, session] = await Promise.all([api.getEvents(id, after, 4000), api.getSession(id)]);
+        if (get().activeSessionId !== id) return;
+        for (const ev of evRes.events || []) get().handleEvent(ev);
+        const stillRunning = !!session.active || !!evRes.active;
+        const lookedRunning = get().live.active || !!get().streamingRunId;
+        if (stillRunning) {
+          // The run is real and still going; only this tab's socket was wrong.
+          set((s) => ({ live: { ...s.live, active: true } }));
+        } else if (lookedRunning) {
+          // The run ended while this tab was away. Settle it here so the composer
+          // never sits on a Stop button for a run that no longer exists.
+          const finished = [...(get().live.events || [])].reverse().find((ev) => ev.type === 'run_finished');
+          const status = String(finished?.data?.status || 'interrupted');
+          set((s) => ({
+            streamingText: '',
+            streamingRunId: null,
+            stopping: false,
+            live: {
+              ...s.live,
+              active: false,
+              pendingApprovals: [],
+              lastRunStatus: s.live.lastRunStatus || status,
+              status: { state: status === 'done' ? 'done' : status === 'error' ? 'error' : 'stopped' },
+            },
+          }));
+          // And show what it produced.
+          void get().refreshMessages();
+          void get().refreshSessions();
+        }
+        if (!get().liveConnected) connectSSE(id, maxSeenSeq());
+      } catch {
+        /* offline: the next reconnect or visibility change tries again */
+      } finally {
+        resyncing = false;
+      }
+    },
+
     startReplay: () => {
       const events = get().live.events;
       if (!events.length) return;
@@ -1590,4 +1689,4 @@ export function useModelLabel(): (providerId: string | null | undefined, modelId
   };
 }
 
-export { DEFAULT_PROJECT_ID, findSession };
+export { DEFAULT_PROJECT_ID, findSession, scheduleLiveRecovery };

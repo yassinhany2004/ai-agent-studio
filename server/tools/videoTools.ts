@@ -26,6 +26,8 @@ export function createVideoTools(video: VideoService): AgentTool[] {
     description:
       'Render an MP4 film from a scene spec. This server renders up to about 1.1 megapixels per frame: use preset "reel" (720x1280) or "landscape" (1280x720), and a film of 30 seconds or less. Use it when the user asks for a video, a promo, a reel, a story, an explainer or an animated title. ' +
       'A short reel story is a handful of beats (4 to 7), one line each, with preset "reel". ' +
+      'Write each beat at 12 words or fewer and give it 2-3 seconds: a beat that needs four seconds is two beats. ' +
+      'Use the structure the renderer gives you - kicker for the label, big for a number or one word that lands, accent on exactly one element per shot - so the film is composed rather than five text cards. ' +
       'Only text is required per scene; everything else has a sensible default, so a minimal call is scenes: [{text: "..."}]. ' +
       'Craft rules the renderer enforces: one statement per shot (headline under 64 characters - put the rest in sub or a new scene), ' +
       'an explicit seconds per scene (0.8 to 12), and at most 24 scenes / 90 seconds per film. ' +

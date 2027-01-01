@@ -683,6 +683,39 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.json({ ok: true, viewers: accepted.viewers, accepted: accepted.accepted });
   }));
 
+  // A paired phone trades its device token for an ordinary account session.
+  //
+  // This is the app's login. The person proved who they are when they typed the
+  // six digits from the site into the phone, and making them type a password
+  // afterwards would be a second lock on a door already opened. The session is
+  // marked as coming from that device, so un-pairing the phone in Settings ->
+  // Devices takes the session with it (see the DELETE route below).
+  const deviceSessionAttempts = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/device/session', ah(async (req, res) => {
+    const device = await requireDevice(req);
+    // Same shape of limit as pairing: a device token is long-lived, so a leak
+    // must not be able to mint sessions without bound.
+    const now = Date.now();
+    const bucket = deviceSessionAttempts.get(device.id);
+    if (bucket && bucket.resetAt > now && bucket.count >= 10) {
+      res.setHeader('Retry-After', String(Math.ceil((bucket.resetAt - now) / 1000)));
+      throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many sign-ins from this device. Try again shortly.', 'محاولات دخول كثيرة من الجهاز ده. جرّب بعد شوية.');
+    }
+    deviceSessionAttempts.set(device.id, {
+      count: bucket && bucket.resetAt > now ? bucket.count + 1 : 1,
+      resetAt: bucket && bucket.resetAt > now ? bucket.resetAt : now + 10 * 60 * 1000,
+    });
+    const user = device.ownerId ? await db.getUserById(device.ownerId) : null;
+    if (!user) throw new HttpError(401, 'UNAUTHORIZED_DEVICE', 'This device is not paired to an account.', 'الجهاز ده مش مربوط بحساب.');
+    const signed = await auth.signInDevice(user.id, res, { source: 'device', deviceId: device.id });
+    if (!signed.ok) throw new HttpError(401, 'SIGNIN_FAILED', 'Could not start a session for this device.', 'مقدرتش أبدأ جلسة للجهاز ده.');
+    res.json({
+      ok: true,
+      user: { id: user.id, name: user.name, email: user.email },
+      session: { source: 'device', deviceId: device.id },
+    });
+  }));
+
   // A phone the worker paired over adb becomes its own device row, owned by the
   // same account, so the chat can target it separately from the computer.
   app.post('/api/device/phones', ah(async (req, res) => {
@@ -827,6 +860,36 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.sendFile(file);
   });
 
+  // Android App Links: this file is what lets a link on the site open the app
+  // instead of the browser. It has to name the certificate the app is signed
+  // with, which only the release key can provide - so it is served only when
+  // that fingerprint is configured, and 404s otherwise rather than publishing a
+  // file that silently does nothing.
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const fingerprint = String(process.env.AIAS_APP_CERT_SHA256 || '').trim().toUpperCase();
+    if (!fingerprint) {
+      res.status(404).json({
+        error: {
+          code: 'NOT_CONFIGURED',
+          message: 'Set AIAS_APP_CERT_SHA256 to the app signing certificate SHA-256 to enable app links.',
+          messageAr: 'عشان اللينك يفتح التطبيق، لازم بصمة شهادة توقيع التطبيق تتظبط على السيرفر.',
+        },
+      });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: String(process.env.AIAS_APP_ID || 'com.aiagentstudio.app'),
+          sha256_cert_fingerprints: [fingerprint],
+        },
+      },
+    ]);
+  });
+
   // Support page: public read so the page works for anyone with the link.
   // Only methods the owner actually filled in are exposed, and the wall below
   // is names only - no totals, no counts.
@@ -961,6 +1024,8 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   app.delete('/api/devices/:id', ah(async (req, res) => {
     const revoked = await devices.revoke(req.auth!.user!.id, req.params.id);
     if (!revoked) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    // A phone that signed in with this device token loses that session too.
+    await db.deleteAuthSessionsForDevice(req.params.id);
     res.json({ ok: true });
   }));
 

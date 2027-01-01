@@ -222,6 +222,10 @@
     'error',
     function (e) {
       var t = e && e.target;
+      if (t && t.tagName === 'LINK' && /stylesheet/i.test(t.rel || '')) {
+        reloadForAssets();
+        return;
+      }
       if (t && t.tagName === 'SCRIPT') {
         if (t.src) failedSrc = t.src;
         recover('script failed to load');
@@ -242,13 +246,98 @@
     recover('app did not mount');
   }
 
+  /* A deploy replaces every hashed asset, and a tab that was open across one
+   * keeps the document it was built with. The new build has already pruned the
+   * old files, so the document's stylesheet answers 404: the page paints
+   * unstyled while the bundle still mounts, which means the mount watch above
+   * never fires - nothing failed to boot, the CSS just is not there. One reload
+   * fixes it, and it is recorded so a genuinely missing asset cannot loop.
+   */
+  var ASSET_KEY = 'aias-asset-reload';
+  var ASSET_WINDOW_MS = 60 * 1000;
+  var assetBusy = false;
+
+  function isEntry(name) {
+    return name.indexOf('main-') === 0;
+  }
+  function documentAssets() {
+    var out = [];
+    var nodes = document.querySelectorAll('script[src], link[rel~="stylesheet"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var url = nodes[i].src || nodes[i].href || '';
+      var m = /assets\/([A-Za-z0-9._-]+\.(?:js|css))/.exec(url);
+      if (m && isEntry(m[1])) out.push(m[1]);
+    }
+    return out;
+  }
+  function htmlAssets(html) {
+    var out = [];
+    var re = /assets\/([A-Za-z0-9._-]+\.(?:js|css))/g;
+    var m;
+    while ((m = re.exec(html))) if (isEntry(m[1])) out.push(m[1]);
+    return out;
+  }
+  function assetReloadSpent() {
+    var s = store();
+    if (!s) return false;
+    try {
+      var at = Number(s.getItem(ASSET_KEY) || 0);
+      return !!at && Date.now() - at < ASSET_WINDOW_MS;
+    } catch (e) { return false; }
+  }
+  function reloadForAssets() {
+    if (assetBusy || assetReloadSpent()) return;
+    assetBusy = true;
+    var s = store();
+    if (s) {
+      try { s.setItem(ASSET_KEY, String(Date.now())); } catch (e) { /* private mode */ }
+    }
+    // A plain reload can come back from the same stale cache entry, so drop the
+    // worker and its caches first: that is where the old document lives.
+    hardReset(false);
+  }
+  function checkAssets() {
+    if (document.hidden) return;
+    // A stylesheet that never loaded leaves .sheet empty, and that is the 404
+    // the new build caused.
+    var links = document.querySelectorAll('link[rel~="stylesheet"]');
+    for (var i = 0; i < links.length; i++) {
+      if (links[i].sheet === null) { reloadForAssets(); return; }
+    }
+    // Nothing failed to load but the page may still be a build behind (a cached
+    // document with a cached stylesheet). Compare the entry files with the ones
+    // the server serves now.
+    var probe = location.pathname + (location.search ? '&' : '?') + '__asset_check=' + Date.now();
+    var p;
+    try {
+      p = window.fetch(probe, { cache: 'no-store', credentials: 'same-origin' });
+    } catch (e) { return; }
+    if (!p || !p.then) return;
+    p.then(function (r) { return r && r.ok ? r.text() : ''; })
+      .then(function (html) {
+        if (!html) return;
+        var here = documentAssets();
+        var fresh = htmlAssets(html);
+        for (var j = 0; j < fresh.length; j++) {
+          if (here.indexOf(fresh[j]) === -1) { reloadForAssets(); return; }
+        }
+      })
+      .catch(function () { /* offline or blocked: leave the page alone */ });
+  }
+
   function start() {
     watch = setInterval(function () {
       if (mounted()) { clearStage(); stop(); }
     }, 400);
     // Give a cold start room to finish before saying anything.
     timer = setTimeout(check, 20000);
-    window.addEventListener('load', function () { setTimeout(check, 6000); });
+    window.addEventListener('load', function () {
+      setTimeout(check, 6000);
+      setTimeout(checkAssets, 300);
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) setTimeout(checkAssets, 200);
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

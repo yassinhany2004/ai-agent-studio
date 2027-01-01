@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cx } from '../lib/format';
+import { useT } from '../store';
 
 export interface ModalProps {
   title?: React.ReactNode;
@@ -15,6 +16,7 @@ export interface ModalProps {
 }
 
 export function Modal({ title, subtitle, onClose, children, footer, size = 'md', busy, className }: ModalProps) {
+  const t = useT();
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -57,7 +59,7 @@ export function Modal({ title, subtitle, onClose, children, footer, size = 'md',
               {title && <h2 className="modal-title">{title}</h2>}
               {subtitle && <div className="modal-subtitle">{subtitle}</div>}
             </div>
-            <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="close">
+            <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label={t('common.close')}>
               <X size={18} />
             </button>
           </div>

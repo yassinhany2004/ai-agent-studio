@@ -62,7 +62,10 @@ export function PhoneScreen() {
       const data = pendingRef.current;
       if (!data || !frameRef.current) return;
       pendingRef.current = '';
-      frameRef.current.src = `data:image/jpeg;base64,${data}`;
+      // The phone sends JPEG when it has a converter and PNG when it does not, so
+      // the prefix decides the type instead of assuming one. iVBOR is a PNG.
+      const mime = data.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
+      frameRef.current.src = `data:${mime};base64,${data}`;
     });
   }, []);
 

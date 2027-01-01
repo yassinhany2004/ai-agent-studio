@@ -178,19 +178,13 @@ export function LockScreen() {
           )}
         </div>
 
-        <div className="lock-foot">
-          <span>{about.copyright}</span>
-          {/* The copyright line already names him, so the footer used to read
-              "© 2027 Yassin Hany … • Yassin Hany". Only add the name when the
-              copyright does not already carry it. */}
-          {about.developer && !(about.copyright || '').includes(about.developer) && (
-            <>
-              <span className="lock-foot-sep">•</span>
-              <span className="lock-dev">{about.developer}</span>
-            </>
-          )}
-        </div>
       </div>
+
+      {/* The rights line belongs to the page, not to the sign-in card: inside the
+          card it read as part of the form. */}
+      <footer className="lock-page-foot">
+        {t('brand.footer', { year: String(about.year || new Date().getFullYear()), developer: about.developer })}
+      </footer>
     </div>
   );
 }

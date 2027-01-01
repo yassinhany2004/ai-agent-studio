@@ -2971,8 +2971,13 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       res.setHeader('X-Accel-Buffering', 'no');
       res.flushHeaders?.();
       res.write('retry: 3000\n\n');
-      const rawAfter = (typeof req.query.after === 'string' ? req.query.after : req.header('last-event-id')) || '0';
-      const after = Math.max(0, Number(rawAfter) || 0);
+      // A reconnect sends both: the URL still carries the `after` it was opened
+      // with, while the browser's own Last-Event-ID header names the newest event
+      // it actually saw. Resuming from the later of the two skips the replay of
+      // everything this tab already has, and never loses a gap.
+      const queryAfter = Number(typeof req.query.after === 'string' ? req.query.after : 0) || 0;
+      const headerAfter = Number(req.header('last-event-id')) || 0;
+      const after = Math.max(0, queryAfter, headerAfter);
       let closed = false;
       const send = (event: LiveEvent) => {
         if (closed || res.writableEnded) return;

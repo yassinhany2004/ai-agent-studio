@@ -39,6 +39,25 @@ account reaches them.
 Paths that are never touched: `.git`, `node_modules`, `dist`, `dist-server`,
 `data`, and anything that looks like a secret file (`.env*`, `*.pem`, `*.key`).
 
+## The guard: a deploy that does not serve is undone
+
+A build that fails is already caught by the host - the previous deploy keeps
+serving. What the build cannot catch is code that compiles and still breaks the
+page, so `self_deploy` watches the thing that matters after it pushes:
+
+- `/api/about` must answer 200 and identify the app, and `/` must answer 200 with
+  the app shell in it. A 200 from some other endpoint is not a pass.
+- Healthy: the commit is recorded as the last known-good one, in
+  `<dataDir>/self-last-good.json`, which survives a restart.
+- Not healthy within the window (300s by default, 600s maximum, because a free
+  instance can take a minute to wake): the agent reverts its own commit, pushes
+  the revert, says so in the chat in both languages, and keeps watching. It is
+  told to report that as a failure, never as a success.
+
+`self_rollback` is the manual door to the same place: restore the last known-good
+commit (or a sha the user names) as a new commit and push it. History is never
+rewritten, so the host can always build what it is given.
+
 ## When something goes wrong
 
 - **No credential**: `self_deploy` refuses with the exact variable name and the

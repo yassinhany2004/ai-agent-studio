@@ -74,6 +74,9 @@ async function fetchWithTimeout(url: string, timeoutMs: number, init: RequestIni
 }
 
 const MAX_FILE_BYTES = 600 * 1024;
+/** Ceiling for the source copy put into a workspace. */
+const MAX_SEED_BYTES = 40 * 1024 * 1024;
+const MAX_SEED_FILES = 6000;
 const MAX_READ_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 400;
 const MAX_SEARCH_HITS = 120;
@@ -721,6 +724,75 @@ export class SelfService {
     } catch (err) {
       return { called: false, detail: `Deploy hook failed: ${(err as Error)?.message || 'unknown error'}.` };
     }
+  }
+
+  /**
+   * Put a read-only copy of the product's own source into a chat workspace, so
+   * the agent starts with the code it is being asked to review instead of an
+   * empty folder and a tool it has to think to call. Skips node_modules, build
+   * output and the checkout's git metadata; the marker file records which
+   * commit the copy came from, so a later call knows whether to refresh it.
+   */
+  async seedWorkspace(workspaceDir: string): Promise<{ seeded: boolean; dir: string; files: number; bytes: number; head: string; note: string }> {
+    const target = path.join(workspaceDir, 'product-source');
+    const marker = path.join(target, '.nool-source.json');
+    const dir = path.resolve(workspaceDir);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const synced = await this.sync().catch(() => null);
+    const head = (await this.head().catch(() => '')) || '';
+    if (fs.existsSync(marker)) {
+      let recorded = '';
+      try {
+        recorded = String((JSON.parse(fs.readFileSync(marker, 'utf8')) as { head?: string })?.head || '');
+      } catch {
+        recorded = '';
+      }
+      if (!head || recorded === head) {
+        return { seeded: false, dir: target, files: 0, bytes: 0, head: recorded, note: 'The workspace already has a copy of the source at its recorded commit.' };
+      }
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+    let files = 0;
+    let bytes = 0;
+    const copy = (from: string, to: string) => {
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(from, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      fs.mkdirSync(to, { recursive: true });
+      for (const entry of entries) {
+        if (bytes > MAX_SEED_BYTES || files > MAX_SEED_FILES) return;
+        if (entry.isSymbolicLink()) continue;
+        if (entry.isDirectory() && BLOCKED_SEGMENTS.has(entry.name)) continue;
+        const src = path.join(from, entry.name);
+        const dst = path.join(to, entry.name);
+        if (entry.isDirectory()) {
+          copy(src, dst);
+          continue;
+        }
+        try {
+          const stat = fs.statSync(src);
+          if (stat.size > MAX_FILE_BYTES * 4) continue;
+          fs.copyFileSync(src, dst);
+          files += 1;
+          bytes += stat.size;
+        } catch {
+          /* one unreadable file must not stop the copy */
+        }
+      }
+    };
+    copy(this.checkoutDir, target);
+    fs.writeFileSync(marker, JSON.stringify({ head, at: Date.now(), source: this.repoUrl }), 'utf8');
+    return {
+      seeded: true,
+      dir: target,
+      files,
+      bytes,
+      head,
+      note: synced?.note ? `${synced.note} Copied ${files} files (${Math.round(bytes / 1024)} KB) into ${target}.` : `Copied ${files} files into ${target}.`,
+    };
   }
 
   /** A link to the commit, when the host is one that has such a page. */

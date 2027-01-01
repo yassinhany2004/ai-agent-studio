@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
-    "restore": "tsx scripts/restore-backup.ts"
+    "restore": "tsx scripts/restore-backup.ts",
+    "build:skills": "tsx scripts/build-skills-catalogue.ts"
   },
   "dependencies": {
     "@fontsource-variable/cairo": "^6.0.0",
@@ -25,11 +26,13 @@
     "@mlc-ai/web-llm": "^0.2.79",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@openai/codex": "^0.180.0",
+    "@resvg/resvg-js": "^2.6.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "adm-zip": "^0.5.16",
     "diff": "^7.0.0",
     "express": "^4.21.2",
+    "ffmpeg-static": "^5.2.0",
     "highlight.js": "^11.11.1",
     "js-yaml": "^4.1.0",
     "lucide-react": "^0.468.0",

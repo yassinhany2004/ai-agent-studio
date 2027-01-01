@@ -20,6 +20,8 @@ import { createBrowserTools } from './browserTools';
 import { createScheduleTools } from './scheduleTools';
 import { createSubAgentTools } from './subagentTools';
 import { createSelfTools } from './selfTools';
+import { createVideoTools } from './videoTools';
+import type { VideoService } from '../video/service';
 import { SelfService } from '../self/service';
 import type { SubAgentBatchInput } from '../agents/subagents';
 import type { SubAgentBatchView } from '../../shared/types';
@@ -46,6 +48,8 @@ export function createToolRegistry(deps: {
    * fix the product.
    */
   self?: SelfService;
+  /** Film rendering. Omitted when the host cannot encode video. */
+  video?: VideoService;
   /**
    * Whether a session's account is the deployment owner, for the self tools.
    * Supplied by the app, which has the database; without it an identified
@@ -71,6 +75,7 @@ export function createToolRegistry(deps: {
     ...(deps.browser ? createBrowserTools(deps.browser) : []),
     ...(deps.schedules ? createScheduleTools(deps.schedules) : []),
     ...(deps.subAgents ? createSubAgentTools({ run: deps.subAgents }) : []),
+    ...(deps.video ? createVideoTools(deps.video) : []),
     // The product's own source, so the agent inside the product can fix it.
     // Built here when the caller did not supply one, from the same data
     // directory the rest of the server uses.

@@ -24,6 +24,8 @@ import { PairService } from './pair/service';
 import { mountPairRoutes } from './pair/routes';
 import { BackupService } from './backup/service';
 import { mountVoiceRoutes, transcribePcm, type VoiceOptions } from './voice';
+import { VideoService } from './video/service';
+import { mountVideoRoutes } from './routes/video';
 import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
@@ -286,6 +288,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   };
   // The product's own source and the agent's session for looking at it.
   const self = new SelfService({ dataDir: config.dataDir, appDir: process.cwd(), settings: db });
+  // Film rendering. The service reports what the host can do rather than
+  // throwing at boot, so an instance without ffmpeg still serves the app.
+  const video = new VideoService({ dataDir: config.dataDir, appDir: process.cwd() });
   const tools = createToolRegistry({
     skills,
     analyzer,
@@ -295,6 +300,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     devices,
     isOwner: isDeploymentOwnerSession,
     self,
+    video,
     mintSession: (userId: string) => mintAgentSession(db, userId),
     subAgents: (input) => {
       if (!subAgents) throw new Error('Sub-agents are not available on this instance.');
@@ -1120,6 +1126,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // clips) for the composer's voice bar. Mounted here, behind the /api auth
   // wall, because the client calls it with the account cookie.
   mountVoiceRoutes(app, { dataDir: config.dataDir });
+
+  // Films the agent renders: list, create, download, delete.
+  mountVideoRoutes(app, { video, ah });
 
   // One authenticated call for the whole shell. A phone's cold open used to fire
   // eight parallel requests before it could paint a chat; this is one round trip.

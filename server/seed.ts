@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
+import { SKILL_LIBRARY } from './skills/library-index';
 import type { StudioDB } from './db';
 import type { SkillEngine } from './skills/engine';
 
@@ -498,6 +499,35 @@ Use when the user asks for a code review, audit, or feedback on existing code or
 - Be specific and respectful; critique code, not the author.`,
   },
 ];
+
+/**
+ * The skills library, as seeded built-ins.
+ *
+ * The description is the one line that goes into the skills index, because that
+ * index is paid for on every turn; the "when" and "needs" go into the body the
+ * agent reads only when the skill is loaded.
+ */
+const LIBRARY_BUILTINS: BuiltinSkill[] = SKILL_LIBRARY.map((entry) => ({
+  slug: entry.slug,
+  name: entry.name,
+  description: entry.summary,
+  version: '1.0.0',
+  instructions: [
+    entry.instructions.trim(),
+    '',
+    '## When it is used',
+    entry.when,
+    '',
+    '## What it needs',
+    entry.needs,
+    ...(entry.source
+      ? ['', '## Source', `The technique comes from ${entry.source.repo} (${entry.source.license}): ${entry.source.url}`]
+      : []),
+    '',
+  ].join('\n'),
+}));
+
+BUILTIN_SKILLS.push(...LIBRARY_BUILTINS);
 
 function skillMarkdown(skill: BuiltinSkill): string {
   const fm = yaml

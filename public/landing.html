@@ -85,6 +85,21 @@
       .chips li{border-bottom:1px solid var(--line);padding:13px 0;color:#4A3F36;font-size:15.5px;line-height:1.5}
       .honest{border:1px solid rgba(220,108,48,.22);background:rgba(220,108,48,.07);border-radius:16px;padding:16px 18px;color:#6B4A2F;font-size:15.5px;margin:8px 0 0}
       .honest strong{color:#8F3F14;font-weight:600}
+      .skillgroups{display:grid;gap:26px;margin-top:20px}
+      .skillgroup h3{font-size:17px;margin:0 0 8px;font-weight:600;color:#8F3F14;display:flex;align-items:center;gap:8px}
+      .skillgroup .count{font-size:12px;background:rgba(220,108,48,.12);color:#8F3F14;border-radius:999px;padding:1px 8px;font-weight:600}
+      .skill{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:0;margin:0 0 8px}
+      .skill summary{cursor:pointer;padding:11px 14px;list-style:none;display:block}
+      .skill summary::-webkit-details-marker{display:none}
+      .skill summary:hover{background:rgba(220,108,48,.04)}
+      .skill .sname{font-weight:600;font-size:15.5px;margin-inline-end:8px}
+      .skill code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--soft);direction:ltr;display:inline-block}
+      .skill .ssum{display:block;color:var(--muted);font-size:14px;line-height:1.55;margin-top:3px}
+      .skill .sbody{padding:0 14px 12px;border-top:1px solid var(--line);margin-top:2px}
+      .skill .sbody p{margin:9px 0 0;font-size:14px;line-height:1.6;color:#4A3F36}
+      .skill .sbody b{color:var(--soft);font-weight:600;margin-inline-end:4px}
+      .skill .src{display:inline-block;margin-top:9px;font-size:12.5px;color:var(--accent-strong);text-decoration:none;direction:ltr}
+      @media (min-width:900px){.skillgroups{grid-template-columns:1fr 1fr}}
       .final{text-align:center;padding:44px 0 30px;border-top:1px solid var(--line);margin-top:30px}
       .final h2{margin-bottom:16px}
       footer{border-top:1px solid var(--line);padding:22px 0 34px;color:var(--soft);font-size:14px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}
@@ -180,6 +195,7 @@
             <li><span lang="ar">المهارات</span><span lang="en">Skills</span></li>
             <li><span lang="ar">المزوّدون: OpenAI، Claude، Gemini، وأي API متوافق</span><span lang="en">Providers: OpenAI, Claude, Gemini, any OpenAI-compatible API</span></li>
             <li><span lang="ar">الشخصيات والوكلاء الفرعيون</span><span lang="en">Personas and subagents</span></li>
+            <li><span lang="ar">إنشاء فيديو من المحادثة: مشاهد، صوت، وملف MP4 جاهز</span><span lang="en">Video from the chat: scenes, voice, and an MP4 you can download</span></li>
           </ul>
 
           <p class="honest">
@@ -187,6 +203,841 @@
             <span lang="en"><strong>Not there yet:</strong> email password reset (recovery is by code), and there are no paid plans or invoices — you pay your provider directly, and you need a key to start.</span>
           </p>
         </section>
+
+        <!-- skills:start -->
+        <section id="skills">
+          <h2>100 skills, exactly</h2>
+          <p class="lede" style="font-size:16.5px;max-width:62ch">
+            A skill is loaded only when it is needed, so it costs nothing until it is used. This is the whole library: the name, what it does, when it runs, and what it needs. Where a technique comes from an open-source project, the project and its licence are named.
+          </p>
+          <div class="skillgroups">
+          <div class="skillgroup">
+            <h3>Video and montage <span class="count">22</span></h3>
+            <details class="skill">
+              <summary><span class="sname">Code Video Timeline</span><code>/code-video-timeline</code><span class="ssum">Renders a scene spec into an MP4 where every frame is computed from the time value, then encodes it with the voice track.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any request for a video, promo, reel, explainer or animated title, and any change to one already rendered.</p>
+                <p><b>Needs</b> The video_create tool (ffmpeg-static and @resvg/resvg-js on the server). No provider key.</p>
+                <a class="src" href="https://github.com/heygen-com/hyperframes" rel="noopener">heygen-com/hyperframes · Apache-2.0</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Kinetic Typography</span><code>/kinetic-typography</code><span class="ssum">Moves type with weight: one statement per shot, eased entrances, staggered lines, and a type size chosen from the words.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the text is the picture: titles, promos, quotes, lower thirds, a name card.</p>
+                <p><b>Needs</b> The video tools only.</p>
+                <a class="src" href="https://github.com/motion-canvas/motion-canvas" rel="noopener">motion-canvas/motion-canvas · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Cut Rhythm</span><code>/cut-rhythm</code><span class="ssum">Derives each shot length from the spoken line, trims silence instead of padding it, and keeps the cut on the sentence boundary.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any film with a voiceover, or any film the user calls slow, dragging or slideshow-like.</p>
+                <p><b>Needs</b> The voice line and the scene durations in the same spec.</p>
+                <a class="src" href="https://github.com/WyattBlue/auto-editor" rel="noopener">WyattBlue/auto-editor · Unlicense</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Motion Timing System</span><code>/motion-timing-system</code><span class="ssum">A small set of named durations, three easings and one stagger, so separate animations read as one system.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When more than one thing moves: a multi-shot film, a product tour, a page with scroll motion, a UI with panels and toasts.</p>
+                <p><b>Needs</b> Nothing: it is a set of decisions written down before animating.</p>
+                <a class="src" href="https://github.com/remotion-dev/remotion" rel="noopener">remotion-dev/remotion · Remotion License</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Scene Assembly</span><code>/scene-assembly</code><span class="ssum">Assembles a multi-scene edit: a shot list, transitions that carry meaning, stills that move, and a bed ducked under the voice.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A film with more than four shots, a reel with music, or an edit built from separate pieces.</p>
+                <p><b>Needs</b> The video tools and a voice line. Music must be licensed, and its licence named.</p>
+                <a class="src" href="https://github.com/mifi/editly" rel="noopener">mifi/editly · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Arabic Motion Type</span><code>/arabic-motion-type</code><span class="ssum">Arabic type on screen: no tracking, line height that leaves room for descenders, RTL anchoring, and one digit system per film.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any Arabic text that moves or is set large: titles, captions, lower thirds, name cards.</p>
+                <p><b>Needs</b> The video tools only.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Video Storyboard</span><code>/video-storyboard</code><span class="ssum">Turns a brief into a shot list with a job per shot, a duration, and the line that is said, before anything is rendered.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> At the start of any film longer than three shots, or when the user gives a brief rather than a script.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Voiceover Sync</span><code>/voiceover-sync</code><span class="ssum">Writes the spoken line to fit the film, and lets the picture hold until the sentence ends instead of cutting the voice off.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Whenever a film has a voice, or the user asks for narration.</p>
+                <p><b>Needs</b> The speech engine built into the app (no key) and the video tools.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Captions and Subtitles</span><code>/captions-subtitles</code><span class="ssum">Burns readable captions into a film or exports an SRT, with line lengths and timings that survive a phone screen.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Reels, stories, anything watched muted, or any film that needs a subtitle file.</p>
+                <p><b>Needs</b> The video tools; a transcript for SRT (from the voice line or a speech-to-text pass).</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Music Bed and Ducking</span><code>/music-bed-ducking</code><span class="ssum">Puts a licensed or synthesised bed under the voice, ducked 12-18dB, at a level that survives a phone speaker.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any film with narration or a long silent stretch that needs energy.</p>
+                <p><b>Needs</b> The video tools; a licensed track or a synthesised bed, with its licence named.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Colour Discipline</span><code>/colour-discipline</code><span class="ssum">Gives a film one accent with one job, two greys and a consistent background set, instead of a different palette per shot.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any multi-shot film, and any product video that must look like one brand.</p>
+                <p><b>Needs</b> The video tools.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Vertical Reels</span><code>/vertical-reels</code><span class="ssum">Recomposes a film for 9:16 instead of letterboxing it: bigger type, a single column, safe zones for platform UI.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the user wants the same film for reels, stories, shorts or TikTok.</p>
+                <p><b>Needs</b> The video tools; the original script.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Explainer Animation</span><code>/explainer-animation</code><span class="ssum">Builds a precise explanatory animation: a diagram that reveals in the order the idea needs, with labels that appear when named.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the film has to explain a mechanism, a process, a comparison or a number.</p>
+                <p><b>Needs</b> The video tools; for mathematical scenes, the technique from Manim.</p>
+                <a class="src" href="https://github.com/3b1b/manim" rel="noopener">3b1b/manim · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Data Animation</span><code>/data-animation</code><span class="ssum">Animates a chart or a number so the change is legible: axes fixed, values counted, one series highlighted at a time.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the argument is data: a growth number, a comparison, a trend.</p>
+                <p><b>Needs</b> The video tools; the data and its source.</p>
+                <a class="src" href="https://github.com/vega/vega-lite" rel="noopener">vega/vega-lite · BSD-3-Clause</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Video QA by Frames</span><code>/video-qa-frames</code><span class="ssum">Checks a finished film by extracting frames at the beats and looking at them, instead of trusting the render log.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before delivering any film, and after any change to the renderer or the spec.</p>
+                <p><b>Needs</b> The video tools; ffmpeg to extract frames.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Silent Autocut</span><code>/silent-autocut</code><span class="ssum">Cuts the silence out of a recording, so a talking-head take loses its pauses instead of its energy.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the user gives a recording of speech and wants it tight, or a long take that needs trimming.</p>
+                <p><b>Needs</b> ffmpeg; the recording.</p>
+                <a class="src" href="https://github.com/WyattBlue/auto-editor" rel="noopener">WyattBlue/auto-editor · Unlicense</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Render Pipeline</span><code>/render-pipeline</code><span class="ssum">Turns a frame sequence into a delivery-ready MP4: correct pixel format, faststart, sensible bitrate, no colour shift.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Whenever frames are encoded by hand, or a render must be reproducible on a server.</p>
+                <p><b>Needs</b> ffmpeg (the bundled ffmpeg-static is enough).</p>
+                <a class="src" href="https://github.com/FFmpeg/FFmpeg" rel="noopener">FFmpeg/FFmpeg · LGPL-2.1</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">B-roll and Ken Burns</span><code>/broll-kenburns</code><span class="ssum">Moves a still photograph so it reads as footage, and places B-roll where the voice needs proof rather than decoration.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the film has photographs, screenshots or product stills instead of footage.</p>
+                <p><b>Needs</b> The video tools; the images.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Transitions With Meaning</span><code>/transition-meaning</code><span class="ssum">Chooses transitions by what changed: a cut for continuation, a dissolve for time or place, a colour change for a new section.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any edit with more than one scene.</p>
+                <p><b>Needs</b> The video tools.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Thumbnail and First Frame</span><code>/thumbnail-first-frame</code><span class="ssum">Designs the first frame so it works as a still: one subject, readable at 120px wide, with the title legible.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any film that will be posted somewhere with a preview, or when a cover image is asked for.</p>
+                <p><b>Needs</b> The video tools; a frame extractor.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Video File Hygiene</span><code>/video-file-hygiene</code><span class="ssum">Names, stores and delivers video files so they can be found: one naming scheme, one folder, a poster frame, and the source spec kept.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> After every render, and when the user asks where a film went.</p>
+                <p><b>Needs</b> The video tools; the workspace.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Podcast to Reel</span><code>/podcast-to-reel</code><span class="ssum">Cuts a short vertical clip out of a long recording: finds the moment, frames it, adds captions, exports 9:16.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the user has a recording and wants a clip for social.</p>
+                <p><b>Needs</b> The recording, ffmpeg, the video tools.</p>
+                <a class="src" href="https://github.com/jianchang512/pyvideotrans" rel="noopener">jianchang512/pyvideotrans · GPL-3.0</a>
+              </div>
+            </details>
+          </div>
+          <div class="skillgroup">
+            <h3>Code <span class="count">21</span></h3>
+            <details class="skill">
+              <summary><span class="sname">APK Reverse Engineering Triage</span><code>/apk-re-triage</code><span class="ssum">A structured static-analysis workflow for Android packages: metadata, endpoint and secret scanning, decompilation, and a report.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Analysing, decompiling or extracting endpoints and secrets from an APK, XAPK, APKS, JAR, AAR or IPA.</p>
+                <p><b>Needs</b> The package in the workspace, and the RE lab tools (jadx and apktool optional).</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Structured Code Review</span><code>/code-review</code><span class="ssum">Reviews for correctness, security, performance and maintainability, with prioritised findings and concrete fixes.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A review, audit or feedback on code or a diff is asked for.</p>
+                <p><b>Needs</b> The files in the workspace. Read-only: it does not edit unless asked.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Safe Refactor</span><code>/safe-refactor</code><span class="ssum">Changes structure without changing behaviour, in small verified steps, with the tests as the proof.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before touching code that works, or when a change is too big to review in one diff.</p>
+                <p><b>Needs</b> A test command that passes before the change.</p>
+                <a class="src" href="https://github.com/All-Hands-AI/OpenHands" rel="noopener">All-Hands-AI/OpenHands · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Test First</span><code>/test-first</code><span class="ssum">Writes the failing test before the change, then the smallest change that makes it pass.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Adding behaviour, fixing a bug, or when a fix has no test that would have caught it.</p>
+                <p><b>Needs</b> The test runner of the project.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Debug and Bisect</span><code>/debug-bisect</code><span class="ssum">Finds the cause by narrowing the search: reproduce, instrument, bisect, then fix the cause rather than the symptom.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A bug that is not obvious from reading the code, or a regression that appeared between two known states.</p>
+                <p><b>Needs</b> A way to reproduce, and version history.</p>
+                <a class="src" href="https://github.com/anthropics/claude-code" rel="noopener">anthropics/claude-code · see repository</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Performance Profile</span><code>/performance-profile</code><span class="ssum">Measures before changing: finds the hot path with a profiler, fixes the biggest one, and measures again.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A page or endpoint that is slow, or a claim that something is fast.</p>
+                <p><b>Needs</b> A profiler or timing harness, and a realistic workload.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Security Review</span><code>/security-review</code><span class="ssum">Checks the code against the classes of bug that actually get exploited: injection, authz gaps, secrets, unsafe input.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before shipping anything that takes user input, or when the user asks for an audit.</p>
+                <p><b>Needs</b> Read access to the code.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">API Design</span><code>/api-design</code><span class="ssum">Designs endpoints that are hard to misuse: resource shapes, status codes, pagination, idempotency, errors that say what to do.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Adding an endpoint, or when clients keep misusing an existing one.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">TypeScript Strictness</span><code>/typescript-strictness</code><span class="ssum">Turns runtime assumptions into types: no any at the boundary, unknown plus a parse, exhaustive switches.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Working in a TypeScript codebase, or when types keep lying at runtime.</p>
+                <p><b>Needs</b> TypeScript, and the strict compiler flags.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">React UI Implementation</span><code>/react-ui-implementation</code><span class="ssum">Implements a design in React without the usual breakage: state in the right place, no effect for derived values, keys that are stable.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Building or changing a React interface.</p>
+                <p><b>Needs</b> React, and the conventions the project already uses.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Node Service Hardening</span><code>/node-service-hardening</code><span class="ssum">Makes a Node service survive production: timeouts, error boundaries, graceful shutdown, bounded memory.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before a service faces real traffic, or after its first unexplained crash.</p>
+                <p><b>Needs</b> A Node service.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">SQL Query Writing</span><code>/sql-query-writing</code><span class="ssum">Writes queries that are correct before clever: explicit joins, no accidental cross products, filters that use the index.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any query beyond a single-table read, or a query that got slow.</p>
+                <p><b>Needs</b> A database and a way to see the query plan.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Migration Safety</span><code>/migration-safety</code><span class="ssum">Changes a schema in steps that can be deployed and rolled back without downtime.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any change to a table that holds data someone cares about.</p>
+                <p><b>Needs</b> A migration tool and a backup.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Dependency Upgrade</span><code>/dependency-upgrade</code><span class="ssum">Upgrades a dependency without surprises: read the changelog, one package at a time, tests after each.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A security advisory, or a dependency that is years behind.</p>
+                <p><b>Needs</b> The package manager and the test suite.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">CI Pipeline</span><code>/ci-pipeline</code><span class="ssum">Builds a pipeline that fails fast and tells the truth: install, typecheck, test, build, in that order.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A repo with no CI, or a pipeline that is slow or flaky.</p>
+                <p><b>Needs</b> A CI provider and a package manifest.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Git Workflow</span><code>/git-workflow</code><span class="ssum">Keeps history readable: small commits, a message that says why, a branch per change, no force-push on shared branches.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any change that will be reviewed or reverted later.</p>
+                <p><b>Needs</b> Git.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Release Notes</span><code>/release-notes</code><span class="ssum">Turns a range of commits into notes a user can read: what changed for them, grouped, with the breaking ones first.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Every release, and when someone asks what changed since a version.</p>
+                <p><b>Needs</b> The commit range or the merged pull requests.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Docs Writing</span><code>/docs-writing</code><span class="ssum">Writes documentation that answers the next question: install, first run, the one task people actually do, then the reference.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A new project, a new feature, or a README nobody can follow.</p>
+                <p><b>Needs</b> The code, and a terminal to check every command.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Error Handling</span><code>/error-handling</code><span class="ssum">Designs failures that a caller can act on: typed errors, context, a retry policy, and no swallowed exceptions.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any code path that talks to the network, the disk, or another service.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Logging and Observability</span><code>/logging-observability</code><span class="ssum">Logs, metrics and traces that answer &quot;what happened to this request&quot; without a debugger.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before a service takes real traffic, or when a bug cannot be reproduced locally.</p>
+                <p><b>Needs</b> A log sink, and a metrics store.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Codebase Onboarding</span><code>/codebase-onboarding</code><span class="ssum">Maps an unfamiliar codebase fast: entry points, data flow, the three files that matter, and where to make the change.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Dropped into a repo you have not seen, before writing any code.</p>
+                <p><b>Needs</b> Read access to the repo.</p>
+                
+              </div>
+            </details>
+          </div>
+          <div class="skillgroup">
+            <h3>Agents <span class="count">14</span></h3>
+            <details class="skill">
+              <summary><span class="sname">Agent Loop Design</span><code>/agent-loop-design</code><span class="ssum">Designs the think-act-observe loop: what the model sees, when it stops, and what happens when a tool fails.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Building an agent, or when one loops, stalls or gives up early.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Tool Design</span><code>/tool-design</code><span class="ssum">Writes tool schemas a model cannot misuse: one job per tool, required fields only where truly required, errors that teach.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Adding a tool to an agent, or when a model keeps calling one wrongly.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Prompt Contract</span><code>/prompt-contract</code><span class="ssum">Writes a system prompt as a contract: role, rules, output shape, and what to do when the request is ambiguous.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Writing or fixing the system prompt of an agent.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Context Budgeting</span><code>/context-budgeting</code><span class="ssum">Keeps the working context small: what to load, what to summarise, what to drop, and when to compact.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A long-running agent, a big codebase, or a conversation that starts forgetting things.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Subagent Delegation</span><code>/subagent-delegation</code><span class="ssum">Splits work across subagents with a written brief, isolated context and a return contract.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Work that fans out: several files, several sources, several checks at once.</p>
+                <p><b>Needs</b> An agent runtime with subagents.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Memory Design</span><code>/memory-design</code><span class="ssum">Decides what an agent remembers, where it lives, and how it is recalled, without turning memory into a junk drawer.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> An agent that should remember preferences, decisions or past work.</p>
+                <p><b>Needs</b> A store (file, database, or both).</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Evaluation Harness</span><code>/evaluation-harness</code><span class="ssum">Builds a small set of real cases with expected outcomes, so a prompt change can be measured instead of guessed.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Changing a prompt, a model or a tool, and before shipping an agent to real users.</p>
+                <p><b>Needs</b> A set of representative inputs and a way to run them.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Guardrails and Permissions</span><code>/guardrails-permissions</code><span class="ssum">Decides what an agent may do without asking: read freely, write with approval, spend never without a human.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before an agent touches files, money, or the accounts of other people.</p>
+                <p><b>Needs</b> A permission model in the runtime.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">MCP Integration</span><code>/mcp-integration</code><span class="ssum">Connects an agent to Model Context Protocol servers: discovery, tool mapping, and failure isolation.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the user wants the agent to use an external service through MCP.</p>
+                <p><b>Needs</b> An MCP server and its credentials.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Multi-Agent Orchestration</span><code>/multi-agent-orchestration</code><span class="ssum">Coordinates several agents with distinct roles through a shared plan, without letting them talk in circles.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A task that needs research, execution and review by different roles.</p>
+                <p><b>Needs</b> A runtime that supports more than one agent.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Agent Observability</span><code>/agent-observability</code><span class="ssum">Traces a run: every tool call, its input, its result, its cost and the time it took, in a form a human can audit.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any agent in production, or any run a user complains about.</p>
+                <p><b>Needs</b> A log or trace store.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Cost Control</span><code>/cost-control</code><span class="ssum">Keeps spend predictable: budgets per turn, cheap models for cheap steps, and a hard stop.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before an agent runs unattended, or when usage surprises the user.</p>
+                <p><b>Needs</b> A usage table and a model routing policy.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Model Fallback</span><code>/model-fallback</code><span class="ssum">Keeps an agent working when a provider fails: a fallback order, a health check, and a clear message when all fail.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any agent with more than one provider configured.</p>
+                <p><b>Needs</b> At least two providers.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Self Improvement Loop</span><code>/self-improvement-loop</code><span class="ssum">Lets an agent change the product it runs in: read the source, edit, verify the build, deploy, and undo itself if the deploy breaks.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the user asks the agent to fix or extend the app it lives in.</p>
+                <p><b>Needs</b> Access to the source, a build, and a deploy path with a rollback.</p>
+                
+              </div>
+            </details>
+          </div>
+          <div class="skillgroup">
+            <h3>Research <span class="count">6</span></h3>
+            <details class="skill">
+              <summary><span class="sname">Deep Research Plan</span><code>/deep-research-plan</code><span class="ssum">Breaks a question into sub-questions, gathers evidence per sub-question, and synthesises with the gaps named.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any question that needs more than one source, or a decision the user will act on.</p>
+                <p><b>Needs</b> Web search and page fetch.</p>
+                <a class="src" href="https://github.com/dzhng/deep-research" rel="noopener">dzhng/deep-research · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Source Triage</span><code>/source-triage</code><span class="ssum">Ranks sources by who wrote them, when, and whether they show evidence, before any of them is used.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Every research task, before the first claim is repeated.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Fact Checking</span><code>/fact-checking</code><span class="ssum">Checks a claim against the primary source before it reaches the user, and marks what could not be checked.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any load-bearing number, date, price, policy, or quote.</p>
+                <p><b>Needs</b> The primary source, and the time to open it.</p>
+                <a class="src" href="https://github.com/assafelovic/gpt-researcher" rel="noopener">assafelovic/gpt-researcher · Apache-2.0</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Competitive Analysis</span><code>/competitive-analysis</code><span class="ssum">Compares products on the dimensions that decide a purchase, from their own pages and current pricing.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Choosing between tools, or when the user asks how something compares.</p>
+                <p><b>Needs</b> Web access to the vendors.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Literature Review</span><code>/literature-review</code><span class="ssum">Maps what is known on a topic: the main positions, who holds them, and where the evidence is thin.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Academic or technical background work before a decision or a document.</p>
+                <p><b>Needs</b> Access to papers or abstracts.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Web Extraction</span><code>/web-extraction</code><span class="ssum">Pulls structured data out of pages that were built for humans, and keeps the provenance.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Getting prices, listings, tables or contacts out of pages, at more than one page.</p>
+                <p><b>Needs</b> Page fetching or a browser.</p>
+                <a class="src" href="https://github.com/apify/crawlee" rel="noopener">apify/crawlee · Apache-2.0</a>
+              </div>
+            </details>
+          </div>
+          <div class="skillgroup">
+            <h3>Writing <span class="count">9</span></h3>
+            <details class="skill">
+              <summary><span class="sname">Long Form Structure</span><code>/long-form-structure</code><span class="ssum">Plans a long document before writing it: the argument in one line, the sections that carry it, the evidence per section.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any document over 800 words.</p>
+                <p><b>Needs</b> Nothing.</p>
+                <a class="src" href="https://github.com/anthropics/skills" rel="noopener">anthropics/skills · see repository</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Editing Pass</span><code>/editing-pass</code><span class="ssum">Cuts a draft to what earns its place: shorter sentences, one idea each, no throat clearing.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Every draft before it is delivered.</p>
+                <p><b>Needs</b> A draft.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Tone Matching</span><code>/tone-matching</code><span class="ssum">Writes in the voice of a specific person or brand, grounded in their own words rather than a description of them.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Anything sent as the user, or in a brand voice.</p>
+                <p><b>Needs</b> Samples of the real voice.</p>
+                <a class="src" href="https://github.com/anthropics/skills" rel="noopener">anthropics/skills · see repository</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Arabic Prose</span><code>/arabic-prose</code><span class="ssum">Writes Arabic that reads as Arabic: correct agreement, natural word order, and none of the translationese of English syntax.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any Arabic text the user will read or send.</p>
+                <p><b>Needs</b> Nothing.</p>
+                <a class="src" href="https://github.com/ConardLi/garden-skills" rel="noopener">ConardLi/garden-skills · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Email Drafting</span><code>/email-drafting</code><span class="ssum">Drafts an email that gets answered: the ask in the first two lines, the context after, one clear next step.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any email the user sends.</p>
+                <p><b>Needs</b> The thread, the recipient, and what the user wants.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">README and Docs</span><code>/readme-and-docs</code><span class="ssum">Writes the page a newcomer needs: what it is, how to run it, and the one task they came for.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A new project, a public repo, or an internal tool nobody can start.</p>
+                <p><b>Needs</b> The code, and a terminal.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Translation Review</span><code>/translation-review</code><span class="ssum">Reviews a translation for meaning, register and idiom, instead of word-by-word equivalence.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before any translated text is published or sent.</p>
+                <p><b>Needs</b> The source and the translation.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Summarisation</span><code>/summarisation</code><span class="ssum">Compresses a document to the decisions, the facts and the numbers, at the length the reader asked for.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Long documents, transcripts, threads, or research output.</p>
+                <p><b>Needs</b> The source text.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Storytelling Arc</span><code>/storytelling-arc</code><span class="ssum">Shapes a narrative with a setup, a turn and a resolution, so the reader has a reason to keep going.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any piece that must hold attention: a talk, a launch post, a video script.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+          </div>
+          <div class="skillgroup">
+            <h3>Design <span class="count">13</span></h3>
+            <details class="skill">
+              <summary><span class="sname">Web App Builder</span><code>/web-app-builder</code><span class="ssum">Builds self-contained HTML/CSS/JS pages and apps, with a live preview on the Live Screen.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A website, landing page, dashboard, game or any browser UI is asked for.</p>
+                <p><b>Needs</b> A workspace. No external tools.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Web Design Engineer</span><code>/web-design-engineer</code><span class="ssum">A structured art direction: design tokens, hierarchy, motion and accessibility checks, with four bundled design reference packs.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A beautiful site, a redesign or UI polish is asked for.</p>
+                <p><b>Needs</b> The reference packs bundled with the skill, read on demand.</p>
+                <a class="src" href="https://github.com/ConardLi/garden-skills" rel="noopener">ConardLi/garden-skills · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Design Tokens</span><code>/design-tokens</code><span class="ssum">Defines colour, type, spacing, radius and shadow as named values, so a design stays consistent as it grows.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Starting a design system, or when a UI has forty shades of grey.</p>
+                <p><b>Needs</b> Nothing.</p>
+                <a class="src" href="https://github.com/shadcn-ui/ui" rel="noopener">shadcn-ui/ui · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Typography Scale</span><code>/typography-scale</code><span class="ssum">Sets a type system with a small number of sizes, sensible line heights and a clear hierarchy.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any interface or document with more than two text sizes.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Colour System</span><code>/colour-system</code><span class="ssum">Builds a palette with a job for every colour, and contrast that passes for text.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any new interface, or a palette that looks muddy.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Layout Grid</span><code>/layout-grid</code><span class="ssum">Sets the page on a grid with consistent margins, rhythm and breakpoints, so nothing is eyeballed.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any page or screen with more than one block.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">UI Motion</span><code>/ui-motion</code><span class="ssum">Moves interface elements with purpose: state changes, arrivals, and nothing that delays a task.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any interface with transitions, or when motion feels janky.</p>
+                <p><b>Needs</b> Nothing.</p>
+                <a class="src" href="https://github.com/motion-canvas/motion-canvas" rel="noopener">motion-canvas/motion-canvas · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Accessibility Audit</span><code>/accessibility-audit</code><span class="ssum">Checks an interface for the things that actually block people: contrast, focus, labels, semantics, and keyboard order.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before shipping any interface.</p>
+                <p><b>Needs</b> The page, and a keyboard.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Responsive Breakpoints</span><code>/responsive-breakpoints</code><span class="ssum">Makes a layout work from 320px to a wide desktop without a separate mobile design.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any layout that must work on a phone.</p>
+                <p><b>Needs</b> A browser with a resizable viewport.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Component Library</span><code>/component-library</code><span class="ssum">Builds a small set of components with clear APIs, so screens are assembled rather than redrawn.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When the same button has been built four times.</p>
+                <p><b>Needs</b> A component framework.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Iconography</span><code>/iconography</code><span class="ssum">Chooses and uses icons consistently: one set, one stroke weight, one size scale, always with a label where meaning matters.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any interface with icons.</p>
+                <p><b>Needs</b> An icon set.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">RTL Layout</span><code>/rtl-layout</code><span class="ssum">Makes a right-to-left layout that is designed rather than mirrored: direction-aware spacing, icons that flip, numbers that do not.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any Arabic or Hebrew interface.</p>
+                <p><b>Needs</b> Nothing.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Design Critique</span><code>/design-critique</code><span class="ssum">Reviews a screen against its brief: hierarchy, alignment, contrast, and the one thing a user must do.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before showing a design, or when something looks wrong but the reason is unclear.</p>
+                <p><b>Needs</b> The screen and its brief.</p>
+                <a class="src" href="https://github.com/edisonmbli/refactoring-ui-skill" rel="noopener">edisonmbli/refactoring-ui-skill · see repository</a>
+              </div>
+            </details>
+          </div>
+          <div class="skillgroup">
+            <h3>Data <span class="count">8</span></h3>
+            <details class="skill">
+              <summary><span class="sname">Data Cleaning</span><code>/data-cleaning</code><span class="ssum">Makes a dataset usable: types, missing values, duplicates, and a record of every change.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Before any analysis of a file someone sent.</p>
+                <p><b>Needs</b> The dataset.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">CSV Analysis</span><code>/csv-analysis</code><span class="ssum">Answers a question about a spreadsheet with a reproducible script, not with a manual pass.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any question about a table of data.</p>
+                <p><b>Needs</b> The file and a runtime (Python or Node).</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">SQL Analytics</span><code>/sql-analytics</code><span class="ssum">Answers business questions in SQL with the right grain, the right join, and a check that the totals add up.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Questions about stored data: counts, cohorts, trends, funnels.</p>
+                <p><b>Needs</b> Database access.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Chart Selection</span><code>/chart-selection</code><span class="ssum">Picks the chart that answers the question, and refuses the ones that hide the answer.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any time a number becomes a picture.</p>
+                <p><b>Needs</b> The data.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Dashboard Design</span><code>/dashboard-design</code><span class="ssum">Builds a dashboard around the decisions it supports, with the fewest numbers that answer them.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When someone asks for a dashboard.</p>
+                <p><b>Needs</b> The questions the dashboard must answer.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Spreadsheet Model</span><code>/spreadsheet-model</code><span class="ssum">Builds a spreadsheet that can be trusted: inputs separated from calculations, one formula pattern, checks that fail loudly.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Budgets, forecasts, trackers.</p>
+                <p><b>Needs</b> A spreadsheet.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Data Validation</span><code>/data-validation</code><span class="ssum">Checks incoming data against its contract before it is used, and fails with a message that names the row.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any pipeline that takes data from elsewhere.</p>
+                <p><b>Needs</b> A schema or a set of expectations.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Statistics Basics</span><code>/statistics-basics</code><span class="ssum">Reads a number honestly: the sample, the spread, the base rate, and whether the difference is bigger than the noise.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any claim of improvement, difference or trend.</p>
+                <p><b>Needs</b> The data behind the claim.</p>
+                
+              </div>
+            </details>
+          </div>
+          <div class="skillgroup">
+            <h3>Automation <span class="count">7</span></h3>
+            <details class="skill">
+              <summary><span class="sname">Browser Automation</span><code>/browser-automation</code><span class="ssum">Drives a real browser to do a task a person would do, with checks that the page actually changed.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Filling forms, booking, checking a dashboard, anything behind a login.</p>
+                <p><b>Needs</b> A browser driver and the account access.</p>
+                <a class="src" href="https://github.com/browser-use/browser-use" rel="noopener">browser-use/browser-use · MIT</a>
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Form Filling</span><code>/form-filling</code><span class="ssum">Fills a form from known data, checks the preview, and stops before submitting when the data is load-bearing.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any form filled on behalf of a person: applications, bookings, registrations.</p>
+                <p><b>Needs</b> The data, and a browser.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Polite Scraping</span><code>/polite-scraping</code><span class="ssum">Collects data from sites without hammering them: rate limits, robots.txt, caching, and an honest user agent.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any repeated collection from a site.</p>
+                <p><b>Needs</b> Network access.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Scheduled Jobs</span><code>/scheduled-jobs</code><span class="ssum">Runs a task on a schedule with idempotency, a lock, and a record of each run.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Recurring work: reports, checks, reminders.</p>
+                <p><b>Needs</b> A scheduler.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Webhook Integration</span><code>/webhook-integration</code><span class="ssum">Receives an external event safely: signature check, idempotency key, fast acknowledgement, async work.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> Any incoming webhook.</p>
+                <p><b>Needs</b> A public endpoint.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Email Automation</span><code>/email-automation</code><span class="ssum">Sorts, labels and drafts email by rule, while keeping the sending decision with the person.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> A busy inbox, or a recurring type of mail.</p>
+                <p><b>Needs</b> Mailbox access.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
+              <summary><span class="sname">Workflow Orchestration</span><code>/workflow-orchestration</code><span class="ssum">Chains steps into a workflow with retries, checkpoints and a clear failure point.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> More than three steps that must happen in order.</p>
+                <p><b>Needs</b> A workflow runner.</p>
+                
+              </div>
+            </details>
+          </div>
+          </div>
+        </section>
+        <!-- skills:end -->
 
         <section class="final">
           <h2><span lang="ar">جرّبه على مهمة حقيقية</span><span lang="en">Try it on a real task</span></h2>

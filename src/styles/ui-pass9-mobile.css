@@ -163,8 +163,36 @@
     gap: 6px;
   }
   .composer {
-    padding: 6px 8px 6px;
+    padding: 5px 8px 4px;
     border-radius: 20px;
+  }
+  /* The row was 66px tall around 44px controls: the sukoon theme gives the
+     wrap a 10px gap and the input 12px vertical padding. Pin the row to the
+     control height so the block loses 20px without shrinking a button. */
+  .composer-row {
+    min-height: var(--tap);
+    align-items: center;
+    gap: 4px;
+  }
+  /* The vendored sukoon sheet gives every .sk-composer__input a 22px top
+     margin from its hero layout; inside the chat composer that margin is what
+     made the row 66px tall around a 44px control. */
+  .composer-input {
+    margin-top: 0;
+    padding-block: 8px;
+    max-height: 96px;
+  }
+  .composer-foot {
+    min-height: 16px;
+    padding: 0 2px;
+  }
+  .composer-tools {
+    gap: 0;
+    padding-bottom: 0;
+  }
+  .composer-tool {
+    width: 38px;
+    height: var(--tap);
   }
   .composer textarea,
   .composer .composer-input {
@@ -210,6 +238,84 @@
   .bottom-nav-icon svg {
     width: 20px;
     height: 20px;
+  }
+
+  /* ---- Settings tabs ----------------------------------------------------
+     Four tabs in one pill: let the strip scroll sideways instead of squeezing
+     each tab, and keep every tab a full tap target. */
+  .settings-tabs {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .settings-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .settings-tab {
+    height: var(--tap);
+    min-height: var(--tap);
+    padding: 0 14px;
+    font-size: 13px;
+  }
+
+  /* ---- New-chat empty state ---------------------------------------------
+     The state is 619px tall inside a 480px scroller and the app opens it
+     scrolled to the bottom, so the title sat above the fold. Tightened until
+     it fits: same title, same four suggestions, same links, less air. */
+  .chat-empty {
+    padding: 0 2px 2px;
+    gap: 5px;
+  }
+  .hero-stage {
+    padding: 6px 0 0;
+  }
+  .hero-kicker {
+    font-size: 10.5px;
+    margin-bottom: 2px;
+  }
+  .hero-title {
+    font-size: 21px;
+    line-height: 1.25;
+    margin: 0 0 2px;
+  }
+  .hero-sub {
+    font-size: 12.5px;
+    line-height: 1.45;
+    max-width: 34ch;
+    margin: 0 auto;
+  }
+  .hero-credit {
+    margin-top: 4px;
+    padding: 2px 8px 2px 4px;
+  }
+  .suggestion-grid {
+    gap: 8px;
+  }
+  .suggestion-card {
+    padding: 5px 10px;
+    min-height: 0;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  /* The three quick links were laid out inline and collided at this width.
+     One per line, centred, each a full tap target. */
+  .hero-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 14px;
+    margin-top: 4px;
+  }
+  .hero-links .link-btn {
+    flex: 1 1 44%;
+    min-height: 34px;
+    padding: 4px 6px;
+    font-size: 12.5px;
+    justify-content: center;
   }
 
   /* ---- Content ---------------------------------------------------------- */

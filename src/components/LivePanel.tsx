@@ -547,11 +547,18 @@ export function LivePanel() {
         <>
           <div className="live-toolbar">
             <div className="live-toolbar-left">
-              <span className={cx('conn-dot', liveConnected ? 'on' : 'off')} title={liveConnected ? t('live.connected') : t('live.disconnected')} />
+              <span
+                className={cx('conn-dot', liveConnected ? 'on' : 'off')}
+                role="img"
+                aria-label={liveConnected ? t('live.connected') : t('live.disconnected')}
+                title={liveConnected ? t('live.connected') : t('live.disconnected')}
+              />
               <div className="live-title-text">
                 <strong>{t('live.title')}</strong>
+                {/* A dropped stream used to leave the last state on screen, so the
+                    panel kept saying "Streaming" while nothing arrived. */}
                 <small>
-                  {t(statusKey)}
+                  {!liveConnected ? t('live.disconnected') : t(statusKey)}
                   {displayed.lastRunStatus && !displayed.active && displayed.lastRunStatus !== 'done' ? ` · ${displayed.lastRunStatus}` : ''}
                 </small>
               </div>

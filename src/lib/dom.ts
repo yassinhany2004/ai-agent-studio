@@ -34,6 +34,16 @@ export function detectInitialLang(): Lang {
   } catch {
     /* ignore */
   }
+  // Nothing stored yet (a first visit, or a cleared profile): the studio is
+  // Arabic-first for the person who reads Arabic, so the browser decides which
+  // language the sign-in screen comes up in. The account's own language takes
+  // over the moment the boot payload arrives.
+  try {
+    const preferred = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+    if (preferred.toLowerCase().startsWith('ar')) return 'ar';
+  } catch {
+    /* ignore */
+  }
   return 'en';
 }
 

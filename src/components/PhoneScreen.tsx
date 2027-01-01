@@ -39,6 +39,10 @@ const STALE_MS = 6000;
 export function PhoneScreen() {
   const t = useApp((s) => s.t);
   const [devices, setDevices] = useState<DeviceRow[] | null>(null);
+  // Kept apart from the list: a failed request is not an empty list, and a panel
+  // that answers "no phone is paired" to a 500 sends the person to pair a phone
+  // that is already paired.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [device, setDevice] = useState<DeviceRow | null>(null);
   const [state, setState] = useState<'idle' | 'waiting' | 'live'>('idle');
   const [stats, setStats] = useState<Stats | null>(null);
@@ -69,16 +73,20 @@ export function PhoneScreen() {
     const load = async () => {
       try {
         const res = await fetch('/api/devices', { cache: 'no-store' });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (alive) setLoadError(`HTTP ${res.status}`);
+          return;
+        }
         const data = await res.json();
         const list: DeviceRow[] = Array.isArray(data?.devices) ? data.devices : [];
         if (!alive) return;
         setDevices(list);
+        setLoadError(null);
         const phones = list.filter((d) => d.kind === 'phone');
         phones.sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
         setDevice(phones[0] || null);
-      } catch {
-        if (alive) setDevices([]);
+      } catch (err) {
+        if (alive) setLoadError((err as Error)?.message || 'network');
       }
     };
     void load();
@@ -147,7 +155,28 @@ export function PhoneScreen() {
     return () => window.clearInterval(timer);
   }, [state]);
 
-  if (devices && devices.length === 0) {
+  // Still nothing back: say whether we are loading or why it failed. This is the
+  // state that used to sit on a dark frame labelled "waiting" forever.
+  if (devices === null) {
+    return (
+      <div className="chat-screen">
+        <div className="chat-screen-empty">
+          <Smartphone size={22} />
+          <strong>{loadError ? t('phone.screen.error') : t('phone.screen.loading')}</strong>
+          <p>{loadError || ''}</p>
+          {loadError ? (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReload((n) => n + 1)}>
+              <RefreshCw size={13} /> {t('screen.reconnect')}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  // A paired computer is not a paired phone: the phone tab has nothing to show
+  // until a phone is in the list, and saying so beats a dark frame.
+  if (!devices.some((d) => d.kind === 'phone')) {
     return (
       <div className="chat-screen">
         <div className="chat-screen-empty">

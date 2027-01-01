@@ -38,8 +38,8 @@ function buildEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const glows: Array<[number, number, number, string]> = [
     [56, 40, 58, 'rgba(231, 152, 107, 0.95)'],
-    [196, 52, 46, 'rgba(34, 211, 238, 0.85)'],
-    [128, 96, 40, 'rgba(244, 114, 182, 0.7)'],
+    [196, 52, 46, 'rgba(214, 110, 60, 0.85)'],
+    [128, 96, 40, 'rgba(180, 80, 30, 0.7)'],
     [18, 78, 34, 'rgba(255, 255, 255, 0.55)'],
   ];
   for (const [x, y, r, color] of glows) {

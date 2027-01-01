@@ -45,11 +45,15 @@ export async function runOnDevice(
     signal: ctx.signal,
   });
   if (!result.ok) {
-    const reason = result.error === 'DEVICE_OFFLINE'
-      ? 'The paired device is not connected. Start the worker on that machine and try again.'
-      : result.error === 'ABORTED'
-        ? 'Stopped by the user.'
-        : result.output || 'The device job failed.';
+    // The device service knows which half is offline (a phone and the computer
+    // that owns it are different failures, and a live device on the account is
+    // reached even when the chat still names an older row). Its own sentence
+    // beats the generic one this bridge used to paste over it.
+    const reason = result.error === 'ABORTED'
+      ? 'Stopped by the user.'
+      : result.output || (result.error === 'DEVICE_OFFLINE'
+        ? 'The paired device is not connected. Start the worker on that machine and try again.'
+        : 'The device job failed.');
     return { output: `Error: ${reason}` };
   }
   return { output: result.output || '(no output)' };

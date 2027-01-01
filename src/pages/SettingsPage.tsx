@@ -746,7 +746,7 @@ function OptimizationTab() {
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <button type="button" className="icon-btn sm key-eye" onClick={() => setShowWebKey((v) => !v)} aria-label="show/hide key">
+                <button type="button" className="icon-btn sm key-eye" onClick={() => setShowWebKey((v) => !v)} aria-label={t('settings.showHideKey')}>
                   {showWebKey ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
@@ -788,6 +788,7 @@ function DevicesSection() {
   const pushToast = useApp((s) => s.pushToast);
   const confirm = useApp((s) => s.confirm);
   const [devices, setDevices] = useState<DevicePublic[]>([]);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
   const [phoneHelp, setPhoneHelp] = useState(false);
   const [phoneAddr, setPhoneAddr] = useState('');
   const [phoneCode, setPhoneCode] = useState('');
@@ -802,10 +803,13 @@ function DevicesSection() {
     try {
       const res = await api.listDevices();
       setDevices(res.devices);
-    } catch {
-      /* signed out or offline */
+      setDevicesError(null);
+    } catch (err) {
+      // A failed poll used to leave the previous list on screen with no hint, so
+      // a signed-out or offline session looked exactly like "no devices paired".
+      setDevicesError(apiErrorText(err, lang));
     }
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     void load();
@@ -1025,7 +1029,12 @@ function DevicesSection() {
       )}
 
       <div className="device-list">
-        {devices.length === 0 && <p className="settings-card-sub">{t('settings.devices.empty')}</p>}
+        {devicesError && (
+          <p className="settings-card-sub" dir="auto" role="status">
+            {t('devices.listFailed', { error: devicesError })}
+          </p>
+        )}
+        {devices.length === 0 && !devicesError && <p className="settings-card-sub">{t('settings.devices.empty')}</p>}
         {devices.map((d) => (
           <div key={d.id} className="device-row">
             <span className={cx('device-dot', d.online && 'online')} aria-hidden />

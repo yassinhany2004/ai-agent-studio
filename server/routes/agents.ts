@@ -15,7 +15,9 @@
  * - An agent's shell runs in that agent's workspace, keyed by the agent, with its
  *   transcript written to the workspace as the output arrives.
  */
+import fs from 'node:fs';
 import path from 'node:path';
+import { resolveWorkspacePath } from '../tools/fsSafe';
 import type { Express, Request, Response } from 'express';
 import { estimateMessageTokens } from '../../shared/tokens';
 
@@ -284,6 +286,91 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
       if (!deps.inbox) throw badRequest('No inbox on this server.', 'NO_INBOX');
       const sessionId = await agentChat.ensureSession(owner, req.params.id);
       res.json({ ok: await deps.inbox.remove(sessionId, req.params.itemId) });
+    }),
+  );
+
+  // ---- Files ----------------------------------------------------------------
+  // An agent's workspace is its own directory, and its output has to be openable:
+  // a worker whose results you cannot read is a worker you cannot check. Every
+  // path is resolved through the same guard the agent's own file tools use, so a
+  // crafted path cannot walk out of the agent's folder.
+
+  function agentFilesRoot(owner: string, agentId: string): string {
+    return path.join(agents.workspaceFor(owner, agentId), 'files');
+  }
+
+  app.get(
+    '/api/agents/:id/files',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const root = agentFilesRoot(owner, req.params.id);
+      const rel = String(req.query.path ?? '').trim() || '.';
+      let target;
+      try {
+        target = resolveWorkspacePath(root, rel, { allowRoot: true });
+      } catch (err) {
+        throw badRequest((err as Error).message, 'BAD_PATH');
+      }
+      if (!fs.existsSync(target.abs)) throw notFound('Folder not found.', 'FOLDER_NOT_FOUND');
+      if (!fs.statSync(target.abs).isDirectory()) throw badRequest('That is a file, not a folder.', 'NOT_A_FOLDER');
+      const prefix = target.rel === '.' ? '' : target.rel;
+      const entries = fs
+        .readdirSync(target.abs, { withFileTypes: true })
+        .slice(0, 500)
+        .map((entry) => {
+          const abs = path.join(target.abs, entry.name);
+          let size = 0;
+          let modifiedAt = 0;
+          try {
+            const stat = fs.statSync(abs);
+            size = stat.size;
+            modifiedAt = stat.mtimeMs;
+          } catch {
+            /* an entry that vanished between readdir and stat */
+          }
+          return {
+            name: entry.name,
+            dir: entry.isDirectory(),
+            size,
+            modifiedAt,
+            path: [prefix, entry.name].filter(Boolean).join('/'),
+          };
+        })
+        .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+      res.json({ path: prefix, entries });
+    }),
+  );
+
+  app.get(
+    '/api/agents/:id/files/content',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const root = agentFilesRoot(owner, req.params.id);
+      let target;
+      try {
+        target = resolveWorkspacePath(root, String(req.query.path ?? ''));
+      } catch (err) {
+        throw badRequest((err as Error).message, 'BAD_PATH');
+      }
+      if (!fs.existsSync(target.abs) || !fs.statSync(target.abs).isFile()) {
+        throw notFound('File not found.', 'FILE_NOT_FOUND');
+      }
+      const stat = fs.statSync(target.abs);
+      if (String(req.query.download ?? '') === '1') {
+        res.download(target.abs, path.basename(target.abs));
+        return;
+      }
+      // Text is shown; anything binary is offered as a download instead of being
+      // decoded into nonsense.
+      const buffer = fs.readFileSync(target.abs);
+      const binary = buffer.subarray(0, 8000).includes(0);
+      if (binary || buffer.byteLength > 512 * 1024) {
+        res.json({ path: target.rel, size: stat.size, binary, tooLarge: buffer.byteLength > 512 * 1024, text: '' });
+        return;
+      }
+      res.json({ path: target.rel, size: stat.size, binary: false, tooLarge: false, text: buffer.toString('utf8') });
     }),
   );
 

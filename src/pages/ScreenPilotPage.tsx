@@ -135,9 +135,23 @@ export function ScreenPilotPage() {
   const lastFrameRef = useRef<Frame | null>(null);
   lastFrameRef.current = lastFrame;
   const logsEndRef = useRef<HTMLDivElement>(null);
+  // One encode at a time, and no more than a few frames a second: a backlog of
+  // full-resolution frames is what turns a busy stage into a frozen page.
+  const encodingRef = useRef(false);
+  const lastFrameAtRef = useRef(0);
 
   useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ block: 'nearest' });
+    if (!logs.length) return;
+    // scrollIntoView per log line forces a layout on every entry; one frame is
+    // enough, and only when the user is already at the bottom of the log.
+    const id = window.requestAnimationFrame(() => {
+      const el = logsEndRef.current;
+      if (!el) return;
+      const box = el.parentElement;
+      if (box && box.scrollHeight - box.scrollTop - box.clientHeight > 80) return;
+      el.scrollIntoView({ block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(id);
   }, [logs]);
 
   const refreshNative = useCallback(() => {
@@ -154,7 +168,11 @@ export function ScreenPilotPage() {
 
   useEffect(() => {
     if (!nativeMode) return;
-    const timer = window.setInterval(refreshNative, 1500);
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      refreshNative();
+    };
+    const timer = window.setInterval(tick, 1500);
     const onVisible = () => {
       if (document.visibilityState === 'visible') refreshNative();
     };
@@ -170,6 +188,12 @@ export function ScreenPilotPage() {
   // Frames captured by the Android accessibility service arrive as DOM events.
   useEffect(() => {
     return onNativeFrame((frame) => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      // the phone can push faster than the stage can paint; a dropped frame is
+      // cheaper than a growing queue
+      if (now - lastFrameAtRef.current < 250) return;
+      lastFrameAtRef.current = now;
       const next: Frame = {
         dataUrl: frame.dataUrl,
         width: frame.width,
@@ -276,27 +300,42 @@ export function ScreenPilotPage() {
   const grabBrowserFrame = useCallback((): Frame | null => {
     const video = videoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) return null;
-    const scale = Math.min(1, BROWSER_MAX_DIM / Math.max(video.videoWidth, video.videoHeight));
-    const w = Math.max(1, Math.round(video.videoWidth * scale));
-    const h = Math.max(1, Math.round(video.videoHeight * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, w, h);
-    const frame: Frame = {
-      dataUrl: canvas.toDataURL('image/jpeg', 0.74),
-      width: video.videoWidth,
-      height: video.videoHeight,
-      source: 'browser',
-      capturedAt: Date.now(),
-    };
-    setLastFrame(frame);
-    return frame;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return null;
+    // Encoding a full-resolution frame on the main thread is what freezes the
+    // page. Encode at the size the stage actually shows it, capped, and skip
+    // this frame entirely if the previous encode has not finished.
+    if (encodingRef.current) return lastFrameRef.current;
+    encodingRef.current = true;
+    try {
+      const box = video.getBoundingClientRect();
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const shownW = Math.max(1, Math.round((box.width || video.videoWidth) * dpr));
+      const shownH = Math.max(1, Math.round((box.height || video.videoHeight) * dpr));
+      const scale = Math.min(1, BROWSER_MAX_DIM / Math.max(shownW, shownH));
+      const w = Math.max(1, Math.round(shownW * scale));
+      const h = Math.max(1, Math.round(shownH * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(video, 0, 0, w, h);
+      const frame: Frame = {
+        dataUrl: canvas.toDataURL('image/jpeg', 0.74),
+        width: video.videoWidth,
+        height: video.videoHeight,
+        source: 'browser',
+        capturedAt: Date.now(),
+      };
+      lastFrameAtRef.current = frame.capturedAt;
+      setLastFrame(frame);
+      return frame;
+    } finally {
+      encodingRef.current = false;
+    }
   }, []);
 
-  const waitNativeFrame = useCallback((timeoutMs = 12000): Promise<Frame | null> => {
+  const waitNativeFrame = useCallback((timeoutMs = 3500): Promise<Frame | null> => {
     return new Promise((resolve) => {
       const prev = pendingNativeFrame.current;
       if (prev) {
@@ -315,7 +354,7 @@ export function ScreenPilotPage() {
     if (nativeMode) {
       const requested = requestNativeScreenshot();
       if (!requested) return null;
-      const fresh = await waitNativeFrame(12000);
+      const fresh = await waitNativeFrame(3500);
       if (fresh) return fresh;
       const prev = lastFrameRef.current;
       return prev && prev.source === 'android' ? prev : null;

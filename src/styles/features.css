@@ -522,15 +522,24 @@
    -------------------------------------------------------------------------- */
 
 .lock-screen {
-  flex: 1 1 auto;
-  display: grid;
-  place-items: center;
+  /* Fills the viewport as a column: the card centres itself with auto margins and
+     the rights line sits at the bottom. As a grid child of #root (which is not a
+     flex container) the card used to hug the top of the page. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* No justify-content: centre: with a viewport-height column it clips the top of
+     the card when the content is taller than the screen. The card's own auto
+     margins centre it instead and keep the overflow scrollable. */
+  min-height: 100%;
   padding: 20px;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
 }
 
 .lock-card {
   position: relative;
+  margin-block: auto;
   width: min(430px, 100%);
   padding: 32px 30px 24px;
   border-radius: 26px;
@@ -687,26 +696,19 @@
   color: var(--text-3);
 }
 
-.lock-foot {
-  position: relative;
+/* Page footer of the sign-in screen, outside the card. */
+.lock-page-foot {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
   flex-wrap: wrap;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  font-size: 10.5px;
-  color: var(--text-3);
-}
-
-.lock-dev {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
-  font-weight: 700;
-  color: var(--accent-strong);
-  letter-spacing: 0.06em;
+  margin-top: 18px;
+  padding-inline: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-3);
 }
 
 .lock-lang {

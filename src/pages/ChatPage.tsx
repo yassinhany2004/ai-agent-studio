@@ -1143,7 +1143,7 @@ export function ChatPage() {
       </div>
 
       {!atBottom && activeSessionId && messages.length > 0 && (
-        <button type="button" className="scroll-bottom-btn" onClick={() => scrollToBottom(true)} aria-label="scroll to bottom">
+        <button type="button" className="scroll-bottom-btn" onClick={() => scrollToBottom(true)} aria-label={t('chat.scrollToBottom')}>
           ↓
         </button>
       )}

@@ -141,6 +141,24 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
 
   const messages = state?.messages || [];
   const lastRun = state?.runs?.[0];
+  const resume = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/chat/resume`, { method: 'POST' });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+        throw new Error(body?.error?.message || `HTTP ${res.status}`);
+      }
+      setState((s) => (s ? { ...s, running: true } : s));
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const cancelQueued = async (itemId: string) => {
     try {
       await fetch(`/api/agents/${encodeURIComponent(agentId)}/chat/queued/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
@@ -270,6 +288,28 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
           </div>
         ))}
       </div>
+
+      {!running && state?.runs?.[0]?.status === 'interrupted' && (
+        <div
+          style={{
+            marginTop: 8,
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            padding: '8px 10px',
+            display: 'flex',
+            gap: 10,
+            alignItems: 'center',
+            fontSize: 12,
+          }}
+        >
+          <span style={{ flex: 1, ...dim }}>
+            {L('The last run was interrupted by a restart.', 'آخر تشغيل اتقطع بسبب إعادة تشغيل.')}
+          </span>
+          <button className="btn btn-outline btn-xs" disabled={busy} onClick={() => void resume()}>
+            {L('Resume', 'كمّل')}
+          </button>
+        </div>
+      )}
 
       {(state?.approvals || []).map((a) => (
         <div

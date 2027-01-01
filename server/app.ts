@@ -54,6 +54,7 @@ import { mountAgentRoutes, sendAgentMessage } from './routes/agents';
 import { TelegramChannel } from './channels/telegram';
 import { SessionInbox } from './agents/inbox';
 import { agentForSession } from './agents/memory';
+import { recoverInterruptedRuns } from './agents/recover';
 import { mountPersonaRoutes } from './routes/personas';
 import { GameService, planScreenPilot } from './games/service';
 import { ensureStudioFreeProvider } from './studioFree';
@@ -989,6 +990,12 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // does after that goes through the same agent services the web chat uses, so
   // one agent has one thread, one memory and one workspace whichever door the
   // message came through.
+  // A run cannot survive the process: close the ones the last process left open
+  // and say so in each conversation, before anything can look like it finished.
+  void recoverInterruptedRuns(db, bus).catch((err) => {
+    console.warn('[recover] interrupted runs:', err instanceof Error ? err.message : err);
+  });
+
   // ---- The inbox -------------------------------------------------------------
   // A message that arrives while a run holds the session waits here instead of
   // being refused. It starts the moment that run finishes, through the same path

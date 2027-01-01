@@ -253,6 +253,29 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
     }),
   );
 
+  app.post(
+    '/api/agents/:id/chat/resume',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const sessionId = await agentChat.ensureSession(owner, req.params.id);
+      if (runner.isRunning(sessionId)) {
+        throw conflict('The agent is already working.', 'RUN_ACTIVE', 'الوكيل شغّال بالفعل.');
+      }
+      // The last good message is still the last message, so resuming is a normal
+      // run that starts from it with one instruction to pick up where it stopped.
+      const out = await sendAgentMessage(
+        { db, agents, agentChat, runner, bus, providers, resolveDefaultModelForPersona, notFound, badRequest, conflict },
+        {
+          owner,
+          agentId: req.params.id,
+          text: 'Continue the run that was interrupted before it finished. Pick up from the last thing you did, and do not repeat work that is already done.',
+        },
+      );
+      res.status(202).json({ ok: true, ...out });
+    }),
+  );
+
   app.delete(
     '/api/agents/:id/chat/queued/:itemId',
     ah(async (req, res) => {

@@ -64,7 +64,10 @@ async function fetchWithTimeout(url: string, timeoutMs: number, init: RequestIni
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...init, signal: controller.signal, cache: 'no-store' });
+    // No `cache` option: the server's tsconfig has no DOM lib, so RequestInit
+    // here is the runtime's own type and does not carry it. A no-store request
+    // header does the same job and compiles everywhere.
+    return await fetch(url, { ...init, signal: controller.signal, headers: { 'cache-control': 'no-store', ...(init.headers || {}) } });
   } finally {
     clearTimeout(timer);
   }

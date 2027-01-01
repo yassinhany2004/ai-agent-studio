@@ -43,6 +43,11 @@ export interface AgentRouteDeps {
   screen?: {
     setBusyCheck?: (fn: (agentId: string) => Promise<boolean>) => void;
   };
+  /**
+   * The Telegram channel, when this build has a bot token. Optional so the
+   * module still mounts on a deployment with no bot.
+   */
+  telegram?: any;
   notFound: (message: string, code?: string, messageAr?: string) => Error;
   badRequest: (message: string, code?: string, messageAr?: string) => Error;
   conflict: (message: string, code?: string, messageAr?: string) => Error;
@@ -187,6 +192,53 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
       });
       if (!resolved) throw notFound('Approval not found.', 'APPROVAL_NOT_FOUND');
       await agents.addMemory(owner, req.params.id, 'audit', `Approval ${decision === 'approve' ? 'given' : 'refused'} for ${req.params.approvalId}`);
+      res.json({ ok: true });
+    }),
+  );
+
+  // ---- Channels ------------------------------------------------------------
+  // An agent can be reached from somewhere other than this page. A channel is a
+  // second door onto the same agent id, so the thread, the memory and the
+  // workspace stay the ones the browser already shows.
+
+  app.get(
+    '/api/agents/:id/channels',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      if (!deps.telegram?.enabled) {
+        res.json({ telegram: null, channels: [] });
+        return;
+      }
+      res.json({ telegram: { enabled: true }, channels: await deps.telegram.links(owner, req.params.id) });
+    }),
+  );
+
+  app.post(
+    '/api/agents/:id/channels/telegram/link',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      if (!deps.telegram?.enabled) {
+        throw badRequest(
+          'The Telegram channel is not configured on this server.',
+          'CHANNEL_OFF',
+          'قناة تيليجرام مش متظبطة على السيرفر ده.',
+        );
+      }
+      res.json(await deps.telegram.createLink(owner, req.params.id));
+    }),
+  );
+
+  app.delete(
+    '/api/agents/:id/channels/:channelId',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      if (!deps.telegram?.enabled) {
+        throw badRequest('The Telegram channel is not configured on this server.', 'CHANNEL_OFF');
+      }
+      await deps.telegram.remove(owner, req.params.id, req.params.channelId);
       res.json({ ok: true });
     }),
   );

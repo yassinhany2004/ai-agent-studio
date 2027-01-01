@@ -25,6 +25,16 @@ export interface FreeProviderConfig {
   name: string;
 }
 
+export interface TelegramConfig {
+  /** Bot token from BotFather. Empty means the channel does not exist. */
+  token: string;
+  /**
+   * The value Telegram echoes in the webhook path. It is the only credential the
+   * webhook has, so it must be long and random and never equal the bot token.
+   */
+  webhookSecret: string;
+}
+
 export interface AppConfig {
   dataDir: string;
   distDir: string;
@@ -52,6 +62,11 @@ export interface AppConfig {
   developerUrl: string;
   /** The studio's shared free option. Its key never leaves the server. */
   freeProvider: FreeProviderConfig;
+  /**
+   * The Telegram channel: a second door onto the same agents. An empty token
+   * leaves it off, and nothing else in the app has to know it exists.
+   */
+  telegram: TelegramConfig;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<AppConfig> = {}): AppConfig {
@@ -83,6 +98,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     developerName: String(env.AI_AGENT_STUDIO_DEVELOPER || 'Yassin Hany').trim().slice(0, 60) || 'Yassin Hany',
     developerUrl: String(env.AI_AGENT_STUDIO_DEVELOPER_URL || '').trim().slice(0, 300),
     freeProvider: loadFreeProvider(env),
+    telegram: {
+      token: String(env.TELEGRAM_BOT_TOKEN || '').trim(),
+      webhookSecret: String(env.TELEGRAM_WEBHOOK_SECRET || '').trim(),
+    },
     ...overrides,
   };
 }

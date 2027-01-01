@@ -51,6 +51,7 @@ import { AuthService } from './accounts';
 import { AdminService } from './admin/service';
 import { mountAdminRoutes } from './admin/routes';
 import { mountAgentRoutes } from './routes/agents';
+import { TelegramChannel } from './channels/telegram';
 import { mountPersonaRoutes } from './routes/personas';
 import { GameService, planScreenPilot } from './games/service';
 import { ensureStudioFreeProvider } from './studioFree';
@@ -980,6 +981,36 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
 
   // Everything below /api (except the public routes above) needs a signed-in
   // account, or the legacy access code while it is still configured.
+  // ---- Telegram channel ------------------------------------------------------
+  // A bot cannot hold a session cookie, so its webhook authenticates with the
+  // secret in its path and is mounted above the /api account wall. Everything it
+  // does after that goes through the same agent services the web chat uses, so
+  // one agent has one thread, one memory and one workspace whichever door the
+  // message came through.
+  const telegram = new TelegramChannel({
+    config,
+    db,
+    agents,
+    agentChat,
+    runner,
+    bus,
+    providers,
+    resolveDefaultModelForPersona,
+  });
+  telegram.start();
+  app.post(
+    '/api/telegram/webhook/:secret',
+    ah(async (req, res) => {
+      const expected = config.telegram?.webhookSecret || '';
+      if (!telegram.enabled || !expected || req.params.secret !== expected) {
+        res.status(404).json({ ok: false });
+        return;
+      }
+      await telegram.handleUpdate(req.body);
+      res.json({ ok: true });
+    }),
+  );
+
   app.use('/api', auth.middleware());
 
   // A phone that paired and then moved into the app keeps counting as present:
@@ -2300,7 +2331,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // The agents chat and terminal routes live in server/routes/agents.ts. The
   // mount sits here because it needs termOwner, which the terminal section
   // above declares.
-  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, screen, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
+  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, screen, telegram, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
 
   app.post(
     '/api/terminal/open',

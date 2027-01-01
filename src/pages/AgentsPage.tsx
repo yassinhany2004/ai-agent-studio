@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bot, Plus, RefreshCw, Trash2, Zap } from 'lucide-react';
 import { useApp } from '../store';
 import { AgentScreen } from '../components/AgentScreen';
+import { AgentChannels } from '../components/AgentChannels';
 import { AgentChat } from '../components/AgentChat';
 import { AgentTerminal } from '../components/AgentTerminal';
 import { formatRelative } from '../lib/format';
@@ -391,6 +392,8 @@ export function AgentsPage() {
                 </section>
 
                 <AgentScreen agentId={a.id} agentName={a.name} />
+
+                <AgentChannels agentId={a.id} />
 
                 <section>
                   <h3 style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, ...dim, margin: '0 0 8px' }}>

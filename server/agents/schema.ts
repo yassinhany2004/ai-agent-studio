@@ -64,4 +64,14 @@ export const AGENTS_SCHEMA = `
     updated_at BIGINT NOT NULL,
     PRIMARY KEY (agent_id, harness)
   );
+  CREATE TABLE IF NOT EXISTS agent_channels (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    external_id TEXT NOT NULL DEFAULT '',
+    link_code TEXT,
+    linked_at BIGINT,
+    created_at BIGINT NOT NULL
+  );
 `;

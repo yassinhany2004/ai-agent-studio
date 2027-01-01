@@ -78,8 +78,10 @@ export function AgentsPage() {
   const [steps, setSteps] = useState<Record<string, StepRow[]>>({});
   const [note, setNote] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // `silent` skips the spinner: the poll below must not flash the refresh icon
+  // and the empty-state line every few seconds.
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const rows = await jget<AgentRow[]>('/api/agents');
       setAgents(rows);
@@ -116,6 +118,16 @@ export function AgentsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A run that is still going has to keep moving on screen. The page used to
+  // load once, so a run started here stayed "running" (and kept its live pip) for
+  // as long as the tab was open, finished or not.
+  const anyRunning = Object.values(runs).some((list) => list.some((r) => r.status === 'running'));
+  useEffect(() => {
+    if (!anyRunning) return;
+    const id = window.setInterval(() => void load(true), 5000);
+    return () => window.clearInterval(id);
+  }, [anyRunning, load]);
 
   const create = async () => {
     const trimmed = name.trim();

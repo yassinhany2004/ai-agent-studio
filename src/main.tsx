@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { applyLangToDocument, detectInitialLang } from './lib/dom';
 import './sukoon/sukoon.css';
 import '@fontsource-variable/space-grotesk/index.css';
 import '@fontsource-variable/manrope/index.css';
@@ -58,6 +59,10 @@ window.addEventListener(
 window.addEventListener('vite:preloadError', () => {
   reloadForNewBuild();
 });
+
+// Before anything paints: the document direction has to match the language the
+// dictionaries will render in, or a signed-out visitor gets English mirrored.
+applyLangToDocument(detectInitialLang());
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');

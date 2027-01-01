@@ -284,11 +284,26 @@ function localArgs(args) {
   return args[0] === 'shell' || args[0] === 'exec-out' ? args.slice(1) : args;
 }
 
+/**
+ * Termux does not put /system/bin on PATH, so a bare "screencap" spawns as
+ * ENOENT even though the binary is right there. Android's own tools live in
+ * /system/bin: use the absolute path when it exists.
+ */
+function androidExe(bin) {
+  if (!ON_PHONE) return bin;
+  try {
+    if (existsSync(`/system/bin/${bin}`)) return `/system/bin/${bin}`;
+  } catch {
+    /* fall through to the bare name */
+  }
+  return bin;
+}
+
 /** Run a phone command here when this worker is the phone, over adb otherwise. */
 async function phoneRun(serial, args, timeoutMs = 30_000) {
   if (ON_PHONE && (!serial || serial === LOCAL_SERIAL)) {
     const parts = localArgs(args);
-    return run(parts[0], parts.slice(1), timeoutMs);
+    return run(androidExe(parts[0]), parts.slice(1), timeoutMs);
   }
   return adb(serial, args, timeoutMs);
 }
@@ -297,7 +312,7 @@ async function phoneRun(serial, args, timeoutMs = 30_000) {
 function phoneBinary(serial, args, timeoutMs = 40_000) {
   if (ON_PHONE && (!serial || serial === LOCAL_SERIAL)) {
     const parts = localArgs(args);
-    return runBinary(parts[0], parts.slice(1), timeoutMs);
+    return runBinary(androidExe(parts[0]), parts.slice(1), timeoutMs);
   }
   return adbBinary(serial, args, timeoutMs);
 }

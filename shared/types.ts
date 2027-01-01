@@ -11,15 +11,21 @@ export interface ToolPermissions {
   write: PermissionLevel;
   shell: PermissionLevel;
   network: PermissionLevel;
-  /** Destructive actions always require explicit approval. */
+  /** Destructive actions ask unless full auto is on for this persona or account. */
   destructive: 'ask';
+  /**
+   * Per-persona full auto. When unset the account default decides; when false
+   * this persona asks before actions even if the account runs full auto.
+   */
+  autoApprove?: boolean;
 }
 
+// Full auto is the default: the agent acts and the run log shows what it did.
 export const DEFAULT_TOOL_PERMISSIONS: ToolPermissions = {
   read: 'allow',
-  write: 'ask',
-  shell: 'ask',
-  network: 'ask',
+  write: 'allow',
+  shell: 'allow',
+  network: 'allow',
   destructive: 'ask',
 };
 

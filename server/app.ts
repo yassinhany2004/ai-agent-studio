@@ -1063,6 +1063,23 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
 
   app.use('/api', auth.middleware());
 
+  // The owner's whole instance, as one file.
+  //
+  // This is the door the phone uses to take his personas, providers and chats
+  // with him when a host goes away, so it is owner-only and it carries every
+  // table the studio knows about. The file is the same one `npm run restore`
+  // reads, which is what makes the move verifiable instead of hopeful.
+  app.get('/api/backup/export', ah(async (req, res) => {
+    if (!req.auth?.user?.isOwner) {
+      throw new HttpError(403, 'OWNER_ONLY', 'Only the owner can export this instance.', 'التصدير لصاحب الموقع بس.');
+    }
+    const info = await backup.snapshot();
+    res.setHeader('Content-Type', 'application/gzip');
+    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(info.file)}"`);
+    res.setHeader('X-Backup-Rows', String(info.rows));
+    fs.createReadStream(info.file).pipe(res);
+  }));
+
   // A phone that paired and then moved into the app keeps counting as present:
   // the session the code gave it is the same one its requests arrive on.
   app.use('/api', (req, _res, next) => {

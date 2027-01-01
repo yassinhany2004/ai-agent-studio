@@ -221,9 +221,9 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
     name: 'self_deploy',
     description:
       'Ship the changes in the product checkout: commit them, push them to the branch the deployment builds from, and let the host rebuild. '
-      + 'This restarts the site, so it announces the restart in the chat first. '
-      + 'Call it only after the change is verified with self_source (read the file back or check the diff), and never to "see if it works" - '
-      + 'a failed build takes the site down until the next commit.',
+      + 'This restarts the site, so it announces the restart in the chat first, then watches the live site until it answers with the app shell. '
+      + 'If the site does not come back, it reverts its own commit and says so loudly - a deploy that compiles and still breaks the page is undone, not left for someone to notice. '
+      + 'Call it only after the change is verified with self_source (read the file back or check the diff).',
     parameters: {
       type: 'object',
       properties: {
@@ -231,6 +231,10 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
         wait_seconds: {
           type: 'integer',
           description: 'How long to wait after announcing the restart before pushing (0-60, default 20), so the announcement is seen first.',
+        },
+        health_timeout_seconds: {
+          type: 'integer',
+          description: 'How long to watch the live site for after the push before calling the deploy broken (60-600, default 300). A free instance can take a minute to wake.',
         },
       },
       required: ['message'],
@@ -274,19 +278,145 @@ export function createSelfTools(deps: { self: SelfService }): AgentTool[] {
         /* the announcement is best effort; the deploy still goes */
       }
       if (waitSeconds > 0) await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000));
+      const healthSeconds = num(args, 'health_timeout_seconds', 300, 60, 600);
       const result = await self.commitAndPush(message);
       const hook = await self.triggerDeployHook();
-      const lines = [
+      const head = [
         `Pushed ${result.commit.slice(0, 7)} to ${result.branch}.`,
         `Files: ${result.files.join(', ')}`,
         hook.called ? hook.detail : 'The host builds on push; no separate deploy hook was needed.',
         `Commit: ${result.commitUrl}`,
-        self.publicUrl ? `The new build appears at ${self.publicUrl} in a few minutes.` : '',
-        'Verify the result on the live site before telling the user it is fixed.',
       ].filter(Boolean);
-      return { output: lines.join('\n'), data: { ...result, hook } };
+
+      // Watch the live site, because "the build passed" is not "the site works".
+      const health = await self.waitForHealthy({ timeoutMs: healthSeconds * 1000 });
+      if (health.ok) {
+        await self.recordGood(result.commit);
+        head.push(
+          `Live: the site answered after ${Math.round(health.waitedMs / 1000)}s (${health.report.checked.join('; ')}).`,
+          `${health.report.detail} This is the last known-good commit; self_rollback returns here.`,
+        );
+        return { output: head.join('\n'), data: { ...result, hook, health: health.report, live: true } };
+      }
+
+      // It compiled and it did not serve. Undo it, loudly.
+      const reason = `the live site did not come back healthy within ${healthSeconds}s (${health.report.detail})`;
+      const rollbackEn =
+        `Rolling back: the deploy of ${result.commit.slice(0, 7)} built but the site did not come back (${health.report.detail}). `
+        + 'I am reverting my own commit now, so the previous version serves again.';
+      const rollbackAr =
+        `برجّع التعديل: النسخة اللي نشرتها (${result.commit.slice(0, 7)}) اتبنت بس الموقع مرجعش شغّال (${health.report.detail}). `
+        + 'بألغي الكوميت دلوقتي، فالنسخة اللي قبله هي اللي هتشتغل تاني.';
+      try {
+        ctx.emit('notice', {
+          code: 'SELF_ROLLBACK',
+          reason,
+          commit: result.commit,
+          checks: health.report.checked,
+          messageEn: rollbackEn,
+          messageAr: rollbackAr,
+        });
+      } catch {
+        /* the announcement is best effort; the revert still goes */
+      }
+      let revert: { commit: string; reverted: string } | null = null;
+      let revertError = '';
+      let after: { ok: boolean; report: { detail: string; checked: string[] }; waitedMs: number } | null = null;
+      try {
+        revert = await self.revertCommit(result.commit, reason);
+        after = await self.waitForHealthy({ timeoutMs: 240_000 });
+      } catch (err) {
+        revertError = (err as Error)?.message || 'the revert failed';
+      }
+      const lines = [
+        ...head,
+        `BROKEN: ${reason}.`,
+        `Checks: ${health.report.checked.join('; ')}`,
+        revert
+          ? `Reverted in ${revert.commit.slice(0, 7)}, so the previous version is the one being built again.`
+          : `The revert did not go through: ${revertError}. The broken commit is still the newest one on ${result.branch}; a human needs to revert it.`,
+        after
+          ? after.ok
+            ? `After the revert the site answered again (${after.report.detail}).`
+            : `After the revert the site still does not answer (${after.report.detail}). This is now a real outage, not a bad deploy.`
+          : '',
+        'Tell the user plainly that the change was undone and the site is back on the previous version. Do not describe it as a success.',
+      ].filter(Boolean);
+      return {
+        output: lines.join('\n'),
+        data: { ...result, hook, health: health.report, live: false, rolledBack: !!revert, revert, after: after?.report ?? null },
+      };
     },
   };
 
-  return [sourceTool, editTool, deployTool];
+  const rollbackTool: AgentTool = {
+    name: 'self_rollback',
+    description:
+      'Put the product back on the last commit the live site was seen serving. Use it when a deploy broke something the probe did not catch, '
+      + 'when the site is visibly wrong after a change, or when the user says "go back". It commits the restored tree as a new commit and pushes it, '
+      + 'so history is never rewritten, then watches the site until it answers again.',
+    parameters: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: 'A commit sha to go back to. Defaults to the recorded last known-good commit.' },
+        reason: { type: 'string', description: 'One line on why, for the commit message and the report.' },
+        health_timeout_seconds: {
+          type: 'integer',
+          description: 'How long to watch the site afterwards (60-600, default 300).',
+        },
+      },
+      required: [],
+    },
+    kind: 'write',
+    modes: ['build'],
+    async preview(args, ctx): Promise<ToolPreview> {
+      assertOwner(ctx);
+      const target = str(args, 'to').trim();
+      const good = await self.lastGood();
+      return {
+        title: 'Roll the product back',
+        summary: target
+          ? `Restore the tree at ${target.slice(0, 7)} as a new commit and deploy it.`
+          : good
+            ? `Restore the last known-good commit ${good.sha.slice(0, 7)} as a new commit and deploy it.`
+            : 'No known-good commit recorded yet: pass a sha to roll back to.',
+        details: `Repository: ${self.repoUrl} (${self.branch})`,
+        kind: 'write',
+      };
+    },
+    async execute(args, ctx) {
+      assertOwner(ctx);
+      const asked = str(args, 'to').trim();
+      const good = await self.lastGood();
+      const target = asked || good?.sha || '';
+      if (!target) {
+        throw new ToolError(
+          'No known-good commit is recorded yet and no sha was given, so there is nothing to roll back to. '
+          + 'A commit becomes known-good the first time a deploy passes the live check. Pass "to" with a sha from self_source action "status" or the commit list.',
+        );
+      }
+      const reason = str(args, 'reason').trim() || 'the user asked to go back';
+      const healthSeconds = num(args, 'health_timeout_seconds', 300, 60, 600);
+      const announceEn = `Rolling the product back to ${target.slice(0, 7)}: ${reason}. The site rebuilds and restarts; I will say when it answers again.`;
+      const announceAr = `برجّع المنتج للنسخة ${target.slice(0, 7)}: ${reason}. الموقع هيعيد البناء ويشتغل من جديد، وهقولك لما يرجع يشتغل.`;
+      try {
+        ctx.emit('notice', { code: 'SELF_ROLLBACK_START', target, reason, messageEn: announceEn, messageAr: announceAr });
+      } catch {
+        /* best effort */
+      }
+      const result = await self.restoreTo(target, `rollback: back to ${target.slice(0, 7)} - ${reason}`);
+      const health = await self.waitForHealthy({ timeoutMs: healthSeconds * 1000 });
+      if (health.ok) await self.recordGood(result.commit);
+      const lines = [
+        `Restored the tree at ${target.slice(0, 7)} as commit ${result.commit.slice(0, 7)} and pushed it to ${self.branch}.`,
+        result.files.length ? `Files changed: ${result.files.slice(0, 20).join(', ')}` : 'No files differed, so the tree was already there.',
+        health.ok
+          ? `Live again after ${Math.round(health.waitedMs / 1000)}s (${health.report.detail}).`
+          : `The site still does not answer after ${Math.round(health.waitedMs / 1000)}s (${health.report.detail}). This is an outage, not a bad deploy: tell the user plainly and say a human needs to look.`,
+      ];
+      return { output: lines.join('\n'), data: { ...result, health: health.report, live: health.ok } };
+    },
+  };
+
+  return [sourceTool, editTool, deployTool, rollbackTool];
 }

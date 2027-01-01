@@ -37,6 +37,21 @@
   --gradient: #dc6c30;
   --gradient-soft: rgba(220, 108, 48, 0.12);
 
+  /* the chat surface read its own tokens, which were still the dark set:
+     a near-black assistant plate and a green-black scrim */
+  --assistant-bubble: #ffffff;
+  --user-bubble: #1c1612;
+  --user-bubble-text: #fdfaf7;
+  --scrim: rgba(28, 22, 18, 0.52);
+
+  /* panel shadows were cool and green-tinted */
+  --sys-shadow-1: 0 1px 2px rgba(60, 30, 10, 0.10), 0 10px 26px -16px rgba(60, 30, 10, 0.28);
+  --sys-shadow-2: 0 2px 8px rgba(60, 30, 10, 0.12), 0 28px 64px -32px rgba(60, 30, 10, 0.32);
+  --premium-glow-cyan: 0 30px 90px -40px rgba(220, 108, 48, 0.35);
+
+  /* focus rings: the old violet ring is the last cool colour in the shell */
+  --ring: 0 0 0 3px rgba(220, 108, 48, 0.22);
+
   --ok: #2f7449;
   --ok-soft: rgba(47, 116, 73, 0.12);
   --warn: #b4501e;

@@ -1,0 +1,116 @@
+/* ==========================================================================
+   Nool theme — warm paper, ink and one ember accent.
+   Loaded last (after sukoon-theme.css) so it only remaps existing tokens.
+   No component is restructured here: every rule below either sets a token
+   the app already reads, or paints the shared page background.
+   ========================================================================== */
+
+:root,
+[data-theme='dark'],
+[data-theme='light'] {
+  /* surfaces */
+  --bg: #f6f3f0;
+  --bg-elev: #ffffff;
+  --bg-elev-2: #fbf8f5;
+  --bg-elev-3: #ffffff;
+  --bg-hover: rgba(60, 30, 10, 0.045);
+  --bg-active: rgba(220, 108, 48, 0.12);
+  --surface: #ffffff;
+  --surface-2: #fbf8f5;
+  --surface-3: #ffffff;
+
+  /* hairlines */
+  --border: rgba(60, 30, 10, 0.10);
+  --border-strong: rgba(60, 30, 10, 0.18);
+
+  /* ink */
+  --text: #1c1612;
+  --text-2: #5b4a3d;
+  --text-3: #8a7c70;
+
+  /* one ember accent */
+  --accent: #dc6c30;
+  --accent-2: #b4501e;
+  --accent-strong: #c4571f;
+  --accent-soft: rgba(220, 108, 48, 0.12);
+  --accent-soft-2: rgba(180, 80, 30, 0.10);
+  --gradient: #dc6c30;
+  --gradient-soft: rgba(220, 108, 48, 0.12);
+
+  --ok: #2f7449;
+  --ok-soft: rgba(47, 116, 73, 0.12);
+  --warn: #b4501e;
+  --warn-soft: rgba(180, 80, 30, 0.12);
+
+  /* code + bubbles stay quiet on paper */
+  --code-bg: #f1eae2;
+  --user-bubble: rgba(28, 22, 18, 0.055);
+
+  /* shape language */
+  --radius-xs: 10px;
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 30px;
+
+  /* warm elevation */
+  --shadow-sm: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(60, 30, 10, 0.06), 0 4px 14px rgba(60, 30, 10, 0.05);
+  --shadow-md: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(60, 30, 10, 0.06), 0 12px 30px rgba(60, 30, 10, 0.07);
+  --shadow-lg: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(60, 30, 10, 0.06), 0 18px 44px rgba(60, 30, 10, 0.08);
+}
+
+/* the one background rule: paper, a single ember glow, a whisper of grain */
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(226, 112, 58, 0.16) 0%, rgba(226, 112, 58, 0.05) 38%, rgba(226, 112, 58, 0) 68%),
+    linear-gradient(180deg, #f8f5f2 0%, #f6f3f0 46%, #f3efe9 100%);
+}
+
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+}
+
+[dir='rtl'] body::before {
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(226, 112, 58, 0.16) 0%, rgba(226, 112, 58, 0.05) 38%, rgba(226, 112, 58, 0) 68%),
+    linear-gradient(180deg, #f8f5f2 0%, #f6f3f0 46%, #f3efe9 100%);
+}
+
+/* keep the app above the painted backdrop */
+#root,
+.app,
+.shell,
+main {
+  position: relative;
+  z-index: 1;
+}
+
+/* the mark in the product: splash hero and the chat header while a run is live */
+.splash-mark {
+  margin: 0 auto 18px;
+  border-radius: 24%;
+  box-shadow: 0 18px 44px rgba(60, 30, 10, 0.16);
+}
+
+.chat-head-mark {
+  flex: none;
+  margin-inline-end: 10px;
+  border-radius: 24%;
+}

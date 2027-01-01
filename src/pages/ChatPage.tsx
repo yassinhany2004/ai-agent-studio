@@ -34,6 +34,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { BrandGlyph, glyphForAvatar } from '../components/BrandGlyph';
+import { NoolMark } from '../components/NoolMark';
 import { useApp, useActiveSession, selectActiveSession } from '../store';
 import type { I18nKey } from '../i18n';
 import { ApprovalCard } from '../components/ApprovalCard';
@@ -753,6 +754,7 @@ function ChatHeader() {
 
   return (
     <div className="chat-head">
+      <NoolMark size={26} animated={liveActive} className="chat-head-mark" />
       <div className="mode-switch" role="group" aria-label={t('common.mode')}>
         {MODES.map((m) => {
           const Icon = m.icon;

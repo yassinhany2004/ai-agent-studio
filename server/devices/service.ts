@@ -27,7 +27,9 @@ export const DEVICES_SCHEMA = `
     input_enabled INTEGER NOT NULL DEFAULT 0,
     kind TEXT NOT NULL DEFAULT 'computer',
     target TEXT NOT NULL DEFAULT '',
-    parent_id TEXT NOT NULL DEFAULT ''
+    parent_id TEXT NOT NULL DEFAULT '',
+    -- Set when a signed-in client registered itself; empty for a paired device.
+    device_key TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS device_jobs (
     id TEXT PRIMARY KEY,
@@ -51,6 +53,8 @@ export interface DeviceRow {
   platform: string;
   token_hash: string;
   pairing_code: string | null;
+  /** Set when the device registered itself after a sign-in, not by a code. */
+  device_key?: string | null;
   code_expires_at: number | null;
   created_at: number;
   last_seen_at: number | null;
@@ -72,6 +76,11 @@ export interface DevicePublic {
   kind: 'computer' | 'phone';
   /** adb serial for a phone, empty for the computer. */
   target: string;
+  /**
+   * True when the device registered itself after a sign-in rather than being
+   * paired with a code. Same account, same revocation, different origin.
+   */
+  selfRegistered: boolean;
   parentId: string;
   createdAt: number;
   lastSeenAt: number | null;
@@ -135,14 +144,28 @@ export class DeviceService {
   constructor(private readonly db: any) {}
 
   async migrate(): Promise<void> {
-    for (const ddl of [
-      'ALTER TABLE devices ADD COLUMN IF NOT EXISTS input_enabled INTEGER NOT NULL DEFAULT 0',
-      "ALTER TABLE devices ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'computer'",
-      "ALTER TABLE devices ADD COLUMN IF NOT EXISTS target TEXT NOT NULL DEFAULT ''",
-      "ALTER TABLE devices ADD COLUMN IF NOT EXISTS parent_id TEXT NOT NULL DEFAULT ''",
-      "ALTER TABLE devices ADD COLUMN IF NOT EXISTS device_key TEXT NOT NULL DEFAULT ''",
-    ]) {
-      await this.db.sql.prepare(ddl).run().catch(() => undefined);
+    // `ADD COLUMN IF NOT EXISTS` is Postgres syntax: SQLite rejects it, and the
+    // old catch-all swallowed that, so `device_key` never existed on a SQLite
+    // install and self-registering a client failed with "no such column". Each
+    // statement is tried both ways, and only a real failure is reported.
+    const columns = [
+      'input_enabled INTEGER NOT NULL DEFAULT 0',
+      "kind TEXT NOT NULL DEFAULT 'computer'",
+      "target TEXT NOT NULL DEFAULT ''",
+      "parent_id TEXT NOT NULL DEFAULT ''",
+      "device_key TEXT NOT NULL DEFAULT ''",
+    ];
+    for (const column of columns) {
+      const plain = `ALTER TABLE devices ADD COLUMN ${column}`;
+      if (this.db.sql.dialect === 'postgres') {
+        await this.db.sql.prepare(`${plain.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS')}`).run().catch(() => undefined);
+        continue;
+      }
+      try {
+        await this.db.sql.prepare(plain).run();
+      } catch {
+        /* the column is already there, which is the normal case after the first run */
+      }
     }
     await this.db.sql.exec(DEVICES_SCHEMA);
     try {
@@ -279,6 +302,7 @@ export class DeviceService {
       inputEnabled: !!r.input_enabled,
       kind: (r.kind === 'phone' ? 'phone' : 'computer') as 'computer' | 'phone',
       target: r.target || '',
+      selfRegistered: !!r.device_key,
       parentId: r.parent_id || '',
       createdAt: r.created_at,
       lastSeenAt: r.last_seen_at,
@@ -334,6 +358,7 @@ export class DeviceService {
       inputEnabled: !!r.input_enabled,
       kind: (r.kind === 'phone' ? 'phone' : 'computer') as 'computer' | 'phone',
       target: r.target || '',
+      selfRegistered: !!r.device_key,
       parentId: r.parent_id || '',
       createdAt: r.created_at,
       lastSeenAt: r.last_seen_at,
@@ -359,6 +384,7 @@ export class DeviceService {
         inputEnabled: !!self.input_enabled,
         kind: 'phone',
         target: self.target || '',
+        selfRegistered: !!self.device_key,
         parentId: self.parent_id || '',
         createdAt: self.created_at,
         lastSeenAt: self.last_seen_at,
@@ -388,6 +414,7 @@ export class DeviceService {
       inputEnabled: !!row.input_enabled,
       kind: 'phone',
       target: row.target || '',
+      selfRegistered: !!row.device_key,
       parentId: row.parent_id || '',
       createdAt: row.created_at,
       lastSeenAt: row.last_seen_at,

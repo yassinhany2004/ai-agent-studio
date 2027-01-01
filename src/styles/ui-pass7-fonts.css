@@ -11,10 +11,10 @@
 :root,
 [data-theme='dark'],
 [data-theme='light'] {
-  --font-sans: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', 'Noto Naskh Arabic',
-    'Droid Arabic Naskh', 'Noto Sans', Inter, system-ui, -apple-system,
-    'Segoe UI', Tahoma, sans-serif;
-  --sk-font-family: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', 'Noto Naskh Arabic',
-    'Droid Arabic Naskh', 'Noto Sans', Inter, system-ui, -apple-system,
-    'Segoe UI', Tahoma, sans-serif;
+  /* Nool: one chain that covers Latin, Arabic and colour emoji in both
+     directions. Emoji faces sit before the generic family so they never fall
+     back to a monochrome glyph set. */
+  --font-sans: 'Inter', 'IBM Plex Sans Arabic', system-ui, 'Noto Sans Arabic', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Sans Arabic', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace, 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji';
+  --sk-font-family: 'Inter', 'IBM Plex Sans Arabic', system-ui, 'Noto Sans Arabic', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif;
 }

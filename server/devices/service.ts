@@ -474,18 +474,30 @@ export class DeviceService {
     payload: Record<string, unknown>,
     opts: { sessionId?: string; callId?: string; timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<DeviceJobResult> {
-    const row = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId)) as DeviceRow | undefined;
+    let row = (await this.db.sql.prepare('SELECT * FROM devices WHERE id = ?').get(deviceId)) as DeviceRow | undefined;
     // A phone reached over adb from a computer is driven through that computer's
     // stream. A phone whose worker runs on the phone itself holds its own stream,
     // so try the row first and the parent second - never require a computer that
     // the phone does not need.
-    const streamId = this.streams.has(deviceId) ? deviceId : row?.kind === 'phone' && row.parent_id ? row.parent_id : deviceId;
+    const streamFor = (r?: DeviceRow): string =>
+      !r ? '' : this.streams.has(r.id) ? r.id : r.kind === 'phone' && r.parent_id && this.streams.has(r.parent_id) ? r.parent_id : '';
+    // A re-pair leaves the old phone row behind, and a chat that still points at
+    // it must not be told the device is offline while a worker for this account
+    // is up and waiting. Reach the live device instead.
+    if (!streamFor(row) && row?.owner_id) {
+      const rows = (await this.db.sql
+        .prepare('SELECT * FROM devices WHERE owner_id = ? AND revoked_at IS NULL ORDER BY created_at DESC')
+        .all(row.owner_id)) as DeviceRow[];
+      const live = rows.find((d) => d.id !== deviceId && streamFor(d));
+      if (live) row = live;
+    }
+    const streamId = streamFor(row) || deviceId;
     const stream = this.streams.get(streamId);
     if (!stream) return { ok: false, output: row?.kind === 'phone' ? 'The computer that owns this phone is not connected. Start the worker there.' : 'The paired device is not connected. Start the worker on that machine.', error: 'DEVICE_OFFLINE' };
     const jobId = uid('job');
     await this.db.sql
       .prepare('INSERT INTO device_jobs (id, device_id, session_id, call_id, kind, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(jobId, deviceId, opts.sessionId || '', opts.callId || '', kind, JSON.stringify({ ...payload, __serial: row?.target || '' }), 'sent', Date.now());
+      .run(jobId, row?.id || deviceId, opts.sessionId || '', opts.callId || '', kind, JSON.stringify({ ...payload, __serial: row?.target || '' }), 'sent', Date.now());
 
     const timeoutMs = Math.max(1_000, Math.min(180_000, opts.timeoutMs ?? 60_000));
     const result = await new Promise<DeviceJobResult>((resolve) => {

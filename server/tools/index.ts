@@ -54,7 +54,15 @@ export function createToolRegistry(deps: {
     ...(deps.browser ? createBrowserTools(deps.browser) : []),
     ...(deps.schedules ? createScheduleTools(deps.schedules) : []),
     ...(deps.subAgents ? createSubAgentTools({ run: deps.subAgents }) : []),
-    ...(deps.devices ? createDeviceControlTools(deps.devices) : []),
+    ...(deps.devices
+      ? createDeviceControlTools({
+          // Pass the methods explicitly: spreading a class instance copies no
+          // prototype methods, so a spread would leave run/inputEnabled missing.
+          run: (id, kind, payload, opts) => deps.devices!.run(id, kind, payload, opts),
+          inputEnabled: (id) => deps.devices!.inputEnabled(id),
+          kindOf: async (id) => (await deps.devices!.get(id))?.kind || 'computer',
+        })
+      : []),
     ...(deps.devices
       ? createPhoneTools({
           run: (id, kind, payload, opts) => deps.devices!.run(id, kind, payload, opts),

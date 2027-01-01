@@ -1,0 +1,50 @@
+/* ==========================================================================
+   ui-pass10 — the phone drawer
+
+   At 390×844 the sidebar is a fixed column: a 70px head, one scrolling body
+   (.sidebar-scroll) and the 11-item nav list under it. The nav's natural
+   height is 480px and nothing capped it, so the flex layout gave it 480 and
+   squeezed the scroll body to 235px. Everything that lives in that body — the
+   new-chat buttons, the search field, the projects row and the whole session
+   list — was pushed past its bottom edge, and the nav, painted after it,
+   covered the rows that spilled underneath. A phone user opening the drawer
+   saw no sessions at all and could not tap one.
+
+   The nav now has its own scroll region with a capped height, and the body
+   keeps the rest. Nothing moves on desktop; this is the ≤900px drawer only.
+   ========================================================================== */
+
+@media (max-width: 900px) {
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .sidebar-head {
+    flex: 0 0 auto;
+  }
+
+  /* The sessions live here: give this body the room and let it scroll alone. */
+  .sidebar-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* The nav keeps a fixed, small footprint and scrolls inside it, so it can
+     never take space from the sessions or paint over them. */
+  .sidebar-nav {
+    flex: 0 0 auto;
+    max-height: min(30vh, 230px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sidebar-foot {
+    flex: 0 0 auto;
+  }
+}

@@ -1,7 +1,7 @@
 {
-  "name": "AI Agent Studio",
-  "short_name": "AI Studio",
-  "description": "Local-first multi-provider AI agent with Live Screen, Skills, token optimization and an Application Reverse-Engineering Lab.",
+  "name": "Nool",
+  "short_name": "Nool",
+  "description": "Nool — a local-first multi-provider AI agent with Live Screen, Skills, token optimization and an Application Reverse-Engineering Lab.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -11,8 +11,8 @@
     "minimal-ui"
   ],
   "orientation": "any",
-  "background_color": "#0C130F",
-  "theme_color": "#0C130F",
+  "background_color": "#F6F3F0",
+  "theme_color": "#15100D",
   "lang": "en",
   "dir": "auto",
   "categories": [

@@ -17,6 +17,7 @@ import {
   Hammer,
   ShieldAlert,
   Laptop,
+  MoreHorizontal,
   Loader2,
   MessageSquare,
   MonitorSmartphone,
@@ -777,10 +778,6 @@ function ChatHeader() {
       <span className="mode-hint" title={t(currentMode.tip)}>
         {t(currentMode.tip)}
       </span>
-      <div className="chat-head-spacer" />
-      <PersonaMenu />
-      <DeviceMenu />
-      <ScheduleMenu />
       <button
         type="button"
         className={cx('control-btn model-btn', !model && 'needs-model')}
@@ -793,12 +790,25 @@ function ChatHeader() {
         {provider && <span className="control-sub hide-mobile-sm">{provider.name}</span>}
         <ChevronDown size={14} />
       </button>
-      {activeSession && (
-        <>
+      <div className="chat-head-spacer" />
+      <details className="chat-more">
+        <summary
+          className="control-btn chat-more-btn"
+          title={t('chat.sessionSettings')}
+          aria-label={t('chat.sessionSettings')}
+        >
+          <MoreHorizontal size={18} />
+        </summary>
+        <div className="chat-more-sheet">
+          <PersonaMenu />
+          <DeviceMenu />
+          <ScheduleMenu />
+          {activeSession && (
+            <>
           <button
             type="button"
             className={cx('budget-ring', pct >= 80 && pct < 100 && 'warn', pct >= 100 && 'danger')}
-            style={{ ['--ring-pct' as any]: `${pct * 3.6}deg` }}
+            style={{ ['--ring-pct' as any]: `${pct * 3.6}deg`, ['--ring-pct-pct' as any]: `${pct}%` }}
             title={
               usage
                 ? `${t('chat.budgetLabel')}: ${t('chat.budgetUsed', { used: formatTokens(usage.tokensUsed), budget: formatTokens(usage.budget) })}${usage.cost > 0 ? ` · ${t('common.cost')}: ${formatCost(usage.cost)}` : ''}`
@@ -807,7 +817,7 @@ function ChatHeader() {
             onClick={() => setSessionSettingsOpen(true)}
             aria-label={t('chat.sessionSettings')}
           >
-            <span>{pct}%</span>
+            <span>{t('chat.budgetLabel')} · {pct}%</span>
           </button>
           <button
             type="button"
@@ -817,9 +827,12 @@ function ChatHeader() {
             aria-label={t('chat.sessionSettings')}
           >
             <SlidersHorizontal size={17} />
+            <span className="chat-more-label">{t('chat.sessionSettings')}</span>
           </button>
-        </>
-      )}
+            </>
+          )}
+        </div>
+      </details>
     </div>
   );
 }

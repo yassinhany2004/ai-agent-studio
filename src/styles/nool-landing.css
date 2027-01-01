@@ -1,0 +1,213 @@
+/* ==========================================================================
+   Nool — the public face.
+   One headline, one sentence, one action. Paper, ink and ember, the same
+   language as the app behind it. No feature grid, no gradient hero, no
+   illustration, and no entrance animation: the mark is drawn once and stays.
+   ========================================================================== */
+
+.lp {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 22px clamp(18px, 5vw, 56px) 20px;
+  background:
+    radial-gradient(120% 70% at 100% 0%, rgba(220, 108, 48, 0.07), transparent 58%),
+    #f6f3f0;
+  color: #1c1612;
+}
+
+/* the warm glow is the only decoration on the page */
+.lp::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(90% 50% at 0% 100%, rgba(196, 87, 31, 0.045), transparent 60%);
+}
+
+.lp-top,
+.lp-main,
+.lp-foot {
+  position: relative;
+}
+
+.lp-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lp-mark {
+  flex: 0 0 auto;
+  border-radius: 10px;
+}
+
+.lp-word {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #1c1612;
+}
+
+.lp-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  max-width: 660px;
+  padding: clamp(28px, 9vh, 96px) 0;
+}
+
+.lp-head {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(30px, 5.4vw, 56px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  color: #1c1612;
+  text-wrap: balance;
+}
+
+.lp-sub {
+  margin: 18px 0 0;
+  max-width: 44ch;
+  font-size: clamp(14.5px, 1.5vw, 17px);
+  line-height: 1.75;
+  color: #6b6058;
+  text-wrap: pretty;
+}
+
+.lp-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: clamp(24px, 4vh, 38px);
+  height: 52px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 14px;
+  background: #dc6c30;
+  color: #fffaf6;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(196, 87, 31, 0.22);
+  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.lp-cta:hover {
+  background: #c4571f;
+  transform: translateY(-1px);
+  box-shadow: 0 14px 30px rgba(196, 87, 31, 0.26);
+}
+
+.lp-cta:active {
+  transform: none;
+  box-shadow: 0 6px 16px rgba(196, 87, 31, 0.2);
+}
+
+.lp-cta:focus-visible {
+  outline: 2px solid #1c1612;
+  outline-offset: 3px;
+}
+
+.lp-cta svg {
+  flex: 0 0 auto;
+}
+
+.lp-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(60, 30, 10, 0.10);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #8a7c70;
+}
+
+.lp-foot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #dc6c30;
+  flex: 0 0 auto;
+}
+
+/* the way back from the sign-in form to the landing page */
+.lock-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin: 0 0 12px;
+  padding: 8px 12px 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #6b6058;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.lock-back:hover {
+  background: rgba(60, 30, 10, 0.05);
+  color: #1c1612;
+}
+
+[dir='ltr'] .lock-back-arrow {
+  transform: scaleX(-1);
+}
+
+@media (max-width: 560px) {
+  .lp {
+    padding: 18px 18px 16px;
+  }
+
+  /* on a phone the block sits in the middle of the screen rather than hugging
+     the top and leaving a void under it */
+  .lp-main {
+    padding: 0;
+    justify-content: center;
+    padding-block: 8vh 4vh;
+  }
+
+  .lp-head {
+    font-size: clamp(30px, 9vw, 38px);
+    line-height: 1.18;
+  }
+
+  .lp-sub {
+    margin-top: 14px;
+    font-size: 14.5px;
+    line-height: 1.7;
+  }
+
+  /* thumb reach: the one action spans the width on a phone */
+  .lp-cta {
+    width: 100%;
+    margin-top: 26px;
+    height: 54px;
+  }
+
+  .lp-foot {
+    margin-top: 8px;
+    padding-top: 14px;
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-cta {
+    transition: none;
+  }
+}

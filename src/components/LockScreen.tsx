@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogIn, Mail, User, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogIn, Mail, User, UserPlus } from 'lucide-react';
 import { useApp } from '../store';
 import { BrandMark } from './BrandCredit';
 import { cx } from '../lib/format';
@@ -13,7 +13,7 @@ type Mode = 'login' | 'signup' | 'code';
  * password, and the first account on a fresh deployment becomes the admin. The
  * legacy access code still works while it is configured.
  */
-export function LockScreen() {
+export function LockScreen({ onBack }: { onBack?: () => void } = {}) {
   const t = useApp((s) => s.t);
   const about = useApp((s) => s.about);
   const auth = useApp((s) => s.auth);
@@ -60,6 +60,12 @@ export function LockScreen() {
 
   return (
     <div className="lock-screen">
+      {onBack && (
+        <button type="button" className="lock-back" onClick={onBack}>
+          <ArrowLeft size={15} className="lock-back-arrow" />
+          {t('landing.back')}
+        </button>
+      )}
       <div className="lock-card">
         <div className="lock-glow" aria-hidden="true" />
         <div className="lock-head">

@@ -1,0 +1,260 @@
+/* ==========================================================================
+   ui-pass11 — the chat header on a phone
+
+   At 390 the header held eleven controls in one wrapping flex row, so it
+   settled into three row bands 165px tall and the device menu sat 9.1px under
+   the model button. It is one row now: the mark, the mode switch, the model
+   and a single overflow button. Persona, device, schedule, budget and session
+   settings move into the sheet behind that button, over a scrim.
+
+   Nothing here changes a handler, a component or a store action. Warm paper
+   palette only, matching nool-chat.css. Desktop (>900px) is untouched.
+   ========================================================================== */
+
+@media (max-width: 900px) {
+  .chat-head {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center;
+    gap: 8px !important;
+    padding: 7px 10px !important;
+    overflow: visible !important;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  /* Every direct child keeps its own stacking level above the scrim, and
+     nothing may grow past the row. */
+  .chat-head > * {
+    flex: 0 0 auto;
+    min-width: 0;
+    position: relative;
+    z-index: 3;
+  }
+
+  .chat-head .chat-head-spacer {
+    flex: 1 1 0 !important;
+    min-width: 0;
+  }
+
+  .chat-head .chat-head-mark {
+    display: block;
+    width: 26px;
+    height: 26px;
+    flex: 0 0 auto;
+  }
+
+  .chat-head .mode-hint {
+    display: none !important;
+  }
+
+  /* ---- mode switch: one track, segments cannot grow past it -------------- */
+  .chat-head .mode-switch {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 2px !important;
+    padding: 3px !important;
+    border-radius: 999px !important;
+    overflow: hidden;
+  }
+
+  .chat-head .mode-switch .mode-btn,
+  .chat-head .mode-btn {
+    flex: 0 0 auto !important;
+    width: 38px;
+    min-width: 38px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px !important;
+  }
+
+  .chat-head .mode-btn span {
+    display: none !important;
+  }
+
+  .chat-head .mode-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* ---- model: the one thing that flexes, and it ellipsises --------------- */
+  .chat-head .model-btn {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 40px !important;
+    padding: 0 10px !important;
+    overflow: hidden;
+  }
+
+  .chat-head .model-btn .control-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-head .model-btn .control-sub {
+    display: none !important;
+  }
+
+  /* ---- the single overflow control -------------------------------------- */
+  /* the sheet is positioned against the header, not the button, so it can
+     never be pushed off the edge it is anchored to */
+  .chat-head .chat-more {
+    flex: 0 0 auto;
+    position: static;
+  }
+
+  .chat-head .chat-more-btn {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    padding: 0 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .chat-head .chat-more-btn::-webkit-details-marker {
+    display: none;
+  }
+
+  .chat-head .chat-more-btn::marker {
+    content: '';
+  }
+
+  /* ---- scrim, then the sheet sized to its content ------------------------ */
+  .chat-head:has(.chat-more[open])::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: rgba(28, 22, 18, 0.34);
+    z-index: 1;
+  }
+
+  .chat-head .chat-more-sheet {
+    position: absolute;
+    top: calc(100% + 8px);
+    inset-inline-start: 10px;
+    inset-inline-end: auto;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: max-content;
+    min-width: 224px;
+    max-width: calc(100vw - 20px);
+    padding: 8px;
+    background: #fdfaf7;
+    border: 1px solid rgba(60, 30, 10, 0.1);
+    border-radius: 16px;
+    box-shadow: 0 20px 44px rgba(60, 30, 10, 0.18);
+  }
+
+  .chat-head .chat-more-sheet > * {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .chat-head .chat-more-sheet .control-btn,
+  .chat-head .chat-more-sheet .persona-trigger {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .chat-head .chat-more-sheet .persona-menu {
+    position: relative;
+  }
+
+  /* every row is a full-width control, label first, ellipsised */
+  .chat-head .chat-more-sheet .control-btn,
+  .chat-head .chat-more-sheet .persona-trigger,
+  .chat-head .chat-more-sheet .icon-btn {
+    width: 100%;
+    height: 44px;
+    min-width: 0;
+    padding: 0 10px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    border-radius: 12px !important;
+    background: #fff !important;
+    border: 1px solid rgba(60, 30, 10, 0.09) !important;
+    color: #1c1612 !important;
+    font-size: 12.5px !important;
+  }
+
+  /* the phone header hides these labels to save width; inside the sheet there
+     is room, so they come back */
+  .chat-head .chat-more-sheet .device-btn .control-label,
+  .chat-head .chat-more-sheet .schedule-btn .control-label,
+  .chat-head .chat-more-sheet .persona-btn .control-label,
+  .chat-head .chat-more-sheet .control-sub {
+    display: inline !important;
+  }
+
+  /* ui-pass9 hid these labels in the row to save width; in the sheet they are
+     what the row is for, so they come back whatever class the component gave
+     them */
+  .chat-head .chat-more-sheet .schedule-btn span[class*='label'],
+  .chat-head .chat-more-sheet .device-btn span[class*='label'],
+  .chat-head .chat-more-sheet .persona-btn span[class*='label'] {
+    display: inline !important;
+  }
+
+  .chat-head .chat-more-sheet .control-btn {
+    height: 44px !important;
+    min-height: 44px !important;
+    align-items: center;
+  }
+
+  .chat-head .chat-more-sheet .chat-more-label {
+    display: inline;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-head .chat-more-sheet .control-label,
+  .chat-head .chat-more-sheet strong,
+  .chat-head .chat-more-sheet .budget-ring span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* budget: a row with its label and a real ember fill, not an empty ring */
+  .chat-head .chat-more-sheet .budget-ring {
+    width: 100%;
+    height: 44px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    border-radius: 12px;
+    background-color: #fff;
+    background-image: linear-gradient(
+      to right,
+      rgba(220, 108, 48, 0.16) var(--ring-pct-pct, 0%),
+      transparent var(--ring-pct-pct, 0%)
+    );
+    border: 1px solid rgba(60, 30, 10, 0.09);
+    color: #1c1612;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+}

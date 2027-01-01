@@ -973,6 +973,11 @@ const en = {
   'brand.privacy': 'Private by design',
   'brand.about': 'About',
 
+  'landing.headline': 'An agent that finishes the work, not one that talks about it.',
+  'landing.sub': 'Watch its screen while it runs, open its skills, and let the task finish on your own machine.',
+  'landing.cta': 'Open Nool',
+  'landing.note': 'Local-first. Your data stays with you.',
+  'landing.back': 'Back',
   'auth.signIn': 'Sign in',
   'auth.signInHint': 'Use the email and password for your account.',
   'auth.createAccount': 'Create your account',
@@ -2120,6 +2125,11 @@ const ar: Record<I18nKey, string> = {
   'brand.privacy': 'الخصوصية بالتصميم',
   'brand.about': 'حول',
 
+  'landing.headline': 'وكيل بيخلّص الشغل، مش بيسولف عنه.',
+  'landing.sub': 'تشوف شاشته وهو شغّال، تفتح مهاراته، وتسيب المهمة تخلص على جهازك.',
+  'landing.cta': 'افتح نول',
+  'landing.note': 'محلي أولاً. بياناتك تفضل معاك.',
+  'landing.back': 'رجوع',
   'auth.signIn': 'تسجيل الدخول',
   'auth.signInHint': 'استخدم البريد وكلمة المرور الخاصة بحسابك.',
   'auth.createAccount': 'أنشئ حسابك',

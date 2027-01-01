@@ -1,0 +1,128 @@
+/* ==========================================================================
+   Nool — the sign-in card.
+   Same paper as the landing page behind it: a white card, a warm hairline, one
+   ember action. No glass, no glow behind the mark, no mint badge.
+   ========================================================================== */
+
+.lock-screen {
+  background:
+    radial-gradient(120% 70% at 100% 0%, rgba(220, 108, 48, 0.07), transparent 58%),
+    #f6f3f0 !important;
+  color: #1c1612;
+}
+
+.lock-card {
+  background: #fff !important;
+  border: 1px solid rgba(60, 30, 10, 0.10) !important;
+  border-radius: 22px !important;
+  box-shadow:
+    0 1px 2px rgba(60, 30, 10, 0.04),
+    0 18px 44px rgba(60, 30, 10, 0.10) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.lock-glow {
+  display: none !important;
+}
+
+.lock-badge {
+  color: #b4501e !important;
+  background: rgba(220, 108, 48, 0.10) !important;
+  border: 1px solid rgba(220, 108, 48, 0.28) !important;
+  font-weight: 700 !important;
+}
+
+.lock-title {
+  color: #1c1612 !important;
+  font-size: 26px !important;
+  letter-spacing: -0.03em !important;
+}
+
+.lock-subtitle {
+  color: #6b6058 !important;
+  font-size: 13px !important;
+  line-height: 1.7 !important;
+}
+
+.lock-input {
+  height: 48px !important;
+  border-radius: 12px !important;
+  border: 1px solid rgba(60, 30, 10, 0.14) !important;
+  background: #fdfbf9 !important;
+  color: #1c1612 !important;
+  font-family: var(--font-mono);
+  font-size: 14px !important;
+  box-shadow: none !important;
+}
+
+.lock-input::placeholder {
+  color: #a2917f !important;
+}
+
+.lock-input:focus {
+  border-color: rgba(220, 108, 48, 0.55) !important;
+  box-shadow: 0 0 0 3px rgba(220, 108, 48, 0.14) !important;
+  background: #fff !important;
+}
+
+.lock-input-icon {
+  color: #a2917f !important;
+}
+
+.lock-eye {
+  color: #8a7c70 !important;
+  border-radius: 9px !important;
+}
+
+.lock-eye:hover {
+  color: #1c1612 !important;
+  background: rgba(60, 30, 10, 0.06) !important;
+}
+
+.lock-submit {
+  height: 48px !important;
+  border-radius: 12px !important;
+  background: #dc6c30 !important;
+  border: 0 !important;
+  color: #fffaf6 !important;
+  font-weight: 750 !important;
+  box-shadow: 0 8px 20px rgba(196, 87, 31, 0.20) !important;
+}
+
+.lock-submit:hover:not(:disabled) {
+  background: #c4571f !important;
+}
+
+.lock-submit:disabled {
+  background: rgba(60, 30, 10, 0.10) !important;
+  color: #8a7c70 !important;
+  box-shadow: none !important;
+}
+
+.lock-hint {
+  color: #8a7c70 !important;
+}
+
+.lock-link {
+  color: #b4501e !important;
+  font-weight: 650 !important;
+}
+
+.lock-link:hover {
+  color: #8f3f14 !important;
+}
+
+/* the submit arrow is drawn pointing forward; in Arabic that is leftwards */
+[dir='rtl'] .lock-arrow {
+  transform: scaleX(-1);
+}
+
+.lock-page-foot {
+  color: #8a7c70 !important;
+}
+
+.lock-page-foot a,
+.lock-page-foot strong {
+  color: #6b6058 !important;
+}

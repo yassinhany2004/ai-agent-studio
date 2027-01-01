@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { useApp, type View } from './store';
 import { Sidebar } from './components/Sidebar';
@@ -10,6 +10,7 @@ import { SessionSettingsModal } from './components/SessionSettingsModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { Toasts, ConfirmHost } from './components/Toasts';
 import { LockScreen } from './components/LockScreen';
+import { LandingPage } from './components/LandingPage';
 import { NoolMark } from './components/NoolMark';
 import { AboutModal, BrandCredit } from './components/BrandCredit';
 import { ChatPage } from './pages/ChatPage';
@@ -166,6 +167,8 @@ export function App() {
   const sidebarCollapsed = useApp((s) => s.sidebarCollapsed);
   const locked = useApp((s) => s.locked);
   const setLiveOpen = useApp((s) => s.setLiveOpen);
+  // The public face is the landing page; the sign-in form is one tap behind it.
+  const [authOpen, setAuthOpen] = useState(false);
 
   useEffect(() => {
     void boot();
@@ -216,7 +219,7 @@ export function App() {
   if (locked) {
     return (
       <>
-        <LockScreen />
+        {authOpen ? <LockScreen onBack={() => setAuthOpen(false)} /> : <LandingPage onStart={() => setAuthOpen(true)} />}
         <Toasts />
       </>
     );

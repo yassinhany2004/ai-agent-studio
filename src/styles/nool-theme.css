@@ -23,6 +23,22 @@
   --surface-2: #fbf8f5;
   --surface-3: #ffffff;
 
+  /* The base sheets reference these names 150+ times and nothing ever defined
+     them, so every `color: var(--fg)` and `border: 1px solid var(--hairline)`
+     resolved to nothing and fell back to inherit or currentColor. Defining them
+     here is what makes those declarations paint at all. */
+  --fg: #1c1612;
+  --fg-muted: #6b6058;
+  --muted: #6b6058;
+  --text-1: #1c1612;
+  --text-muted: #8a7c70;
+  --hairline: rgba(60, 30, 10, 0.10);
+  --sukoon-surface: #ffffff;
+
+  /* native controls (select arrows, scrollbars, autofill, pickers) were still
+     rendering in the dark UA scheme on a paper page */
+  color-scheme: light;
+
   /* hairlines */
   --border: rgba(60, 30, 10, 0.10);
   --border-strong: rgba(60, 30, 10, 0.18);

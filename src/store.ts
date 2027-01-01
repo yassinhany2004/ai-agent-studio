@@ -95,7 +95,7 @@ export interface AppState {
   sidebarOpen: boolean;
   sidebarCollapsed: boolean;
   liveOpen: boolean;
-  rightTab: 'live' | 'files' | 'screen';
+  rightTab: 'live' | 'files' | 'screen' | 'phone';
   /** Follow the agent's browser: open the Screen panel by itself when a page goes live. */
   screenAutoFollow: boolean;
   liveFilter: EventFilter;
@@ -171,7 +171,7 @@ export interface AppState {
   setSidebarCollapsed: (v: boolean) => void;
   setLiveOpen: (open: boolean) => void;
   toggleLiveOpen: () => void;
-  setRightTab: (tab: 'live' | 'files' | 'screen') => void;
+  setRightTab: (tab: 'live' | 'files' | 'screen' | 'phone') => void;
   setScreenAutoFollow: (on: boolean) => void;
   setLiveFilter: (f: EventFilter) => void;
 

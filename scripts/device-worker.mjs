@@ -243,14 +243,11 @@ async function adb(serial, args, timeoutMs = 30_000) {
 }
 
 /** adb exec-out returns raw bytes; keep them out of the utf8 path. */
-function adbBinary(serial, args, timeoutMs = 40_000) {
-  return new Promise(async (resolvePromise) => {
-    const found = await ensureAdb();
-    if (found.error) return resolvePromise({ code: -1, buf: Buffer.alloc(0), err: found.error });
-    const full = serial ? ['-s', serial, ...args] : args;
+function runBinary(exe, args, timeoutMs = 40_000) {
+  return new Promise((resolvePromise) => {
     const chunks = [];
     let err = '';
-    const child = spawn(found.path, full, { windowsHide: true });
+    const child = spawn(exe, args, { windowsHide: true });
     const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, timeoutMs);
     child.stdout.on('data', (c) => chunks.push(Buffer.from(c)));
     child.stderr.on('data', (c) => { err += c.toString(); });
@@ -259,7 +256,55 @@ function adbBinary(serial, args, timeoutMs = 40_000) {
   });
 }
 
+function adbBinary(serial, args, timeoutMs = 40_000) {
+  return new Promise(async (resolvePromise) => {
+    const found = await ensureAdb();
+    if (found.error) return resolvePromise({ code: -1, buf: Buffer.alloc(0), err: found.error });
+    const full = serial ? ['-s', serial, ...args] : args;
+    resolvePromise(await runBinary(found.path, full, timeoutMs));
+  });
+}
+
+/**
+ * A worker running on the phone itself (Termux) needs no adb at all: screencap,
+ * input, pm, am and getprop are local Android binaries. Routing those jobs
+ * through adb meant that a dropped wireless-debugging session made every phone
+ * tool answer "no phone connected" while the worker was up and healthy.
+ */
+const ON_PHONE = (() => {
+  try {
+    return process.platform === 'android' || existsSync('/system/bin/screencap');
+  } catch {
+    return false;
+  }
+})();
+const LOCAL_SERIAL = 'local';
+
+function localArgs(args) {
+  return args[0] === 'shell' || args[0] === 'exec-out' ? args.slice(1) : args;
+}
+
+/** Run a phone command here when this worker is the phone, over adb otherwise. */
+async function phoneRun(serial, args, timeoutMs = 30_000) {
+  if (ON_PHONE && (!serial || serial === LOCAL_SERIAL)) {
+    const parts = localArgs(args);
+    return run(parts[0], parts.slice(1), timeoutMs);
+  }
+  return adb(serial, args, timeoutMs);
+}
+
+/** Same routing for commands that return raw bytes (a screenshot). */
+function phoneBinary(serial, args, timeoutMs = 40_000) {
+  if (ON_PHONE && (!serial || serial === LOCAL_SERIAL)) {
+    const parts = localArgs(args);
+    return runBinary(parts[0], parts.slice(1), timeoutMs);
+  }
+  return adbBinary(serial, args, timeoutMs);
+}
+
 async function adbDevices() {
+  // On the phone the only device this worker can drive is itself.
+  if (ON_PHONE) return { list: [LOCAL_SERIAL] };
   const res = await adb('', ['devices'], 15_000);
   if (res.code !== 0) return { error: res.err || res.out || 'adb devices failed', list: [] };
   const list = res.out
@@ -274,9 +319,9 @@ async function adbDevices() {
 }
 
 async function phoneInfo(serial) {
-  const model = await adb(serial, ['shell', 'getprop', 'ro.product.model'], 15_000);
-  const maker = await adb(serial, ['shell', 'getprop', 'ro.product.manufacturer'], 15_000);
-  const size = await adb(serial, ['shell', 'wm', 'size'], 15_000);
+  const model = await phoneRun(serial, ['shell', 'getprop', 'ro.product.model'], 15_000);
+  const maker = await phoneRun(serial, ['shell', 'getprop', 'ro.product.manufacturer'], 15_000);
+  const size = await phoneRun(serial, ['shell', 'wm', 'size'], 15_000);
   const name = `${(maker.out || '').trim()} ${(model.out || '').trim()}`.trim() || serial;
   return { serial, name, screen: (size.out || '').trim() };
 }
@@ -333,9 +378,13 @@ async function phoneJob(kind, payload) {
   let serial = String(payload.__serial || payload.serial || '');
   // Pairing and connecting happen before any phone exists, so they carry no serial.
   if (!serial && kind !== 'phone_pair' && kind !== 'phone_connect') {
-    const found = await adbDevices();
-    serial = found.list[0] || '';
-    if (!serial) return { ok: false, output: 'No Android phone is connected over adb. Pair one from Settings → Devices first (أضف موبايل).', exitCode: null };
+    if (ON_PHONE) {
+      serial = LOCAL_SERIAL;
+    } else {
+      const found = await adbDevices();
+      serial = found.list[0] || '';
+      if (!serial) return { ok: false, output: 'No Android phone is connected over adb. Pair one from Settings → Devices first (أضف موبايل).', exitCode: null };
+    }
   }
   const inputGated = kind === 'phone_tap' || kind === 'phone_swipe' || kind === 'phone_type' || kind === 'phone_keys' || kind === 'phone_apps';
   if (inputGated && kind !== 'phone_apps') {
@@ -344,7 +393,7 @@ async function phoneJob(kind, payload) {
   }
 
   if (kind === 'phone_shot') {
-    const shot = await adbBinary(serial, ['exec-out', 'screencap', '-p'], 45_000);
+    const shot = await phoneBinary(serial, ['exec-out', 'screencap', '-p'], 45_000);
     if (shot.code !== 0 || !shot.buf.length || shot.buf[0] !== 0x89) {
       return { ok: false, output: `Could not capture the phone screen: ${shot.err || 'empty image'}. Is the phone unlocked and still connected (adb devices)?`, exitCode: shot.code || 1 };
     }
@@ -354,14 +403,14 @@ async function phoneJob(kind, payload) {
   if (kind === 'phone_tap') {
     const x = Math.round(Number(payload.x) || 0);
     const y = Math.round(Number(payload.y) || 0);
-    const res = await adb(serial, ['shell', 'input', 'tap', String(x), String(y)], 20_000);
+    const res = await phoneRun(serial, ['shell', 'input', 'tap', String(x), String(y)], 20_000);
     return { ok: res.code === 0, output: res.code === 0 ? `Tapped ${x},${y} on the phone` : `Phone tap failed: ${res.err || res.out}`, exitCode: res.code };
   }
 
   if (kind === 'phone_swipe') {
     const nums = [payload.x1, payload.y1, payload.x2, payload.y2].map((v) => Math.round(Number(v) || 0));
     const ms = Math.min(10_000, Math.max(50, Math.round(Number(payload.durationMs) || 300)));
-    const res = await adb(serial, ['shell', 'input', 'swipe', ...nums.map(String), String(ms)], 25_000);
+    const res = await phoneRun(serial, ['shell', 'input', 'swipe', ...nums.map(String), String(ms)], 25_000);
     return { ok: res.code === 0, output: res.code === 0 ? `Swiped ${nums[0]},${nums[1]} → ${nums[2]},${nums[3]} (${ms}ms)` : `Phone swipe failed: ${res.err || res.out}`, exitCode: res.code };
   }
 
@@ -371,7 +420,7 @@ async function phoneJob(kind, payload) {
     if (/[^\x20-\x7E]/.test(text)) {
       // `input text` only speaks ASCII. Arabic and other scripts need the
       // ADBKeyboard IME, which is a one-time install on the phone.
-      const bc = await adb(serial, ['shell', 'am', 'broadcast', '-a', 'ADB_INPUT_TEXT', '--es', 'msg', text], 25_000);
+      const bc = await phoneRun(serial, ['shell', 'am', 'broadcast', '-a', 'ADB_INPUT_TEXT', '--es', 'msg', text], 25_000);
       if (/Broadcast completed/i.test(bc.out || '')) return { ok: true, output: `Typed ${text.length} characters (via ADBKeyboard)`, exitCode: 0 };
       return {
         ok: false,
@@ -379,7 +428,7 @@ async function phoneJob(kind, payload) {
         exitCode: 1,
       };
     }
-    const res = await adb(serial, ['shell', 'input', 'text', adbEscapeText(text)], 30_000);
+    const res = await phoneRun(serial, ['shell', 'input', 'text', adbEscapeText(text)], 30_000);
     return { ok: res.code === 0, output: res.code === 0 ? `Typed ${text.length} characters on the phone` : `Phone type failed: ${res.err || res.out}`, exitCode: res.code };
   }
 
@@ -387,23 +436,23 @@ async function phoneJob(kind, payload) {
     const raw = String(payload.key || 'back').trim().toLowerCase();
     const code = PHONE_KEYS[raw] || (/^\d+$/.test(raw) ? raw : '');
     if (!code) return { ok: false, output: `Unknown key "${raw}". Use back, home, recent, enter, power, volumeup, volumedown, or a raw Android keycode.`, exitCode: 1 };
-    const res = await adb(serial, ['shell', 'input', 'keyevent', code], 20_000);
+    const res = await phoneRun(serial, ['shell', 'input', 'keyevent', code], 20_000);
     return { ok: res.code === 0, output: res.code === 0 ? `Pressed ${raw} (keycode ${code})` : `Phone key failed: ${res.err || res.out}`, exitCode: res.code };
   }
 
   if (kind === 'phone_apps') {
     const pkg = String(payload.package || '').trim();
     if (!pkg) {
-      const res = await adb(serial, ['shell', 'pm', 'list', 'packages', '-3'], 25_000);
+      const res = await phoneRun(serial, ['shell', 'pm', 'list', 'packages', '-3'], 25_000);
       if (res.code !== 0) return { ok: false, output: `Could not list phone apps: ${res.err || res.out}`, exitCode: res.code };
       const rows = (res.out || '').split('\n').map((l) => l.trim().replace(/^package:/, '')).filter(Boolean).sort();
       return { ok: true, output: rows.length ? rows.join('\n') : 'No user-installed apps on this phone.', exitCode: 0 };
     }
-    let res = await adb(serial, ['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], 30_000);
+    let res = await phoneRun(serial, ['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], 30_000);
     if (res.code !== 0 || /No activities found|monkey aborted/i.test(res.out || '')) {
-      const alt = await adb(serial, ['shell', 'cmd', 'package', 'resolve-activity', '--brief', pkg], 20_000);
+      const alt = await phoneRun(serial, ['shell', 'cmd', 'package', 'resolve-activity', '--brief', pkg], 20_000);
       const activity = (alt.out || '').split('\n').map((l) => l.trim()).filter((l) => l.includes('/')).pop();
-      if (activity) res = await adb(serial, ['shell', 'am', 'start', '-n', activity], 30_000);
+      if (activity) res = await phoneRun(serial, ['shell', 'am', 'start', '-n', activity], 30_000);
     }
     return { ok: res.code === 0, output: res.code === 0 ? `Launched ${pkg}` : `Could not launch ${pkg}: ${res.err || res.out}`, exitCode: res.code };
   }
@@ -614,7 +663,9 @@ function handleJob(job) {
   if (kind === 'phone_shot' || kind === 'phone_tap' || kind === 'phone_swipe' || kind === 'phone_type' || kind === 'phone_keys' || kind === 'phone_apps' || kind === 'phone_pair' || kind === 'phone_connect' || kind === 'phone_info') {
     return phoneJob(kind, payload || {});
   }
-  if (kind === 'screen_shot') return captureScreen();
+  // A phone worker has no desktop: a screen job there means the phone screen,
+  // so a chat that reaches for the computer tool still gets a real picture.
+  if (kind === 'screen_shot') return ON_PHONE ? phoneJob('phone_shot', {}) : captureScreen();
   if (kind === 'mouse') return mouseAction(payload || {});
   if (kind === 'keys') return keyAction(payload || {});
   if (kind === 'windows') return windowAction(payload || {});

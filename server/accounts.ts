@@ -129,6 +129,10 @@ export interface RequestAuth {
   via: 'account' | 'access_code' | 'open';
   /** The session this request came from, as its stored hash. Never the token. */
   sessionHash?: string;
+  /** How that session was created: 'password' from the form, 'device' from a phone. */
+  sessionSource?: string;
+  /** The paired device that minted it, when it was a phone. */
+  sessionDeviceId?: string | null;
 }
 
 declare module 'express-serve-static-core' {
@@ -220,7 +224,14 @@ export class AuthService {
           } else {
             void this.db.touchAuthSession(row.token_hash).catch(() => undefined);
           }
-          return { user: publicUser(user, await this.adminFlag(user)), userId: user.id, via: 'account', sessionHash: row.token_hash };
+          return {
+            user: publicUser(user, await this.adminFlag(user)),
+            userId: user.id,
+            via: 'account',
+            sessionHash: row.token_hash,
+            sessionSource: (row as { source?: string | null }).source || 'password',
+            sessionDeviceId: (row as { device_id?: string | null }).device_id || null,
+          };
         }
       }
     }
@@ -556,13 +567,32 @@ export class AuthService {
    * for that account: the same permissions, and it can be signed out on its own
    * without touching the desktop's session.
    */
-  async signInDevice(userId: string, res: Response): Promise<{ ok: boolean; sessionHash?: string }> {
+  /**
+   * A session minted from something other than the sign-in form.
+   *
+   * The web companion uses it after a pairing code, and the Android app uses it
+   * with its device token: the person proved who they are by pairing, and asking
+   * them to type a password on a phone afterwards would be a second lock on a
+   * door they already opened. `source` and `deviceId` record where it came from,
+   * so revoking that device can take the session with it.
+   */
+  async signInDevice(
+    userId: string,
+    res: Response,
+    opts: { source?: string; deviceId?: string } = {},
+  ): Promise<{ ok: boolean; sessionHash?: string }> {
     const user = await this.db.getUserById(String(userId || ''));
     if (!user) return { ok: false };
     const token = crypto.randomBytes(32).toString('base64url');
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     await this.db.deleteExpiredAuthSessions();
-    await this.db.createAuthSession({ tokenHash, userId: user.id, expiresAt: Date.now() + SESSION_TTL_MS });
+    await this.db.createAuthSession({
+      tokenHash,
+      userId: user.id,
+      expiresAt: Date.now() + SESSION_TTL_MS,
+      source: opts.source || 'device',
+      deviceId: opts.deviceId,
+    });
     res.append('Set-Cookie', this.cookie(token, Math.floor(SESSION_TTL_MS / 1000)));
     return { ok: true, sessionHash: tokenHash };
   }

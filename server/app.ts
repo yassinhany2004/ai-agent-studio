@@ -30,6 +30,7 @@ import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/a
 import { createToolRegistry } from './tools';
 import { SubAgentOrchestrator } from './agents/subagents';
 import { DeviceService } from './devices/service';
+import { PhoneScreenHub } from './devices/screen';
 import { AgentRunner } from './agent/runner';
 import { HttpError, badRequest, conflict, errorResponseBody, notFound } from './errors';
 import { setDeviceRunner } from './tools/deviceBridge';
@@ -254,6 +255,9 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const schedules = new ScheduleService(db);
   await schedules.migrate();
   const devices = new DeviceService(db);
+  // The phone's live screen: frames the app captures with MediaProjection,
+  // fanned out to whichever Live Screen panels are watching that device.
+  const phoneScreen = new PhoneScreenHub();
   setDeviceRunner(devices);
   // SubAgents: the main agent fans work out to parallel workers. The registry
   // needs the tool, the tool needs the orchestrator, and the orchestrator needs
@@ -655,6 +659,30 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     res.json({ ok: accepted });
   }));
 
+  // The phone's live screen. The app mirrors the display with MediaProjection,
+  // turns the newest frame into a small JPEG and posts it here with the same
+  // device token it paired with - no second credential, no port, no adb. The
+  // answer carries how many panels are watching, which is what the app uses to
+  // slow itself down when nobody is.
+  app.post('/api/device/frames', ah(async (req, res) => {
+    const device = await requireDevice(req);
+    const body = req.body || {};
+    const data = typeof body.d === 'string' ? body.d.trim() : '';
+    if (!data) throw new HttpError(400, 'BAD_REQUEST', 'd is required: a base64 JPEG.', 'الإطار مطلوب.');
+    if (data.length > 2_000_000) throw new HttpError(413, 'FRAME_TOO_BIG', 'That frame is too big to be a screen.', 'الإطار ده كبير أوي.');
+    if (!/^[A-Za-z0-9+/=\s]+$/.test(data.slice(0, 256))) {
+      throw new HttpError(400, 'BAD_REQUEST', 'd must be base64.', 'الإطار لازم يكون base64.');
+    }
+    const at = Date.now();
+    const accepted = phoneScreen.push(device.id, {
+      d: data,
+      w: Number(body.w) || 0,
+      h: Number(body.h) || 0,
+      at,
+    });
+    res.json({ ok: true, viewers: accepted.viewers, accepted: accepted.accepted });
+  }));
+
   // A phone the worker paired over adb becomes its own device row, owned by the
   // same account, so the chat can target it separately from the computer.
   app.post('/api/device/phones', ah(async (req, res) => {
@@ -965,6 +993,44 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
       if (session.deviceId === req.params.id && runner.isRunning(session.id)) runner.stop(session.id);
     }
     res.json({ ok: true });
+  }));
+
+  // ---- The phone's live screen, as the studio sees it ----------------------
+  // Two routes, both behind the account wall: one says whether the phone is
+  // sending, the other streams its frames to the Live Screen panel.
+  app.get('/api/devices/:id/screen', ah(async (req, res) => {
+    const userId = req.auth!.user!.id;
+    if (!(await devices.owns(userId, req.params.id))) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    res.json(phoneScreen.status(req.params.id));
+  }));
+
+  app.get('/api/devices/:id/screen/stream', ah(async (req, res) => {
+    const userId = req.auth!.user!.id;
+    if (!(await devices.owns(userId, req.params.id))) throw notFound('Device not found.', 'DEVICE_NOT_FOUND');
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const status = phoneScreen.status(req.params.id);
+    res.write(`event: ready\ndata: ${JSON.stringify(status)}\n\n`);
+    const detach = phoneScreen.attach(req.params.id, res);
+    const ping = setInterval(() => {
+      try {
+        res.write('event: ping\ndata: {}\n\n');
+      } catch {
+        /* the socket is gone */
+      }
+    }, 20_000);
+    const cleanup = () => {
+      clearInterval(ping);
+      detach();
+    };
+    // Only the response closing means the panel left. The *request* emits 'close'
+    // as soon as its (empty) body has been read, which is immediately here - that
+    // listener detached every viewer a moment after it attached.
+    res.on('close', cleanup);
   }));
 
   app.get('/api/device/shots/:name', ah(async (req, res) => {

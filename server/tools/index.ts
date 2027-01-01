@@ -52,6 +52,8 @@ export function createToolRegistry(deps: {
    * account is refused and an account-less deployment still works.
    */
   isOwner?: (ownerId: string | null) => Promise<boolean>;
+  /** Mints a short-lived session for the agent's own account, for product_browse. */
+  mintSession?: (userId: string) => Promise<{ token: string; expiresAt: number }>;
 }): ToolRegistry {
   const all: AgentTool[] = [
     listFilesTool,
@@ -81,6 +83,8 @@ export function createToolRegistry(deps: {
             : path.join(process.cwd(), 'data'),
         }),
       isOwner: deps.isOwner,
+      browser: deps.browser as unknown as Parameters<typeof createSelfTools>[0]['browser'],
+      mintSession: deps.mintSession,
     }),
     ...(deps.devices
       ? createDeviceControlTools({

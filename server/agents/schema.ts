@@ -74,4 +74,12 @@ export const AGENTS_SCHEMA = `
     linked_at BIGINT,
     created_at BIGINT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS session_inbox (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    created_at BIGINT NOT NULL
+  );
 `;

@@ -50,8 +50,10 @@ import { MAX_SYSTEM_PROMPT_CHARS } from '../shared/constants';
 import { AuthService } from './accounts';
 import { AdminService } from './admin/service';
 import { mountAdminRoutes } from './admin/routes';
-import { mountAgentRoutes } from './routes/agents';
+import { mountAgentRoutes, sendAgentMessage } from './routes/agents';
 import { TelegramChannel } from './channels/telegram';
+import { SessionInbox } from './agents/inbox';
+import { agentForSession } from './agents/memory';
 import { mountPersonaRoutes } from './routes/personas';
 import { GameService, planScreenPilot } from './games/service';
 import { ensureStudioFreeProvider } from './studioFree';
@@ -987,6 +989,25 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // does after that goes through the same agent services the web chat uses, so
   // one agent has one thread, one memory and one workspace whichever door the
   // message came through.
+  // ---- The inbox -------------------------------------------------------------
+  // A message that arrives while a run holds the session waits here instead of
+  // being refused. It starts the moment that run finishes, through the same path
+  // a typed message takes.
+  const inbox = new SessionInbox({
+    db,
+    bus,
+    isRunning: (sessionId: string) => runner.isRunning(sessionId),
+    start: async ({ sessionId, ownerId, content }) => {
+      const agentId = await agentForSession(db, sessionId);
+      if (!agentId) return;
+      await sendAgentMessage(
+        { db, agents, agentChat, runner, bus, providers, resolveDefaultModelForPersona, notFound, badRequest, conflict },
+        { owner: ownerId, agentId, text: content },
+      );
+    },
+  });
+  inbox.start();
+
   const telegram = new TelegramChannel({
     config,
     db,
@@ -995,6 +1016,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
     runner,
     bus,
     providers,
+    inbox,
     resolveDefaultModelForPersona,
   });
   telegram.start();
@@ -2331,7 +2353,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // The agents chat and terminal routes live in server/routes/agents.ts. The
   // mount sits here because it needs termOwner, which the terminal section
   // above declares.
-  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, screen, telegram, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
+  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, screen, telegram, inbox, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
 
   app.post(
     '/api/terminal/open',

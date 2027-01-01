@@ -38,6 +38,8 @@ interface ChatState {
   messages: ChatMessageRow[];
   approvals: ApprovalRow[];
   runs: RunRow[];
+  /** Messages sent while the agent was working, waiting their turn. */
+  queued?: Array<{ id: string; content: string; createdAt: number }>;
 }
 
 const dim: CSSProperties = { color: 'var(--text-dim)' };
@@ -102,8 +104,11 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
         const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
         throw new Error(body?.error?.message || `HTTP ${res.status}`);
       }
+      const body = (await res.json().catch(() => ({}))) as { queued?: boolean };
       setDraft('');
-      setState((s) => (s ? { ...s, running: true } : s));
+      // A message sent mid-run is queued, not refused: it will start by itself,
+      // so the composer clears and the chat shows it waiting.
+      if (!body?.queued) setState((s) => (s ? { ...s, running: true } : s));
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -136,6 +141,15 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
 
   const messages = state?.messages || [];
   const lastRun = state?.runs?.[0];
+  const cancelQueued = async (itemId: string) => {
+    try {
+      await fetch(`/api/agents/${encodeURIComponent(agentId)}/chat/queued/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   const running = !!state?.running;
 
   return (
@@ -228,6 +242,33 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
             {agentName} {L('is working…', 'بيشتغل…')}
           </div>
         )}
+        {(state?.queued || []).map((q, i) => (
+          <div
+            key={q.id}
+            style={{
+              border: '1px dashed var(--border)',
+              borderRadius: 10,
+              padding: '6px 10px',
+              fontSize: 12,
+              opacity: 0.85,
+              display: 'flex',
+              gap: 8,
+              alignItems: 'center',
+            }}
+          >
+            <span style={{ ...dim, whiteSpace: 'nowrap' }}>
+              {L('queued', 'في الانتظار')} #{i + 1}
+            </span>
+            <span style={{ flex: 1, minWidth: 0 }}>{q.content}</span>
+            <button
+              className="btn btn-ghost btn-xs"
+              onClick={() => void cancelQueued(q.id)}
+              aria-label={L('Cancel', 'إلغاء')}
+            >
+              ×
+            </button>
+          </div>
+        ))}
       </div>
 
       {(state?.approvals || []).map((a) => (

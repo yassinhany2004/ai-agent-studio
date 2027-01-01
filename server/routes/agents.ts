@@ -48,9 +48,94 @@ export interface AgentRouteDeps {
    * module still mounts on a deployment with no bot.
    */
   telegram?: any;
+  /** The per-session inbox: a message sent while the agent is working waits here. */
+  inbox?: any;
   notFound: (message: string, code?: string, messageAr?: string) => Error;
   badRequest: (message: string, code?: string, messageAr?: string) => Error;
   conflict: (message: string, code?: string, messageAr?: string) => Error;
+}
+
+export interface AgentSendDeps {
+  db: any;
+  agents: any;
+  agentChat: any;
+  runner: any;
+  bus: any;
+  providers: any;
+  resolveDefaultModelForPersona: AgentRouteDeps['resolveDefaultModelForPersona'];
+  notFound: AgentRouteDeps['notFound'];
+  badRequest: AgentRouteDeps['badRequest'];
+  conflict: AgentRouteDeps['conflict'];
+}
+
+/**
+ * Starts a message on an agent's own conversation.
+ *
+ * One path for both doors: a message typed in the browser and a message that
+ * waited in the inbox take exactly this route, so a queued message behaves like
+ * one typed at the moment it starts - same model resolution, same event, same
+ * run row, same history.
+ */
+export async function sendAgentMessage(
+  deps: AgentSendDeps,
+  input: { owner: string; agentId: string; text: string },
+): Promise<{ sessionId: string; runId: string; message: any }> {
+  const { db, agents, agentChat, runner, bus, providers } = deps;
+  const owner = input.owner;
+  const agent = await agents.get(owner, input.agentId);
+  const text = String(input.text ?? '').replace(/\r\n/g, '\n').trim().slice(0, 20_000);
+  if (!text) throw deps.badRequest('Write a message first.', 'EMPTY_MESSAGE', '\u0627\u0643\u062a\u0628 \u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u0623\u0648\u0644.');
+  const sessionId = await agentChat.ensureSession(owner, agent.id);
+  if (runner.isRunning(sessionId)) {
+    throw deps.conflict(
+      'The agent is still working on the previous message.',
+      'RUN_ACTIVE',
+      '\u0627\u0644\u0648\u0643\u064a\u0644 \u0644\u0633\u0647 \u0634\u063a\u0627\u0644 \u0639\u0644\u0649 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u0644\u064a \u0642\u0628\u0644\u0647\u0627.',
+    );
+  }
+  const session = await db.getSession(sessionId, owner);
+  if (!session) throw deps.notFound('Agent chat not found.', 'AGENT_CHAT_NOT_FOUND');
+  let providerId = session.providerId;
+  let modelId = session.modelId;
+  let usable = false;
+  if (providerId && modelId) {
+    try {
+      await providers.resolveModelForRun(providerId, modelId, owner);
+      usable = true;
+    } catch {
+      usable = false;
+    }
+  }
+  if (!usable) {
+    const persona = session.personaId ? await db.getPersona(session.personaId) : null;
+    const def = await deps.resolveDefaultModelForPersona(persona, owner);
+    if (!def) {
+      throw deps.badRequest(
+        'No AI model is configured for this account. Add a provider in Settings first.',
+        'NO_MODEL',
+        '\u0645\u0641\u064a\u0634 \u0645\u0648\u062f\u064a\u0644 \u0645\u062a\u0638\u0628\u0637 \u0639\u0644\u0649 \u0627\u0644\u062d\u0633\u0627\u0628 \u062f\u0647. \u0636\u064a\u0641 \u0645\u0632\u0648\u0651\u062f \u0645\u0646 \u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a \u0627\u0644\u0623\u0648\u0644.',
+      );
+    }
+    await db.updateSessionRow(session.id, { providerId: def.providerId, modelId: def.modelId });
+    providerId = def.providerId;
+    modelId = def.modelId;
+  }
+  const message = await db.addMessage({
+    sessionId,
+    role: 'user',
+    content: text,
+    attachments: [],
+    tokensEst: estimateMessageTokens({ role: 'user', content: text, attachments: [] }),
+  });
+  await bus.emit(sessionId, 'user_message', {
+    messageId: message.id,
+    content: text,
+    attachments: [],
+    model: { providerId, modelId },
+  });
+  const { runId } = await runner.startRun(sessionId, {});
+  await agents.startRun(owner, agent.id, text.slice(0, 120), sessionId);
+  return { sessionId, runId, message };
 }
 
 export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
@@ -89,6 +174,7 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
         running,
         messages: messages.slice(-300),
         approvals: await runner.getPendingApprovals(sessionId),
+        queued: deps.inbox ? await deps.inbox.list(sessionId) : [],
         runs: await agents.runs(owner, req.params.id, 5),
       });
     }),
@@ -99,60 +185,31 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
     ah(async (req, res) => {
       const owner = termOwner(req);
       if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
-      const agent = await agents.get(owner, req.params.id);
       const text = String(req.body?.text ?? '').replace(/\r\n/g, '\n').trim().slice(0, 20_000);
-      if (!text) throw badRequest('Write a message first.', 'EMPTY_MESSAGE', 'اكتب رسالة الأول.');
-      const sessionId = await agentChat.ensureSession(owner, agent.id);
-      if (runner.isRunning(sessionId)) {
-        throw conflict(
-          'The agent is still working on the previous message.',
-          'RUN_ACTIVE',
-          'الوكيل لسه شغال على الرسالة اللي قبلها.',
-        );
-      }
-      const session = await db.getSession(sessionId, owner);
-      if (!session) throw notFound('Agent chat not found.', 'AGENT_CHAT_NOT_FOUND');
-      let providerId = session.providerId;
-      let modelId = session.modelId;
-      let usable = false;
-      if (providerId && modelId) {
-        try {
-          await providers.resolveModelForRun(providerId, modelId, owner);
-          usable = true;
-        } catch {
-          usable = false;
+      if (!text) throw badRequest('Write a message first.', 'EMPTY_MESSAGE', '\u0627\u0643\u062a\u0628 \u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u0623\u0648\u0644.');
+      const sessionId = await agentChat.ensureSession(owner, req.params.id);
+      // Two doors means two messages can arrive close together. While a run holds
+      // the session, the new one waits its turn instead of being refused or
+      // dropped: it starts the moment the current run finishes.
+      if (runner.isRunning(sessionId) && deps.inbox) {
+        const queued = await deps.inbox.enqueue(sessionId, owner, text);
+        if (queued) {
+          const waiting = await deps.inbox.list(sessionId);
+          res.status(202).json({
+            ok: true,
+            queued: true,
+            sessionId,
+            queuedCount: waiting.length,
+            item: { id: queued.id, content: queued.content, createdAt: queued.createdAt },
+          });
+          return;
         }
       }
-      if (!usable) {
-        const persona = session.personaId ? await db.getPersona(session.personaId) : null;
-        const def = await resolveDefaultModelForPersona(persona, owner);
-        if (!def) {
-          throw badRequest(
-            'No AI model is configured for this account. Add a provider in Settings first.',
-            'NO_MODEL',
-            'مفيش موديل متظبط على الحساب ده. ضيف مزوّد من الإعدادات الأول.',
-          );
-        }
-        await db.updateSessionRow(session.id, { providerId: def.providerId, modelId: def.modelId });
-        providerId = def.providerId;
-        modelId = def.modelId;
-      }
-      const message = await db.addMessage({
-        sessionId,
-        role: 'user',
-        content: text,
-        attachments: [],
-        tokensEst: estimateMessageTokens({ role: 'user', content: text, attachments: [] }),
-      });
-      await bus.emit(sessionId, 'user_message', {
-        messageId: message.id,
-        content: text,
-        attachments: [],
-        model: { providerId, modelId },
-      });
-      const { runId } = await runner.startRun(sessionId, {});
-      await agents.startRun(owner, agent.id, text.slice(0, 120), sessionId);
-      res.status(202).json({ ok: true, sessionId, runId, message });
+      const out = await sendAgentMessage(
+        { db, agents, agentChat, runner, bus, providers, resolveDefaultModelForPersona, notFound, badRequest, conflict },
+        { owner, agentId: req.params.id, text },
+      );
+      res.status(202).json({ ok: true, ...out });
     }),
   );
 
@@ -193,6 +250,17 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
       if (!resolved) throw notFound('Approval not found.', 'APPROVAL_NOT_FOUND');
       await agents.addMemory(owner, req.params.id, 'audit', `Approval ${decision === 'approve' ? 'given' : 'refused'} for ${req.params.approvalId}`);
       res.json({ ok: true });
+    }),
+  );
+
+  app.delete(
+    '/api/agents/:id/chat/queued/:itemId',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      if (!deps.inbox) throw badRequest('No inbox on this server.', 'NO_INBOX');
+      const sessionId = await agentChat.ensureSession(owner, req.params.id);
+      res.json({ ok: await deps.inbox.remove(sessionId, req.params.itemId) });
     }),
   );
 

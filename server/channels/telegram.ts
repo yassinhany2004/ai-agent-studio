@@ -27,6 +27,8 @@ export interface TelegramDeps {
   runner: any;
   bus: any;
   providers: any;
+  /** The per-session inbox: a message sent mid-run waits there instead of being lost. */
+  inbox?: any;
   resolveDefaultModelForPersona: (
     persona: any,
     ownerId?: string | null,
@@ -209,7 +211,15 @@ export class TelegramChannel {
     try {
       const sessionId = await this.deps.agentChat.ensureSession(ownerId, agentId);
       if (this.deps.runner.isRunning(sessionId)) {
-        await this.send(chatId, 'Still working on the previous message. I will answer here when it is done.');
+        // The user's words are never dropped because the timing was unlucky: the
+        // message waits its turn and starts when the current run finishes.
+        const queued = await this.deps.inbox?.enqueue(sessionId, ownerId, text);
+        await this.send(
+          chatId,
+          queued
+            ? 'Queued. I will answer here as soon as the current run finishes.'
+            : 'Still working on the previous message. I will answer here when it is done.',
+        );
         return;
       }
       const session = await this.deps.db.getSession(sessionId, ownerId);

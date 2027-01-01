@@ -16,6 +16,8 @@ type SlashItem = {
 };
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_ATTACHMENTS = 8;
+const MAX_IMAGES = 4;
 const MAX_TEXT_CHARS = 60_000;
 const MAX_TEXT_TOTAL = 120_000;
 const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
@@ -195,15 +197,15 @@ export function Composer() {
     let imageCount = attachments.filter((a) => a.type === 'image').length;
     let added = 0;
     for (const file of list) {
-      if (attachments.length + next.length >= 8) {
-        pushToast('warning', t('common.error') + ': max 8 attachments');
+      if (attachments.length + next.length >= MAX_ATTACHMENTS) {
+        pushToast('warning', t('chat.maxAttachments', { n: MAX_ATTACHMENTS }));
         break;
       }
       const mime = (file.type || '').toLowerCase();
       const name = file.name || 'file';
       if (IMAGE_MIMES.includes(mime) || /\.(png|jpe?g|webp|gif)$/i.test(name)) {
-        if (imageCount >= 4) {
-          pushToast('warning', t('common.error') + ': max 4 images');
+        if (imageCount >= MAX_IMAGES) {
+          pushToast('warning', t('chat.maxImages', { n: MAX_IMAGES }));
           continue;
         }
         if (file.size > MAX_IMAGE_BYTES) {
@@ -222,7 +224,7 @@ export function Composer() {
           imageCount++;
           added++;
         } catch {
-          pushToast('error', `${t('common.error')}: ${name}`);
+          pushToast('error', t('chat.fileUnreadable', { name }));
         }
       } else {
         // Treat as a text file. Binary detection: NUL byte in first chunk.
@@ -250,7 +252,7 @@ export function Composer() {
           next.push({ type: 'text', name, mime: mime || 'text/plain', size: new Blob([raw]).size, text: raw });
           added++;
         } catch {
-          pushToast('error', `${t('common.error')}: ${name}`);
+          pushToast('error', t('chat.fileUnreadable', { name }));
         }
       }
     }

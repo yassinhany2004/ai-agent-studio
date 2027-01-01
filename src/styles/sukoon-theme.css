@@ -7,8 +7,8 @@
 
 :root,
 [data-theme='dark'] {
-  --font-sans: 'IBM Plex Sans Arabic', Inter, system-ui, -apple-system, 'Segoe UI', 'Noto Sans Arabic', sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace;
+  --font-sans: 'Inter', 'IBM Plex Sans Arabic', system-ui, 'Noto Sans Arabic', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Sans Arabic', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace, 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji';
 
   --bg: #0c130f;
   --bg-elev: #111a14;

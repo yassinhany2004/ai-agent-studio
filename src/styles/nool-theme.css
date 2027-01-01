@@ -57,8 +57,12 @@
   --gradient: #dc6c30;
   --gradient-soft: rgba(220, 108, 48, 0.12);
 
-  /* focus rings: the old violet ring is the last cool colour in the shell */
-  --ring: 0 0 0 3px rgba(220, 108, 48, 0.22);
+  /* Focus has to be visible to count as focus: a ring needs 3:1 against the
+     surface. The old wash measured about 1.1:1 on paper - decoration, not a
+     focus indicator. #b4501e is 4.63:1 on paper and 3.68:1 on the ink surface,
+     so one value covers both themes. */
+  --focus-color: #b4501e;
+  --ring: 0 0 0 3px rgba(180, 80, 30, 0.95);
 
   /* the chat surface read its own tokens, which were still the dark set:
      a near-black assistant plate and a green-black scrim */
@@ -72,8 +76,12 @@
   --sys-shadow-2: 0 2px 8px rgba(60, 30, 10, 0.12), 0 28px 64px -32px rgba(60, 30, 10, 0.32);
   --premium-glow-cyan: 0 30px 90px -40px rgba(220, 108, 48, 0.35);
 
-  /* focus rings: the old violet ring is the last cool colour in the shell */
-  --ring: 0 0 0 3px rgba(220, 108, 48, 0.22);
+  /* Focus has to be visible to count as focus: a ring needs 3:1 against the
+     surface. The old wash measured about 1.1:1 on paper - decoration, not a
+     focus indicator. #b4501e is 4.63:1 on paper and 3.68:1 on the ink surface,
+     so one value covers both themes. */
+  --focus-color: #b4501e;
+  --ring: 0 0 0 3px rgba(180, 80, 30, 0.95);
 
   --ok: #2f7449;
   --ok-soft: rgba(47, 116, 73, 0.12);

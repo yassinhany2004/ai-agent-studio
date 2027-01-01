@@ -543,7 +543,7 @@
 .phone-pair-card .phone-pair-input:focus {
   outline: none;
   border-color: rgba(220, 108, 48, 0.55);
-  box-shadow: 0 0 0 3px rgba(220, 108, 48, 0.14);
+  box-shadow: 0 0 0 3px rgba(180, 80, 30, 0.95);
 }
 
 .phone-pair-card .btn {

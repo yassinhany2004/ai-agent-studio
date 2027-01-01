@@ -226,7 +226,19 @@
 
 .composer:focus-within {
   border-color: rgba(220, 108, 48, 0.42) !important;
-  box-shadow: 0 14px 34px rgba(60, 30, 10, 0.11), 0 0 0 3px rgba(220, 108, 48, 0.10) !important;
+  box-shadow: 0 14px 34px rgba(60, 30, 10, 0.11), 0 0 0 3px rgba(180, 80, 30, 0.95) !important;
+}
+
+/* The composer is the focus target, so the field inside it draws no ring of its
+   own: two concentric ember outlines a thumb-width apart read as a rendering
+   accident, not a focus state. Standalone inputs keep their own ring, because
+   nothing around them is doing the job. */
+.composer:focus-within .composer-input,
+.composer:focus-within .composer-input:focus,
+.composer:focus-within .composer-input:focus-visible {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
 }
 
 .composer .composer-input {

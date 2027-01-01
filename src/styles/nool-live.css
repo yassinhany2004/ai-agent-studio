@@ -226,7 +226,16 @@
 
 .composer:focus-within {
   border-color: rgba(220, 108, 48, 0.42) !important;
-  box-shadow: 0 14px 34px rgba(60, 30, 10, 0.11), 0 0 0 3px rgba(220, 108, 48, 0.10) !important;
+  box-shadow: 0 14px 34px rgba(60, 30, 10, 0.11), 0 0 0 3px rgba(180, 80, 30, 0.95) !important;
+}
+
+/* One ring per focus target: the composer draws it, the field inside does not. */
+.composer:focus-within .composer-input,
+.composer:focus-within .composer-input:focus,
+.composer:focus-within .composer-input:focus-visible {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
 }
 
 .composer .composer-input {

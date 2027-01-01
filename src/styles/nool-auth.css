@@ -62,7 +62,7 @@
 
 .lock-input:focus {
   border-color: rgba(220, 108, 48, 0.55) !important;
-  box-shadow: 0 0 0 3px rgba(220, 108, 48, 0.14) !important;
+  box-shadow: 0 0 0 3px rgba(180, 80, 30, 0.95) !important;
   background: #fff !important;
 }
 

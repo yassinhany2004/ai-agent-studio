@@ -58,7 +58,7 @@
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 14px 38px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 30px 90px rgba(0, 0, 0, 0.6);
-  --ring: 0 0 0 3px rgba(237, 176, 141, 0.36);
+  --ring: 0 0 0 3px rgba(180, 80, 30, 0.95);
   --scrollbar: rgba(242, 198, 173, 0.22);
   --scrim: rgba(3, 5, 12, 0.68);
   --glow-accent: rgba(231, 152, 107, 0.45);
@@ -1198,7 +1198,7 @@ h3,
   inset: -1px;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(120deg, rgba(231, 152, 107, 0.65), rgba(34, 211, 238, 0.45), rgba(244, 114, 182, 0.4));
+  background: linear-gradient(120deg, rgba(231, 152, 107, 0.65), rgba(196, 87, 31, 0.5), rgba(180, 80, 30, 0.45));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
@@ -1210,7 +1210,7 @@ h3,
 
 .composer:focus-within {
   border-color: transparent;
-  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.46), 0 0 0 4px rgba(237, 176, 141, 0.14), var(--glass-highlight);
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.46), 0 0 0 3px rgba(180, 80, 30, 0.95), var(--glass-highlight);
   transform: translateY(-1px);
 }
 
@@ -1219,7 +1219,7 @@ h3,
 }
 
 [data-theme='light'] .composer:focus-within {
-  box-shadow: 0 22px 48px rgba(25, 42, 95, 0.16), 0 0 0 4px rgba(225, 129, 74, 0.1), var(--glass-highlight);
+  box-shadow: 0 22px 48px rgba(60, 30, 10, 0.16), 0 0 0 3px rgba(180, 80, 30, 0.95), var(--glass-highlight);
 }
 
 .composer-input {

@@ -167,8 +167,8 @@ textarea.input {
 .select:focus-visible,
 .composer-input:focus-visible {
   outline: none;
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--focus-color, #b4501e);
+  box-shadow: 0 0 0 3px rgba(180, 80, 30, 0.95);
 }
 
 /* ---- composer ---------------------------------------------------------- */
@@ -186,7 +186,7 @@ textarea.input {
 
 .composer:focus-within {
   border-color: color-mix(in srgb, var(--accent) 46%, transparent);
-  box-shadow: var(--sys-shadow-2), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: var(--sys-shadow-2), 0 0 0 3px rgba(180, 80, 30, 0.95);
 }
 
 /* ---- chat hero --------------------------------------------------------- */

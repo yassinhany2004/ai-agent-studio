@@ -35,8 +35,8 @@
 .select:focus-visible,
 .textarea:focus-visible {
   outline: none !important;
-  border-color: rgba(220, 108, 48, 0.55) !important;
-  box-shadow: 0 0 0 3px rgba(220, 108, 48, 0.12) !important;
+  border-color: #b4501e !important;
+  box-shadow: 0 0 0 3px rgba(180, 80, 30, 0.95) !important;
 }
 
 .input:disabled,

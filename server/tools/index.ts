@@ -18,6 +18,8 @@ import { createPhoneTools } from './androidTools';
 import { createBrowserTools } from './browserTools';
 import { createScheduleTools } from './scheduleTools';
 import { createSubAgentTools } from './subagentTools';
+import { createSelfTools } from './selfTools';
+import type { SelfService } from '../self/service';
 import type { SubAgentBatchInput } from '../agents/subagents';
 import type { SubAgentBatchView } from '../../shared/types';
 
@@ -37,6 +39,12 @@ export function createToolRegistry(deps: {
   browser?: BrowserService;
   schedules?: ScheduleService;
   devices?: DeviceService;
+  /**
+   * The product's own source. Present when the deployment can say which
+   * repository it was built from, which is what lets the agent inside the
+   * product fix the product.
+   */
+  self?: SelfService;
 }): ToolRegistry {
   const all: AgentTool[] = [
     listFilesTool,
@@ -54,6 +62,8 @@ export function createToolRegistry(deps: {
     ...(deps.browser ? createBrowserTools(deps.browser) : []),
     ...(deps.schedules ? createScheduleTools(deps.schedules) : []),
     ...(deps.subAgents ? createSubAgentTools({ run: deps.subAgents }) : []),
+    // The product's own source, so the agent inside the product can fix it.
+    ...(deps.self ? createSelfTools({ self: deps.self }) : []),
     ...(deps.devices
       ? createDeviceControlTools({
           // Pass the methods explicitly: spreading a class instance copies no

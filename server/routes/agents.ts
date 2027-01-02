@@ -29,6 +29,8 @@ export interface AgentRouteDeps {
   terminal: any;
   bus: any;
   providers: any;
+  /** The durable action trail: what ran, on whose approval, how it ended. */
+  actions: { list(sessionId: string, limit?: number): Promise<any[]> };
   /** The signed-in account, or null. Declared in app.ts next to the terminal routes. */
   termOwner: (req: Request) => string | null;
   /** Admin limits on the terminal, declared in app.ts. */
@@ -418,6 +420,27 @@ export function mountAgentRoutes(app: Express, deps: AgentRouteDeps): void {
       }
       await deps.telegram.remove(owner, req.params.id, req.params.channelId);
       res.json({ ok: true });
+    }),
+  );
+
+  // ---- The action trail ----------------------------------------------------
+  // What this agent did, with what arguments, on whose approval and how it
+  // ended. The Live Screen shows the same thing while it happens; this is the
+  // record that survives the tab.
+
+  app.get(
+    '/api/agents/:id/actions',
+    ah(async (req, res) => {
+      const owner = termOwner(req);
+      if (!owner) throw badRequest('Sign in first.', 'AUTH_REQUIRED');
+      const agent = await deps.agents.get(owner, req.params.id);
+      const sessionId = String(agent?.session_id || '');
+      if (!sessionId) {
+        res.json({ actions: [] });
+        return;
+      }
+      const limit = Number(req.query?.limit || 200);
+      res.json({ actions: await deps.actions.list(sessionId, Number.isFinite(limit) ? limit : 200) });
     }),
   );
 

@@ -30,6 +30,7 @@ import { normalizeAppearance } from '../shared/appearance';
 import { SkillEngine } from './skills/engine';
 import { ReAnalyzer, buildInspectionMarkdown, buildReportMarkdown } from './re/analyzer';
 import { createToolRegistry } from './tools';
+import { ActionLog } from './agents/actions';
 import { SelfService } from './self/service';
 import { mintAgentSession } from './self/browse';
 import { SubAgentOrchestrator } from './agents/subagents';
@@ -320,7 +321,10 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   bus.onAny((event) => {
     if (event.type === 'run_finished') void push.notifyRunFinished(event).catch(() => undefined);
   });
-  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules, caps, devices, self, isOwner: isDeploymentOwnerSession });
+  // The action trail: every tool call, its decision and its outcome, kept
+  // after the tab closes so a run can be audited rather than remembered.
+  const actions = new ActionLog(db);
+  const runner = new AgentRunner({ db, bus, providers, skills, tools, vault, config, mcp, plugins, browser, schedules, caps, devices, self, actions, isOwner: isDeploymentOwnerSession });
   subAgents = new SubAgentOrchestrator({ db, bus, runner, config });
   // Scheduled wakes fire from here, not from a browser tab: the prompt is added
   // to the session as a message and a normal run starts, so the answer lands in
@@ -2411,7 +2415,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // The agents chat and terminal routes live in server/routes/agents.ts. The
   // mount sits here because it needs termOwner, which the terminal section
   // above declares.
-  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, screen, telegram, inbox, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
+  mountAgentRoutes(app, { db, agents, agentChat, runner, terminal, bus, providers, screen, actions, telegram, inbox, termOwner, assertTerminalAllowed, resolveDefaultModelForPersona, ah, notFound, badRequest, conflict });
 
   app.post(
     '/api/terminal/open',

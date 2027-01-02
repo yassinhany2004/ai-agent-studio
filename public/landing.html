@@ -979,6 +979,14 @@
           <div class="skillgroup">
             <h3>Automation <span class="count">7</span></h3>
             <details class="skill">
+              <summary><span class="sname">Computer Use With Approvals</span><code>/computer-use-with-approvals</code><span class="ssum">Drives a browser, a desktop and a terminal on a target machine, gating anything that can change it behind an approval and recording every action.</span></summary>
+              <div class="sbody">
+                <p><b>When</b> When a task has to happen in a real application rather than an API: a web app with no API, a desktop app, a machine the user is not sitting at.</p>
+                <p><b>Needs</b> A paired target (a device worker or a hosted browser) and the approval gate. The technique is NOCA, and a full port needs a sandbox host and a target VM this server does not have.</p>
+                
+              </div>
+            </details>
+            <details class="skill">
               <summary><span class="sname">Browser Automation</span><code>/browser-automation</code><span class="ssum">Drives a real browser to do a task a person would do, with checks that the page actually changed.</span></summary>
               <div class="sbody">
                 <p><b>When</b> Filling forms, booking, checking a dashboard, anything behind a login.</p>
@@ -1023,14 +1031,6 @@
               <div class="sbody">
                 <p><b>When</b> A busy inbox, or a recurring type of mail.</p>
                 <p><b>Needs</b> Mailbox access.</p>
-                
-              </div>
-            </details>
-            <details class="skill">
-              <summary><span class="sname">Workflow Orchestration</span><code>/workflow-orchestration</code><span class="ssum">Chains steps into a workflow with retries, checkpoints and a clear failure point.</span></summary>
-              <div class="sbody">
-                <p><b>When</b> More than three steps that must happen in order.</p>
-                <p><b>Needs</b> A workflow runner.</p>
                 
               </div>
             </details>

@@ -115,12 +115,16 @@ interface PendingToolImage {
 import type { McpService } from '../mcp/service';
 import type { PluginService } from '../plugins/service';
 
+import { digestArgs, type ActionLog } from '../agents/actions';
+
 export interface AgentRunnerDeps {
   db: StudioDB;
   bus: EventBus;
   providers: ProviderService;
   skills: SkillEngine;
   tools: ToolRegistry;
+  /** The durable action trail: what ran, who approved it, how it ended. */
+  actions?: ActionLog;
   vault: Vault;
   config: AppConfig;
   mcp?: McpService;
@@ -1906,6 +1910,17 @@ export class AgentRunner {
       /* ignore */
     }
 
+    void this.deps.actions?.record({
+      sessionId,
+      runId: run.runId,
+      callId: call.id,
+      tool: call.name,
+      kind: effectiveKind,
+      argsDigest: digestArgs(safeArgs),
+      status: permission === 'deny' ? 'denied' : needsApproval ? 'awaiting_approval' : 'running',
+      approvedBy: permission === 'deny' ? 'denied' : needsApproval ? undefined : 'policy',
+    });
+
     if (permission === 'deny') {
       await this.recordToolResult(
         run,
@@ -2018,6 +2033,7 @@ export class AgentRunner {
       rawOutput = `Error: ${message}`;
     }
     const durationMs = Date.now() - execStarted;
+    void this.deps.actions?.finish(call.id, isError ? 'failed' : 'done', rawOutput, durationMs);
 
     // Track skills loaded through the load_skill tool.
     if (call.name === 'load_skill' && !isError) {

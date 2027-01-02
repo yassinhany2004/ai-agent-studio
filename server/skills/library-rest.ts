@@ -5,6 +5,25 @@
 import { skill, type LibrarySkill } from './library';
 
 export const REST_SKILLS: LibrarySkill[] = [
+  skill('computer-use-with-approvals', 'Computer Use With Approvals', 'automation', 'Drives a browser, a desktop and a terminal on a target machine, gating anything that can change it behind an approval and recording every action.', 'When a task has to happen in a real application rather than an API: a web app with no API, a desktop app, a machine the user is not sitting at.', 'A paired target (a device worker or a hosted browser) and the approval gate. The technique is NOCA, and a full port needs a sandbox host and a target VM this server does not have.', `## What this is
+The shape NOCA (github.com/NVIDIA/NOCA, Apache-2.0) uses for computer-use agents: a planner proposes steps, an executor acts through computer, browser or terminal tools on a separate target machine, and every action that can change the target waits for approval. The Studio has the same three pieces in a smaller form - a paired device or a hosted browser as the target, tool kinds that decide what needs approval, and an action trail you can read after the run.
+
+## Workflow
+1. Say which target you are driving, and what "done" looks like before the first action.
+2. Read before you act: take a screenshot or read the page, then act on what you saw.
+3. Anything that writes, sends, deletes, installs or spends waits for approval. A screenshot or a read does not.
+4. One action at a time, and check the result before the next one. An accepted action is not a completed effect.
+5. Leave the trail: after the run, the actions are in the conversation's action log with what was proposed, who approved it and how it ended.
+
+## Rules
+- An approval covers the exact action and arguments that were shown, nothing near it.
+- Never retry an action that may have succeeded; look at the target first.
+- Credentials for the target stay on the host, never in a command or a prompt.
+
+## What needs more than this server
+NOCA runs the agent inside an OpenShell sandbox on its own host and controls a separate VM over HTTPS services. On a 512MB instance there is no room for a sandbox, a VM and a browser at once: this skill drives a target that already exists, and says so rather than pretending to isolate one.`,
+  ),
+
   // ---- Research -----------------------------------------------------------
   skill('deep-research-plan', 'Deep Research Plan', 'research', 'Breaks a question into sub-questions, gathers evidence per sub-question, and synthesises with the gaps named.', 'Any question that needs more than one source, or a decision the user will act on.', 'Web search and page fetch.',
     `## Workflow
@@ -395,17 +414,6 @@ Read the draft aloud. Anything you would not say, rewrite.`,
 ## Rules
 - Never delete mail automatically.
 - Never send as the person from a rule they have not seen.`),
-  skill('workflow-orchestration', 'Workflow Orchestration', 'automation', 'Chains steps into a workflow with retries, checkpoints and a clear failure point.', 'More than three steps that must happen in order.', 'A workflow runner.',
-    `## Workflow
-1. Draw the steps and the data passed between them.
-2. Every step is retryable or it is not a step: separate the irreversible ones.
-3. Checkpoint after each step, so a failure resumes instead of restarting.
-4. One place decides what a failure means: retry, skip, or stop.
-5. Record the run so it can be replayed.
-
-## Rules
-- A workflow that cannot resume is a workflow that will be run twice.
-- The irreversible step goes last.`),
   skill('podcast-to-reel', 'Podcast to Reel', 'video', 'Cuts a short vertical clip out of a long recording: finds the moment, frames it, adds captions, exports 9:16.', 'When the user has a recording and wants a clip for social.', 'The recording, ffmpeg, the video tools.',
     `## Workflow
 1. Transcribe, then pick the moment that stands alone: a claim, a number, a turn.

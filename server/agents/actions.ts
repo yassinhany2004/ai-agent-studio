@@ -62,9 +62,34 @@ export function digestArgs(args: unknown): string {
 export class ActionLog {
   private readonly db: any;
   private ready: Promise<void> | null = null;
+  /**
+   * One chain per call id.
+   *
+   * The runner does not await the trail - a record must never slow a run - so a
+   * fast tool can finish before its own INSERT has landed, and the UPDATE would
+   * then hit nothing and leave the call looking like it is still running. The
+   * chain keeps each call's writes in the order they happened, without making
+   * the runner wait.
+   */
+  private readonly chains = new Map<string, Promise<unknown>>();
 
   constructor(db: any) {
     this.db = db;
+  }
+
+  private queue<T>(callId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.chains.get(callId) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    this.chains.set(
+      callId,
+      next.catch(() => undefined),
+    );
+    // The chain exists only until the call is closed, so a long-lived server does
+    // not keep one promise per tool call it ever made.
+    void next.finally(() => {
+      if (this.chains.get(callId) === next) this.chains.delete(callId);
+    }).catch(() => undefined);
+    return next;
   }
 
   /** Created on first use, so an existing database gains the table without a migration step. */
@@ -101,6 +126,7 @@ export class ActionLog {
   /** The decision: denied by policy, waiting for a human, or about to run. */
   async record(entry: ActionRecord): Promise<void> {
     await this.ensure();
+    return this.queue(entry.callId, async () => {
     const now = Date.now();
     try {
       await this.db.sql
@@ -124,6 +150,7 @@ export class ActionLog {
     } catch {
       /* the trail must never break a run */
     }
+    });
   }
 
   /**
@@ -135,25 +162,29 @@ export class ActionLog {
    */
   async noteApproval(callId: string, approvedBy: 'user' | 'denied'): Promise<void> {
     await this.ensure();
-    try {
-      await this.db.sql
-        .prepare('UPDATE agent_actions SET approved_by = ?, updated_at = ? WHERE call_id = ?')
-        .run(approvedBy, Date.now(), callId);
-    } catch {
-      /* the trail must never break a run */
-    }
+    return this.queue(callId, async () => {
+      try {
+        await this.db.sql
+          .prepare('UPDATE agent_actions SET approved_by = ?, updated_at = ? WHERE call_id = ?')
+          .run(approvedBy, Date.now(), callId);
+      } catch {
+        /* the trail must never break a run */
+      }
+    });
   }
 
   /** The outcome, on the row that already exists for this call. */
   async finish(callId: string, status: ActionStatus, output: string, durationMs: number): Promise<void> {
     await this.ensure();
-    try {
-      await this.db.sql
-        .prepare('UPDATE agent_actions SET status = ?, output_digest = ?, duration_ms = ?, updated_at = ? WHERE call_id = ?')
-        .run(status, String(output || '').slice(0, MAX_DIGEST), Math.round(durationMs || 0), Date.now(), callId);
-    } catch {
-      /* ignore */
-    }
+    return this.queue(callId, async () => {
+      try {
+        await this.db.sql
+          .prepare('UPDATE agent_actions SET status = ?, output_digest = ?, duration_ms = ?, updated_at = ? WHERE call_id = ?')
+          .run(status, String(output || '').slice(0, MAX_DIGEST), Math.round(durationMs || 0), Date.now(), callId);
+      } catch {
+        /* ignore */
+      }
+    });
   }
 
   /** The trail for one conversation, newest first. */

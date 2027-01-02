@@ -1793,6 +1793,12 @@ export class StudioDB {
     return jobs;
   }
 
+  /** Whether the durable copy exists, without reading the bytes back. */
+  async hasStoredVideo(id: string): Promise<boolean> {
+    const row = (await this.sql.prepare('SELECT 1 AS present FROM videos WHERE id = ?').get(id)) as { present?: number } | null;
+    return Boolean(row?.present);
+  }
+
   async readStoredVideo(id: string): Promise<Buffer | null> {
     const row = (await this.sql.prepare('SELECT data_b64 FROM videos WHERE id = ?').get(id)) as { data_b64?: string } | null;
     if (!row?.data_b64) return null;

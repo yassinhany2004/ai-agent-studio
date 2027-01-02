@@ -72,6 +72,12 @@ export interface VideoJob {
   createdAt: number;
   voice: boolean;
   scenes: Array<{ text: string; sub: string; seconds: number }>;
+  /**
+   * Whether this film is in the durable store. A film on this disk alone is
+   * playable now and gone at the next deploy, and the list says which is which
+   * rather than showing a link that will stop working without warning.
+   */
+  durable?: boolean;
 }
 
 /**
@@ -86,6 +92,7 @@ export interface VideoStore {
   listStoredVideos(limit?: number): Promise<Array<Record<string, any>>>;
   readStoredVideo(id: string): Promise<Buffer | null>;
   deleteStoredVideo(id: string): Promise<void>;
+  hasStoredVideo?(id: string): Promise<boolean>;
 }
 
 export interface VideoServiceOptions {
@@ -277,6 +284,7 @@ export class VideoService {
           (job as any).persistenceError = String(err?.message || err).slice(0, 300);
         }
       }
+      job.durable = this.opts.store ? !(job as any).persistenceError : false;
       return job;
     } finally {
       fs.rmSync(work, { recursive: true, force: true });
@@ -305,6 +313,19 @@ export class VideoService {
         }
       } catch {
         /* the disk list still answers; a store outage is not an empty shelf */
+      }
+    }
+    // Say which films will still be here tomorrow. A film whose row never landed
+    // still lists while this process lives, so it has to be marked, not hidden.
+    if (this.opts.store) {
+      for (const [id, job] of byId) {
+        if (typeof job.durable === 'boolean') continue;
+        try {
+          job.durable = this.opts.store.hasStoredVideo ? await this.opts.store.hasStoredVideo(id) : true;
+        } catch {
+          /* unknown durability is not a claim of durability */
+          job.durable = false;
+        }
       }
     }
     return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);

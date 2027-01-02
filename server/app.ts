@@ -59,7 +59,7 @@ import { mountAgentRoutes, sendAgentMessage } from './routes/agents';
 import { TelegramChannel } from './channels/telegram';
 import { SessionInbox } from './agents/inbox';
 import { agentForSession } from './agents/memory';
-import { recoverInterruptedRuns } from './agents/recover';
+import { recoverInterruptedRuns, recoverInterruptedSessions } from './agents/recover';
 import { mountPersonaRoutes } from './routes/personas';
 import { GameService, planScreenPilot } from './games/service';
 import { ensureStudioFreeProvider } from './studioFree';
@@ -1025,6 +1025,12 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   // and say so in each conversation, before anything can look like it finished.
   void recoverInterruptedRuns(db, bus).catch((err) => {
     console.warn('[recover] interrupted runs:', err instanceof Error ? err.message : err);
+  });
+  // A chat run has no row to close, only an event stream, so the same pass runs
+  // over the streams: a session left on "calling_tool" by a restart is finished
+  // with the reason, instead of looking busy forever.
+  void recoverInterruptedSessions(db, bus).catch((err) => {
+    console.warn('[recover] interrupted sessions:', err instanceof Error ? err.message : err);
   });
 
   // ---- The inbox -------------------------------------------------------------

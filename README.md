@@ -20,6 +20,14 @@ DATABASE_URL=postgresql://user:pass@host/db?sslmode=require
 Optional: `AI_AGENT_STUDIO_DB_SCHEMA` keeps the tables in their own Postgres schema.
 Uploaded files, session workspaces and skill folders still live on the local disk either way.
 
+### Rendered films
+
+A film the video toolset renders is written to `<dataDir>/videos` and, in the same step, to a
+`videos` row in the database (the MP4 as base64, so one schema serves SQLite and Postgres). The
+file is the fast path; the row is what keeps a link working after a deploy on a host whose disk
+is ephemeral. `GET /api/video/:id.mp4` serves the file while it is still on disk and the stored
+bytes when it is not, and the film list merges the two.
+
 ### Hosted agent browser (optional)
 
 The agent screen runs at a hosted browser service, not in this container: a headless

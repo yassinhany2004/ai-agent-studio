@@ -291,7 +291,7 @@ export async function createApp(overrides: Partial<AppConfig> = {}): Promise<App
   const self = new SelfService({ dataDir: config.dataDir, appDir: process.cwd(), settings: db });
   // Film rendering. The service reports what the host can do rather than
   // throwing at boot, so an instance without ffmpeg still serves the app.
-  const video = new VideoService({ dataDir: config.dataDir, appDir: process.cwd() });
+  const video = new VideoService({ dataDir: config.dataDir, appDir: process.cwd(), store: db });
   const tools = createToolRegistry({
     skills,
     analyzer,

@@ -167,7 +167,14 @@ function sceneGroup(scene: VideoScene, local: number, spec: VideoSpec, index: nu
   const blockCentre = height * (hasSub ? 0.44 : 0.47);
 
   const kickerSize = Math.round(height * 0.033);
-  const bigSize = Math.round(height * 0.26);
+  // The big element is for a number or one short word. A model will happily put
+  // a whole word there, and a 187px word runs off the frame and lands on the
+  // headline, so the size is clamped to the width it has to live in.
+  const bigMax = Math.round(height * 0.26);
+  const bigFit = scene.big
+    ? Math.floor(safeWidth / (Math.max(1, scene.big.length) * 0.62))
+    : bigMax;
+  const bigSize = Math.max(Math.round(height * 0.1), Math.min(bigMax, bigFit));
   const subSize = Math.max(18, Math.round(height * 0.042));
   const headlineMax = height * (hasBig ? 0.3 : hasSub ? 0.34 : 0.42);
   const fit = fitHeadline(scene.text, { width, height, maxHeight: headlineMax, maxSize: hasBig ? Math.round(height * 0.105) : undefined });
@@ -178,7 +185,7 @@ function sceneGroup(scene: VideoScene, local: number, spec: VideoSpec, index: nu
   // that lands on its own line is the point of the shot.
   const headlineBlock = fit.lines.length * fit.size * fit.lineHeight;
   const kickerBlock = hasKicker ? kickerSize * 2.2 : 0;
-  const bigBlock = hasBig ? bigSize * 1.08 : 0;
+  const bigBlock = hasBig ? bigSize * 1.18 : 0;
   const subBlock = hasSub ? subSize * 2.1 : 0;
   const totalBlock = kickerBlock + bigBlock + headlineBlock + subBlock;
   let cursor = blockCentre - totalBlock / 2;

@@ -126,6 +126,24 @@ export class ActionLog {
     }
   }
 
+  /**
+   * Who let it through, once a person has answered.
+   *
+   * The row is written when the call is decided, which is before anybody has
+   * answered the prompt. Without this the trail could say a call ran but not
+   * that the user allowed it, which is the one thing it exists to show.
+   */
+  async noteApproval(callId: string, approvedBy: 'user' | 'denied'): Promise<void> {
+    await this.ensure();
+    try {
+      await this.db.sql
+        .prepare('UPDATE agent_actions SET approved_by = ?, updated_at = ? WHERE call_id = ?')
+        .run(approvedBy, Date.now(), callId);
+    } catch {
+      /* the trail must never break a run */
+    }
+  }
+
   /** The outcome, on the row that already exists for this call. */
   async finish(callId: string, status: ActionStatus, output: string, durationMs: number): Promise<void> {
     await this.ensure();

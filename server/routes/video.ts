@@ -29,15 +29,25 @@ export function mountVideoRoutes(app: Express, deps: VideoRouteDeps): void {
   app.get('/api/video/:name', ah(async (req: any, res: any) => {
     const name = String(req.params.name || '');
     const id = name.replace(/\.mp4$/i, '');
+    // Disk first (sendFile streams it), then the durable copy in the database,
+    // so a link keeps working after a deploy has cleared the disk.
     const file = video.pathFor(id);
-    if (!file) {
+    if (file) {
+      res.sendFile(file);
+      return;
+    }
+    const bytes = await video.bytes(id);
+    if (!bytes) {
       res.status(404).json({ error: 'No such video.' });
       return;
     }
-    res.sendFile(file);
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Content-Length', String(bytes.length));
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.end(bytes);
   }));
 
   app.delete('/api/video/:id', ah(async (req: any, res: any) => {
-    res.json({ deleted: video.remove(String(req.params.id || '')) });
+    res.json({ deleted: await video.remove(String(req.params.id || '')) });
   }));
 }

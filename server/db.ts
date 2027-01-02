@@ -1757,6 +1757,53 @@ export class StudioDB {
   }
 
   // -------------------------------------------------------------------------
+  // Rendered films
+  // -------------------------------------------------------------------------
+
+  /**
+   * Keeps a finished film's bytes in the database.
+   *
+   * The copy on disk is the fast path while the process lives, but the hosted
+   * instance has an ephemeral filesystem: without this row a link sent to
+   * somebody 404s after the next deploy. Base64 in a TEXT column rather than a
+   * bytea/blob, because one DDL then works on both engines.
+   */
+  async saveVideo(job: Record<string, unknown> & { id: string; createdAt?: number }, data: Buffer): Promise<void> {
+    const now = Number(job.createdAt || Date.now());
+    await this.sql.prepare('DELETE FROM videos WHERE id = ?').run(job.id);
+    await this.sql
+      .prepare('INSERT INTO videos (id, job_json, data_b64, created_at) VALUES (?, ?, ?, ?)')
+      .run(job.id, JSON.stringify(job), data.toString('base64'), now);
+  }
+
+  /** The films the store remembers, newest first. */
+  async listStoredVideos(limit = 40): Promise<Array<Record<string, any>>> {
+    const rows = (await this.sql
+      .prepare('SELECT job_json FROM videos ORDER BY created_at DESC LIMIT ?')
+      .all(limit)) as unknown as Array<{ job_json: string }>;
+    const jobs: Array<Record<string, any>> = [];
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.job_json);
+        if (parsed?.id) jobs.push(parsed);
+      } catch {
+        /* a row that will not parse is not worth failing the list over */
+      }
+    }
+    return jobs;
+  }
+
+  async readStoredVideo(id: string): Promise<Buffer | null> {
+    const row = (await this.sql.prepare('SELECT data_b64 FROM videos WHERE id = ?').get(id)) as { data_b64?: string } | null;
+    if (!row?.data_b64) return null;
+    return Buffer.from(row.data_b64, 'base64');
+  }
+
+  async deleteStoredVideo(id: string): Promise<void> {
+    await this.sql.prepare('DELETE FROM videos WHERE id = ?').run(id);
+  }
+
+  // -------------------------------------------------------------------------
   // Backups and export
   // -------------------------------------------------------------------------
 

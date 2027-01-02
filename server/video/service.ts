@@ -74,10 +74,26 @@ export interface VideoJob {
   scenes: Array<{ text: string; sub: string; seconds: number }>;
 }
 
+/**
+ * Where a finished film is kept so it outlives the process.
+ *
+ * The disk under dataDir is wiped on every deploy of the hosted instance, and a
+ * film whose link somebody was sent an hour ago must not 404 because of that.
+ * The database row is the durable copy; the file is the fast path.
+ */
+export interface VideoStore {
+  saveVideo(job: Record<string, any>, data: Buffer): Promise<void>;
+  listStoredVideos(limit?: number): Promise<Array<Record<string, any>>>;
+  readStoredVideo(id: string): Promise<Buffer | null>;
+  deleteStoredVideo(id: string): Promise<void>;
+}
+
 export interface VideoServiceOptions {
   dataDir: string;
   /** Where public/ lives, for the bundled fonts. Defaults to the working directory. */
   appDir?: string;
+  /** The durable copy of every film. Without it a film lives only on this disk. */
+  store?: VideoStore;
 }
 
 function run(command: string, args: string[], onStderr?: (chunk: string) => void): Promise<{ code: number; stderr: string }> {
@@ -252,6 +268,15 @@ export class VideoService {
         scenes: spec.scenes.map((scene) => ({ text: scene.text, sub: scene.sub, seconds: scene.seconds })),
       };
       fs.writeFileSync(path.join(this.dir, `${id}.json`), JSON.stringify({ job, spec }, null, 2), { mode: 0o600 });
+      // Durable copy. A failure here is reported on the job rather than thrown:
+      // the film did render, and the caller can still play it off this disk.
+      if (this.opts.store) {
+        try {
+          await this.opts.store.saveVideo(job as unknown as Record<string, any>, fs.readFileSync(out));
+        } catch (err: any) {
+          (job as any).persistenceError = String(err?.message || err).slice(0, 300);
+        }
+      }
       return job;
     } finally {
       fs.rmSync(work, { recursive: true, force: true });
@@ -259,21 +284,43 @@ export class VideoService {
   }
 
   async list(limit = 40): Promise<VideoJob[]> {
-    if (!fs.existsSync(this.dir)) return [];
-    const files = fs
-      .readdirSync(this.dir)
-      .filter((name) => name.endsWith('.json'))
-      .map((name) => path.join(this.dir, name));
-    const jobs: VideoJob[] = [];
-    for (const file of files) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { job?: VideoJob };
-        if (parsed.job?.id) jobs.push(parsed.job);
-      } catch {
-        /* a half-written index is not worth failing the list over */
+    const byId = new Map<string, VideoJob>();
+    if (fs.existsSync(this.dir)) {
+      for (const name of fs.readdirSync(this.dir).filter((entry) => entry.endsWith('.json'))) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(path.join(this.dir, name), 'utf8')) as { job?: VideoJob };
+          if (parsed.job?.id) byId.set(parsed.job.id, parsed.job);
+        } catch {
+          /* a half-written index is not worth failing the list over */
+        }
       }
     }
-    return jobs.sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+    // The store carries the films this disk has forgotten, which after a deploy
+    // is all of them.
+    if (this.opts.store) {
+      try {
+        for (const stored of await this.opts.store.listStoredVideos(limit)) {
+          const id = String(stored?.id || '');
+          if (id && !byId.has(id)) byId.set(id, stored as VideoJob);
+        }
+      } catch {
+        /* the disk list still answers; a store outage is not an empty shelf */
+      }
+    }
+    return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+  }
+
+  /** The film's bytes, from this disk when it is still here and from the store when it is not. */
+  async bytes(id: string): Promise<Buffer | null> {
+    if (!/^vid_[a-f0-9]{12}$/.test(id)) return null;
+    const file = path.join(this.dir, `${id}.mp4`);
+    if (fs.existsSync(file)) return fs.readFileSync(file);
+    if (!this.opts.store) return null;
+    try {
+      return await this.opts.store.readStoredVideo(id);
+    } catch {
+      return null;
+    }
   }
 
   pathFor(id: string): string | null {
@@ -282,11 +329,21 @@ export class VideoService {
     return fs.existsSync(file) ? file : null;
   }
 
-  remove(id: string): boolean {
-    const file = this.pathFor(id);
-    if (!file) return false;
+  async remove(id: string): Promise<boolean> {
+    if (!/^vid_[a-f0-9]{12}$/.test(id)) return false;
+    const file = path.join(this.dir, `${id}.mp4`);
+    const hadFile = fs.existsSync(file);
     fs.rmSync(file, { force: true });
     fs.rmSync(path.join(this.dir, `${id}.json`), { force: true });
-    return true;
+    let hadRow = false;
+    if (this.opts.store) {
+      try {
+        hadRow = Boolean(await this.opts.store.readStoredVideo(id));
+        if (hadRow) await this.opts.store.deleteStoredVideo(id);
+      } catch {
+        /* the disk copy is gone either way */
+      }
+    }
+    return hadFile || hadRow;
   }
 }

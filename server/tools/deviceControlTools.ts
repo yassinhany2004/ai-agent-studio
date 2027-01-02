@@ -78,7 +78,7 @@ export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
   const windows: AgentTool = {
     name: 'device_windows',
     description:
-      'List the windows open on the paired computer, or focus one by (part of) its title. Read-only. Use it to find the app the user means before clicking blindly, and to bring it to the front.',
+      'List the windows open on the paired computer, or focus one by (part of) its title. Listing is read-only; focusing brings an app to the front on the user’s own machine, so it asks first. Use it to find the app the user means before clicking blindly.',
     parameters: {
       type: 'object',
       properties: {
@@ -88,7 +88,13 @@ export function createDeviceControlTools(deps: DeviceControlDeps): AgentTool[] {
     },
     kind: 'read',
     modes: ['plan', 'build'],
-    preview: async (args) => ({ title: 'Device windows', summary: str(args, 'action') === 'focus' ? `Focus "${str(args, 'name')}"` : 'List open windows', kind: 'read' as const }),
+    // Focusing is an action on the user's own machine - it takes the screen away
+    // from whatever they were doing - so it carries the write kind and the
+    // approval that goes with it. Listing windows changes nothing and stays read.
+    preview: async (args) =>
+      str(args, 'action') === 'focus'
+        ? { title: 'Focus a window', summary: `Bring "${str(args, 'name')}" to the front`, kind: 'write' as const }
+        : { title: 'Device windows', summary: 'List open windows', kind: 'read' as const },
     execute: async (args, ctx) => {
       const deviceId = await needDevice(ctx);
       const result = await deps.run(

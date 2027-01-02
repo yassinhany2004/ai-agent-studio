@@ -1892,7 +1892,11 @@ export class AgentRunner {
     // device control, and unattended autonomous runs alike. One switch per
     // persona overrides the account default; the run log and the step rail still
     // record every action, so visibility stays and only the prompt goes.
-    if (needsApproval && (await this.fullAuto(session, persona))) needsApproval = false;
+    let autoApproved = false;
+    if (needsApproval && (await this.fullAuto(session, persona))) {
+      needsApproval = false;
+      autoApproved = true;
+    }
 
     try {
       bus.emit(sessionId, 'tool_call', {
@@ -1918,7 +1922,7 @@ export class AgentRunner {
       kind: effectiveKind,
       argsDigest: digestArgs(safeArgs),
       status: permission === 'deny' ? 'denied' : needsApproval ? 'awaiting_approval' : 'running',
-      approvedBy: permission === 'deny' ? 'denied' : needsApproval ? undefined : 'policy',
+      approvedBy: permission === 'deny' ? 'denied' : needsApproval ? undefined : autoApproved ? 'full_auto' : 'policy',
     });
 
     if (permission === 'deny') {
@@ -1969,6 +1973,8 @@ export class AgentRunner {
       const stopped = run.controller.signal.aborted;
       const approved = !!decision.approved && !stopped;
       const remember = approved && !!decision.remember && canRemember;
+      // The trail says who answered, not only that somebody did.
+      void this.deps.actions?.noteApproval(call.id, approved ? 'user' : 'denied');
       try {
         bus.emit(sessionId, 'approval_resolved', {
           runId: run.runId,

@@ -6,6 +6,7 @@ import { AgentChannels } from '../components/AgentChannels';
 import { AgentFiles } from '../components/AgentFiles';
 import { AgentChat } from '../components/AgentChat';
 import { AgentTerminal } from '../components/AgentTerminal';
+import { AgentTrail } from '../components/AgentTrail';
 import { formatRelative } from '../lib/format';
 
 /**
@@ -394,6 +395,8 @@ export function AgentsPage() {
                 </section>
 
                 <AgentScreen agentId={a.id} agentName={a.name} />
+
+                <AgentTrail agentId={a.id} />
 
                 <section>
                   <h3 style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, ...dim, margin: '0 0 8px' }}>

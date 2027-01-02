@@ -205,6 +205,17 @@ export const SQLITE_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 
+  -- Rendered films. The file lives on disk for the life of the process, and the
+  -- bytes are also kept here so a film outlives a deploy on a host whose disk is
+  -- wiped: a link sent to somebody has to keep working tomorrow.
+  CREATE TABLE IF NOT EXISTS videos (
+    id TEXT PRIMARY KEY,
+    job_json TEXT NOT NULL,
+    data_b64 TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_videos_created ON videos(created_at);
+
   CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     user_id TEXT,
@@ -410,6 +421,17 @@ export const POSTGRES_SCHEMA = `
     device_id TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+
+  -- Rendered films. The file lives on disk for the life of the process, and the
+  -- bytes are also kept here so a film outlives a deploy on a host whose disk is
+  -- wiped: a link sent to somebody has to keep working tomorrow.
+  CREATE TABLE IF NOT EXISTS videos (
+    id TEXT PRIMARY KEY,
+    job_json TEXT NOT NULL,
+    data_b64 TEXT NOT NULL DEFAULT '',
+    created_at BIGINT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_videos_created ON videos(created_at);
 `;
 
 /**

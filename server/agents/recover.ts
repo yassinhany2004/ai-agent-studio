@@ -55,3 +55,61 @@ export async function recoverInterruptedRuns(db: StudioDB, bus?: EventBus): Prom
   }
   return rows.length;
 }
+
+/**
+ * The same honesty for a plain chat run.
+ *
+ * The agent runs above have a table to close. A chat session does not: its run
+ * lives in the event stream, so a restart leaves the last event saying
+ * "calling_tool" and the page shows a conversation that looks like it is still
+ * working, forever. The tool call that was in flight is gone, so this closes the
+ * stream with the truth: the run failed because the server went away.
+ */
+export const INTERRUPTED_RUN_ERROR =
+  'The server restarted while this run was working, so it was interrupted. Nothing after this point ran.';
+
+interface LastRunEvent {
+  session_id: string;
+  type: string;
+  data: string;
+}
+
+/** Sessions whose newest run event is not a finish. */
+export async function recoverInterruptedSessions(db: StudioDB, bus?: EventBus): Promise<number> {
+  const rows = (await db.sql
+    .prepare(
+      `SELECT e.session_id, e.type, e.data
+         FROM events e
+         JOIN (
+           SELECT session_id, MAX(seq) AS top
+             FROM events
+            WHERE type IN ('run_started', 'run_status', 'run_finished', 'approval_request', 'approval_resolved')
+            GROUP BY session_id
+         ) last ON last.session_id = e.session_id AND last.top = e.seq
+        WHERE e.type <> 'run_finished'`,
+    )
+    .all()) as unknown as LastRunEvent[];
+  if (!rows.length) return 0;
+  let closed = 0;
+  for (const row of rows) {
+    try {
+      let runId = '';
+      try {
+        runId = String(JSON.parse(row.data)?.runId || '');
+      } catch {
+        /* a row that will not parse still gets closed */
+      }
+      await bus?.emit(row.session_id, 'run_finished', {
+        runId,
+        status: 'error',
+        error: INTERRUPTED_RUN_ERROR,
+        code: 'INTERRUPTED',
+        interrupted: true,
+      });
+      closed += 1;
+    } catch {
+      /* one session that will not take it must not stop the others closing */
+    }
+  }
+  return closed;
+}

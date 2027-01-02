@@ -2,6 +2,11 @@
 
 All notable changes to AI Agent Studio.
 
+## [Unreleased] — 2027-01-02
+
+### Added
+- **Films outlive the disk they were rendered on:** every finished film is written to a `videos` row as well as to `<dataDir>/videos`. The hosted instance has an ephemeral filesystem, so a link sent to somebody used to 404 after the next deploy; now the list merges the disk and the store, `GET /api/video/:id.mp4` falls back to the stored bytes, and deleting a film removes both copies.
+
 ## [Unreleased] — 2026-12-29
 
 ### Added
